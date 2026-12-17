@@ -12,6 +12,7 @@ pub mod budget;
 pub mod chambers;
 pub mod draw;
 pub mod experience;
+pub mod gguf;
 pub mod image;
 pub mod journal;
 pub mod kv;

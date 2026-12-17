@@ -18,6 +18,7 @@ fn main() {
         Some("ablate") => ablate(&args[1..]),
         Some("sense") => sense_cmd(&args[1..]),
         Some("plan") => plan_cmd(&args[1..]),
+        Some("gguf") => gguf_cmd(&args[1..]),
         _ => {
             eprintln!("usage: mosaic-cli doctor | budget [--required-mib N] [--reserve-mib N] | image init|show|verify PATH | assimilate --dataset CSV --image PATH [--max-nodes N] | ask --image PATH --inputs 1,2 | draw --image PATH --out FILE.svg | ablate [--methods N] [--queries N] [--repeats N] | sense --kind text|vision|hearing|speech --input INPUT [--output FILE] | plan --task TEXT [--dry-run] [--confirm] [--n N] [--base DIR]");
             std::process::exit(2);
@@ -457,5 +458,32 @@ fn plan_cmd(args: &[String]) {
             eprintln!("plan rejected: {e:?}");
             std::process::exit(1);
         }
+    }
+}
+
+fn gguf_cmd(args: &[String]) {
+    use mosaic_core::gguf::{Gguf, MetaValue};
+    let path = flag(args, "--path").unwrap_or_else(|| {
+        eprintln!("--path required");
+        std::process::exit(2)
+    });
+    let bytes = std::fs::read(path).unwrap_or_else(|e| {
+        eprintln!("read {path}: {e}");
+        std::process::exit(1)
+    });
+    let g = Gguf::parse(bytes).unwrap_or_else(|e| {
+        eprintln!("parse {path}: {e:?}");
+        std::process::exit(1)
+    });
+    println!("gguf v{} tensors={} metadata={}", g.version, g.tensors.len(), g.metadata.len());
+    for (k, v) in &g.metadata {
+        let s = match v {
+            MetaValue::Str(s) => s.clone(),
+            other => format!("{other:?}"),
+        };
+        println!("  {k} = {}", &s[..s.len().min(120)]);
+    }
+    for t in &g.tensors {
+        println!("  tensor {} {:?} {}", t.name, t.dims, t.type_name());
     }
 }
