@@ -431,7 +431,7 @@ fn plan_cmd(args: &[String]) {
         std::process::exit(1);
     }
     let out = Command::new("tools/llama.cpp/build/bin/llama-cli")
-        .args(["-m", "models/granite-4.0-h-1b-Q4_K_M.gguf", "-p", &prompt, "-n", &n.to_string(), "--temp", "0", "--no-warmup", "-t", "4", "--grammar-file"])
+        .args(["-m", "models/granite-4.0-h-1b-Q4_K_M.gguf", "-c", "4096", "-p", &prompt, "-n", &n.to_string(), "--temp", "0", "--no-warmup", "-t", "4", "--grammar-file"])
         .arg(&grammar_path)
         .output()
         .unwrap_or_else(|e| {

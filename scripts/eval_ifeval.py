@@ -72,7 +72,7 @@ def check(inst, kw, text):
 
 
 def run_item(llama, model, prompt, max_new):
-    cmd = [llama, "-m", model, "-p", prompt, "-n", str(max_new), "--temp", "0", "--no-warmup", "-t", "4", "-st"]
+    cmd = [llama, "-m", model, "-c", "4096", "-p", prompt, "-n", str(max_new), "--temp", "0", "--no-warmup", "-t", "4", "-st"]
     t0 = time.monotonic()
     out = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
     return out.stdout + out.stderr, round((time.monotonic() - t0) * 1000)

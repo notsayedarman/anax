@@ -79,13 +79,15 @@ impl SensePool {
         let mut cmd: Vec<String> = vec![spec.runner.display().to_string(), "-m".into(), spec.model.display().to_string()];
         match kind {
             SenseKind::Text => {
-                cmd.extend(["-p".into(), input.into(), "-n".into(), "64".into(), "--temp".into(), "0".into()]);
+                cmd.extend(["-c".into(), "4096".into(), "-p".into(), input.into(), "-n".into(), "64".into(), "--temp".into(), "0".into()]);
             }
             SenseKind::Vision => {
                 let mmproj = spec.aux.first().ok_or(PoolError::NotConfigured(kind))?;
                 cmd.extend([
                     "--mmproj".into(),
                     mmproj.display().to_string(),
+                    "-c".into(),
+                    "4096".into(),
                     "--image".into(),
                     input.into(),
                     "-p".into(),
