@@ -1,0 +1,53 @@
+# Limitations
+
+Status: M9/M10. Every item is known and recorded rather than hidden.
+
+## Capability
+
+- Method induction is numeric-expression only (`+ - * /`, variables, constants). Text methods,
+  string transformations and multi-step procedures are not implemented.
+- The generator is a 1.46B local organ (granite-4.0-h-1b Q4). It is English-centric and weak
+  on reasoning: MMLU 0.40, PIQA 0.475, HellaSwag 0.50. It is not a frontier model.
+- Senses are small frozen models: SmolVLM-256M, Whisper base, Kokoro-82M, SigLIP2. The vision
+  check of the drawing organ is unreliable at 256M (it misread a formula sheet as a document).
+- JEPA organs run through a Rust encoder CLI. They are not yet part of the pooled Runtime set.
+- Multilingual support is a selection constraint, not a demonstrated capability yet.
+
+## Measurement
+
+- Benchmarks are probes: small samples (5-40 items), one run each, except MMLU, which was run
+  three times (0.40/0.40/0.40, spread 0.00). HellaSwag, PIQA, ARC-Challenge and GSM8K repeats
+  were stopped by user decision; their single-run probes stand.
+- BBH covers 1 of 27 subtasks. IFEval covers a documented subset of check types (coverage 0.6).
+  HumanEval has 5 problems. LongBench truncates context to fit 4096 tokens.
+- The dev laptop is thermally throttled: throughput drifts 20-30% across a session. A/B runs
+  are interleaved, medians reported.
+- No benchmark number is a final claim.
+
+## The 2 GiB envelope
+
+- Measured: generator alone (peak 1712 MiB) and four organs pooled (peak 1451 MiB), both PASS
+  under 2048 MiB.
+- Not measured: the full organ set. Embedding, JEPA, VAD and reranker organs lack local GGUF
+  runners in the pool. The budget table is enforced in code (`mosaic-core::budget`,
+  `residency`), but a full-set measurement is open.
+
+## Architecture
+
+- KV branching exists as an exact block-store/state-adapter layer (`kv.rs`, `mosaic-kv`), not as
+  a serving loop inside a real attention kernel.
+- The Mind Image compartments are path-namespaced keys in a flat map; the chamber taxonomy is
+  enforced by construction, not by a nested container type.
+- Checksums and ledger hashes use FNV-1a, which is not cryptographic. Upgrade before images
+  cross trust boundaries.
+- Routing is first-applicable-method by arity; no learned routing.
+- No weight training in this run. Learning is memory and methods only.
+- One user, one machine, Linux only. No other OS has been tested.
+- Multi-tenant isolation is out of scope; the sandbox boundary exists but is not a security
+  proof.
+
+## Safety
+
+- Autonomy is sandbox-scoped (bubblewrap: no network, read-only root, workspace writes,
+  timeouts). External API calls are egress to a user-configured endpoint and must be consented
+  per service.

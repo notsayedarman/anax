@@ -6,6 +6,7 @@ grows by memory. Project name: Mosaic Runtime.
 
 Status: M1-M8 in progress, M9-M10 open. See `GOAL.md` for the contract,
 `docs/DECISIONS.md` for resolved decisions and `docs/MILESTONES.md` for evidence.
+Setup: `docs/SETUP.md`. Limits: `docs/LIMITATIONS.md`. Benchmarks: `docs/BENCHMARKS.md`.
 
 ## Hardware target
 
