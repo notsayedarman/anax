@@ -233,3 +233,16 @@ timing on a throttled laptop.
   Reading: restricting similarity to the local region massively increases state reuse and
   exact accuracy. The NN fallback is still weak; it is rarely needed now. Far cells were
   noise for prediction. 24 env tests.
+- Method memory (`MethodMemory`): transitions grouped by (action, next); a descriptor
+  position enters the mask only when every group member agrees on its value, so methods
+  generalize over irrelevant cells. Most specific match wins, support breaks ties. 4 tests.
+- Ablation on held-out episodes (DoorKey-5x5, train 20 episodes, eval 10 unseen episodes,
+  region descriptor, 1000 eval steps):
+  - exact table: n=988, accuracy 0.874, coverage 0.988
+  - method memory (min-support 3, 67 methods): n=987, accuracy 0.832, coverage 0.987
+  - nearest neighbour k=1: n=1000, accuracy 0.841, coverage 1.000
+  - support sensitivity: min-support 2 -> 0.832 (73 methods); 5 -> 0.860 (62 methods)
+  Honest reading: method memory never beats the exact table, and only beats NN at
+  min-support 5. There is no evidence yet that induced method memory improves prediction;
+  the masks are too specific or conflict. Better induction (structural masks, hierarchical
+  composition) or more data is needed. 29 env tests.

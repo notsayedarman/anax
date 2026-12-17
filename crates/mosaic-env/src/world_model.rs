@@ -679,3 +679,155 @@ mod region_tests {
         assert_ne!(region_descriptor(0, &img, 7, 7, 3), region_descriptor(1, &img, 7, 7, 3));
     }
 }
+
+/// A generalized transition rule induced from repeated (state, action) -> next
+/// observations. `mask` marks the descriptor positions that determine `next`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Method {
+    pub action: u8,
+    pub mask: Vec<bool>,
+    pub pattern: Vec<u8>,
+    pub next: Vec<u8>,
+    pub support: u32,
+}
+
+impl Method {
+    pub fn specificity(&self) -> usize {
+        self.mask.iter().filter(|m| **m).count()
+    }
+
+    pub fn matches(&self, state: &[u8]) -> bool {
+        self.mask.len() == state.len()
+            && self.mask.iter().zip(state).enumerate().all(|(i, (m, v))| !*m || self.pattern[i] == *v)
+    }
+}
+
+/// Compact, executable method memory induced from transition counts.
+#[derive(Debug, Clone, Default)]
+pub struct MethodMemory {
+    methods: Vec<Method>,
+}
+
+impl MethodMemory {
+    /// Group transitions by (action, next) and generalize each group: a position
+    /// is kept in the mask only when every member agrees on its value.
+    pub fn induce(model: &NnModel, min_support: u32, max_methods: usize) -> Self {
+        let mut groups: BTreeMap<(u8, Vec<u8>), Vec<&NnEntry>> = BTreeMap::new();
+        for e in &model.entries {
+            groups.entry((e.action, e.next.clone())).or_default().push(e);
+        }
+        let mut methods = Vec::new();
+        for ((action, next), entries) in groups {
+            if entries.len() < min_support as usize {
+                continue;
+            }
+            let len = entries[0].state.len();
+            if entries.iter().any(|e| e.state.len() != len) {
+                continue;
+            }
+            let mut mask = vec![false; len];
+            let mut pattern = vec![0u8; len];
+            for i in 0..len {
+                let first = entries[0].state[i];
+                if entries.iter().all(|e| e.state[i] == first) {
+                    mask[i] = true;
+                    pattern[i] = first;
+                }
+            }
+            if !mask.iter().any(|m| *m) {
+                continue; // would match everything: not a method
+            }
+            methods.push(Method { action, mask, pattern, next, support: entries.len() as u32 });
+        }
+        methods.sort_by(|a, b| b.support.cmp(&a.support).then(b.specificity().cmp(&a.specificity())));
+        methods.truncate(max_methods);
+        MethodMemory { methods }
+    }
+
+    pub fn len(&self) -> usize {
+        self.methods.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.methods.is_empty()
+    }
+
+    /// Most specific matching method, then highest support.
+    pub fn predict(&self, state: &[u8], action: u8) -> Option<&Method> {
+        self.methods
+            .iter()
+            .filter(|m| m.action == action && m.matches(state))
+            .max_by_key(|m| (m.specificity(), m.support))
+    }
+}
+
+#[cfg(test)]
+mod method_tests {
+    use super::*;
+
+    fn train_model() -> NnModel {
+        let mut m = NnModel::default();
+        // Same action and outcome from two states differing only in the last byte.
+        m.observe(&[1, 2, 9], 0, &[7, 7], 0.0);
+        m.observe(&[1, 2, 8], 0, &[7, 7], 0.0);
+        m.observe(&[1, 2, 3], 0, &[7, 7], 0.0);
+        m
+    }
+
+    #[test]
+    fn induced_method_drops_irrelevant_positions() {
+        let mem = MethodMemory::induce(&train_model(), 2, 100);
+        assert_eq!(mem.len(), 1);
+        let m = mem.predict(&[1, 2, 55], 0).unwrap();
+        assert_eq!(m.mask, vec![true, true, false]);
+        assert_eq!(m.pattern, vec![1, 2, 0]);
+        assert_eq!(m.next, vec![7, 7]);
+        assert_eq!(m.support, 3);
+    }
+
+    #[test]
+    fn method_generalizes_where_exact_has_no_entry() {
+        let model = train_model();
+        let mem = MethodMemory::induce(&model, 2, 100);
+        let unseen = [1, 2, 77];
+        assert!(!model.entries.iter().any(|e| e.state == unseen));
+        assert!(mem.predict(&unseen, 0).is_some());
+        assert!(mem.predict(&[9, 9, 9], 0).is_none());
+        assert!(mem.predict(&[1, 2, 9], 1).is_none(), "action must match");
+    }
+
+    #[test]
+    fn low_support_groups_are_not_methods() {
+        let mut m = NnModel::default();
+        m.observe(&[1], 0, &[2], 0.0);
+        assert!(MethodMemory::induce(&m, 2, 100).is_empty());
+    }
+
+    #[test]
+    fn most_specific_method_wins() {
+        let mut m = NnModel::default();
+        for _ in 0..5 {
+            m.observe(&[1, 0], 0, &[9], 0.0);
+        }
+        for _ in 0..2 {
+            m.observe(&[1, 1], 0, &[8], 0.0);
+        }
+        let mem = MethodMemory::induce(&m, 2, 100);
+        assert_eq!(mem.predict(&[1, 0], 0).unwrap().next, vec![9]);
+        assert_eq!(mem.predict(&[1, 1], 0).unwrap().next, vec![8]);
+        assert!(mem.predict(&[1, 2], 0).is_none(), "a specific method must not match a different state");
+    }
+
+    #[test]
+    fn support_breaks_ties_between_conflicting_methods() {
+        let mut m = NnModel::default();
+        for _ in 0..3 {
+            m.observe(&[1, 0], 0, &[9], 0.0);
+        }
+        for _ in 0..2 {
+            m.observe(&[1, 0], 0, &[8], 0.0);
+        }
+        let mem = MethodMemory::induce(&m, 2, 100);
+        assert_eq!(mem.predict(&[1, 0], 0).unwrap().next, vec![9], "higher support wins the tie");
+    }
+}

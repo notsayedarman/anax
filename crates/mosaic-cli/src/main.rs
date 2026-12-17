@@ -22,6 +22,7 @@ fn main() {
         Some("jepa") => jepa_cmd(&args[1..]),
         Some("env") => env_cmd(&args[1..]),
         Some("discover") => discover_cmd(&args[1..]),
+        Some("methods") => methods_cmd(&args[1..]),
         _ => {
             eprintln!("usage: mosaic-cli doctor | budget [--required-mib N] [--reserve-mib N] | image init|show|verify PATH | assimilate --dataset CSV --image PATH [--max-nodes N] | ask --image PATH --inputs 1,2 | draw --image PATH --out FILE.svg | ablate [--methods N] [--queries N] [--repeats N] | sense --kind text|vision|hearing|speech --input INPUT [--output FILE] | plan --task TEXT [--dry-run] [--confirm] [--n N] [--base DIR]");
             std::process::exit(2);
@@ -748,4 +749,101 @@ fn discover_hybrid(env_id: &str, episodes: usize, max_steps: usize, k: usize, re
         disc.nn_accuracy()
     );
     println!("bucket_accuracy(prior_exact_visits, accuracy, n)={:?}", disc.bucket_accuracy());
+}
+
+fn ratio(c: u64, n: u64) -> Option<f32> {
+    (n > 0).then(|| c as f32 / n as f32)
+}
+
+fn methods_cmd(args: &[String]) {
+    use mosaic_env::world_model::{desc_hash, region_descriptor, MethodMemory, NnModel, WorldModel};
+    use mosaic_env::{MiniGrid, Rng};
+
+    let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-DoorKey-5x5-v0");
+    let train: usize = flag(args, "--train-episodes").and_then(|v| v.parse().ok()).unwrap_or(20);
+    let eval: usize = flag(args, "--eval-episodes").and_then(|v| v.parse().ok()).unwrap_or(10);
+    let max_steps: usize = flag(args, "--max-steps").and_then(|v| v.parse().ok()).unwrap_or(100);
+    let min_support: u32 = flag(args, "--min-support").and_then(|v| v.parse().ok()).unwrap_or(3);
+
+    let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
+        eprintln!("launch {env_id}: {e}");
+        std::process::exit(1)
+    });
+    let mut nn = NnModel::default();
+    let mut exact = WorldModel::default();
+    let mut rng = Rng::new(0xC0FFEE);
+    const ACTIONS: usize = 7;
+
+    for ep in 0..train {
+        let mut obs = env.reset(ep as u64).unwrap_or_else(|e| {
+            eprintln!("reset: {e}");
+            std::process::exit(1)
+        });
+        for _ in 0..max_steps {
+            let state = region_descriptor(obs.direction, &obs.image, 7, 7, 3);
+            let a = rng.below(ACTIONS) as u8;
+            let step = env.step(a).unwrap_or_else(|e| {
+                eprintln!("step: {e}");
+                std::process::exit(1)
+            });
+            let next = region_descriptor(step.observation.direction, &step.observation.image, 7, 7, 3);
+            nn.observe(&state, a, &next, step.reward);
+            exact.observe(desc_hash(&state), a, desc_hash(&next), step.reward);
+            obs = step.observation;
+            if step.done {
+                break;
+            }
+        }
+    }
+    let mem = MethodMemory::induce(&nn, min_support, 10_000);
+
+    let (mut en, mut ec) = (0u64, 0u64);
+    let (mut mn, mut mc) = (0u64, 0u64);
+    let (mut kn, mut kc) = (0u64, 0u64);
+    let mut steps = 0u64;
+    for ep in train..train + eval {
+        let mut obs = env.reset(ep as u64).unwrap_or_else(|e| {
+            eprintln!("reset: {e}");
+            std::process::exit(1)
+        });
+        for _ in 0..max_steps {
+            let state = region_descriptor(obs.direction, &obs.image, 7, 7, 3);
+            let a = rng.below(ACTIONS) as u8;
+            let step = env.step(a).unwrap_or_else(|e| {
+                eprintln!("step: {e}");
+                std::process::exit(1)
+            });
+            let next = region_descriptor(step.observation.direction, &step.observation.image, 7, 7, 3);
+            steps += 1;
+            let key = desc_hash(&state);
+            let nkey = desc_hash(&next);
+            if exact.known(key, a) {
+                en += 1;
+                if exact.predict(key, a).next_state == Some(nkey) {
+                    ec += 1;
+                }
+            }
+            if let Some(m) = mem.predict(&state, a) {
+                mn += 1;
+                if m.next == next {
+                    mc += 1;
+                }
+            }
+            if let Some(p) = nn.predict(&state, a, 1).next {
+                kn += 1;
+                if p == next {
+                    kc += 1;
+                }
+            }
+            obs = step.observation;
+            if step.done {
+                break;
+            }
+        }
+    }
+    env.close().ok();
+    println!("train_episodes={train} eval_episodes={eval} eval_steps={steps} methods={}", mem.len());
+    println!("exact:   n={en} acc={:?} coverage={:.3}", ratio(ec, en), en as f32 / steps as f32);
+    println!("methods: n={mn} acc={:?} coverage={:.3}", ratio(mc, mn), mn as f32 / steps as f32);
+    println!("nn(k=1): n={kn} acc={:?} coverage={:.3}", ratio(kc, kn), kn as f32 / steps as f32);
 }
