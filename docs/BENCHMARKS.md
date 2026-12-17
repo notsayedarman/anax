@@ -59,3 +59,13 @@ sampling `nvidia-smi memory.used` every 0.2 s.
 - Caveats: default context, short run, one sample. Larger context and the full
   organ set need re-measurement at M9.
 
+Pooled organs (`scripts/vram_pooled.sh`, `reports/vram-pooled-20261217-202201`):
+generator and SmolVLM vision hot on the MX150, Whisper hearing and Kokoro speech in RAM
+at the same time.
+
+- peak VRAM 1451 MiB, peak system RAM used 9569 MiB, 219 samples, exits 0/0/0/0.
+  PASS under 2048 MiB VRAM.
+- Caveat: RAM peak includes a concurrently running LongBench probe; the VRAM peak does
+  not. Embedding, JEPA and VAD organs were not part of this pool (no local GGUF runner
+  wired yet).
+

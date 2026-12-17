@@ -149,8 +149,11 @@ timing on a throttled laptop.
   Raw: `reports/vram-envelope-20261217-190717`. Protocol next to the run.
 - Measured GPU speed: prompt 21.7 t/s, generation 10.2 t/s. Slower than CPU
   (61.81 / 21.32) on this Pascal card. Reported as measured.
-- ARC-Challenge probe: 0.725 (29/40). PIQA: loader fixed, run in progress.
-- Open: all organs pooled at once, larger contexts, full 15-benchmark table.
+- Pooled organs (generator + vision hot on GPU, hearing + speech in RAM): peak VRAM
+  1451 MiB, 219 samples, all four exits 0. PASS. Peak RAM used 9569 MiB, which includes
+  a concurrently running LongBench probe; VRAM is unaffected by it.
+- ARC-Challenge probe: 0.725 (29/40). PIQA: 0.475 (40).
+- Open: embedding/JEPA/VAD organs in the pool, larger contexts, full 15-benchmark table.
 
 
 
