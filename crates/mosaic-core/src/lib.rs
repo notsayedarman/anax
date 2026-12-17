@@ -9,6 +9,7 @@ pub mod agent;
 pub mod assimilate;
 pub mod branch;
 pub mod budget;
+pub mod chambers;
 pub mod draw;
 pub mod experience;
 pub mod image;
