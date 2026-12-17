@@ -55,4 +55,9 @@ Each sense runs as a separate pooled process; at most one heavy sense is hot at 
 
 ## License
 
-Apache-2.0. See `LICENSE`.
+Apache-2.0. See `LICENSE` and `NOTICE`.
+
+## Contact
+
+Sayed Arman - sayedarman9064@gmail.com - for questions, collaboration or use of the benchmarks.
+
