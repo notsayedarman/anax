@@ -1,5 +1,6 @@
 //! Compact Mosaic local CLI. M1: readiness report and VRAM budget check.
 
+use mosaic_core::assimilate::{self, Example};
 use mosaic_core::budget::VramBudget;
 use mosaic_core::image::MindImage;
 use std::path::Path;
@@ -11,8 +12,10 @@ fn main() {
         Some("doctor") => doctor(),
         Some("budget") => budget(&args[1..]),
         Some("image") => image(&args[1..]),
+        Some("assimilate") => assimilate_cmd(&args[1..]),
+        Some("ask") => ask(&args[1..]),
         _ => {
-            eprintln!("usage: mosaic-cli doctor | budget [--required-mib N] [--reserve-mib N] | image init|show|verify PATH");
+            eprintln!("usage: mosaic-cli doctor | budget [--required-mib N] [--reserve-mib N] | image init|show|verify PATH | assimilate --dataset CSV --image PATH [--max-nodes N] | ask --image PATH --inputs 1,2");
             std::process::exit(2);
         }
     }
@@ -162,6 +165,97 @@ fn image(args: &[String]) {
         _ => {
             eprintln!("usage: image init|show|verify PATH");
             std::process::exit(2);
+        }
+    }
+}
+
+fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(String::as_str)
+}
+
+/// CSV rows: comma-separated numbers, last column is the observed output.
+fn parse_rows(path: &str) -> Vec<Example> {
+    let text = std::fs::read_to_string(path).unwrap_or_else(|e| {
+        eprintln!("read {path}: {e}");
+        std::process::exit(1)
+    });
+    let mut rows = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let vals: Result<Vec<f64>, _> = line.split(',').map(|v| v.trim().parse()).collect();
+        match vals {
+            Ok(v) if v.len() >= 2 => rows.push(Example { inputs: v[..v.len() - 1].to_vec(), output: *v.last().unwrap() }),
+            _ if rows.is_empty() && n == 0 => {} // header
+            _ => eprintln!("skip line {}: {line}", n + 1),
+        }
+    }
+    rows
+}
+
+fn assimilate_cmd(args: &[String]) {
+    let dataset = flag(args, "--dataset").unwrap_or_else(|| {
+        eprintln!("--dataset required");
+        std::process::exit(2)
+    });
+    let image_path = flag(args, "--image").unwrap_or(".mosaic");
+    let max_nodes: usize = flag(args, "--max-nodes").and_then(|v| v.parse().ok()).unwrap_or(5);
+    let name = Path::new(dataset).file_stem().and_then(|s| s.to_str()).unwrap_or("dataset").to_string();
+    let ds = assimilate::clean(&name, parse_rows(dataset));
+    if ds.rows.is_empty() {
+        eprintln!("no usable rows in {dataset}");
+        std::process::exit(1);
+    }
+    let rows = ds.rows.len();
+    let t0 = std::time::Instant::now();
+    let outcomes = assimilate::assimilate(&ds, max_nodes);
+    let elapsed = t0.elapsed();
+    let mut image = if Path::new(image_path).exists() {
+        MindImage::load(Path::new(image_path)).unwrap_or_else(|e| {
+            eprintln!("load {image_path}: {e}");
+            std::process::exit(1)
+        })
+    } else {
+        MindImage::new("compact-mosaic", 1)
+    };
+    let (c, q) = assimilate::adopt(&mut image, &ds.name, &outcomes);
+    image.identity.version += 1;
+    let ms_per_row = elapsed.as_secs_f64() * 1000.0 / rows as f64;
+    image.append_ledger("image.save", format!("version={} rows={rows} committed={c} quarantined={q} ms_per_row={ms_per_row:.3}", image.identity.version));
+    if let Err(e) = image.save_atomic(Path::new(image_path)) {
+        eprintln!("save {image_path}: {e}");
+        std::process::exit(1);
+    }
+    for o in &outcomes {
+        println!("{o:?}");
+    }
+    println!("rows={rows} committed={c} quarantined={q} total_ms={} ms_per_row={ms_per_row:.3} image={image_path} v{}", elapsed.as_millis(), image.identity.version);
+}
+
+fn ask(args: &[String]) {
+    let image_path = flag(args, "--image").unwrap_or(".mosaic");
+    let inputs: Vec<f64> = flag(args, "--inputs")
+        .unwrap_or("")
+        .split(',')
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| {
+            s.trim().parse().unwrap_or_else(|_| {
+                eprintln!("bad input number: {s}");
+                std::process::exit(2)
+            })
+        })
+        .collect();
+    let image = MindImage::load(Path::new(image_path)).unwrap_or_else(|e| {
+        eprintln!("load {image_path}: {e}");
+        std::process::exit(1)
+    });
+    match assimilate::answer_from_image(&image, &inputs) {
+        Some(v) => println!("{v}"),
+        None => {
+            println!("no verified method answers arity {}", inputs.len());
+            std::process::exit(1);
         }
     }
 }

@@ -1,0 +1,422 @@
+//! Assimilation v0: dataset rows to induced, verified, committed methods
+//! (GOAL.md 6.5, A17). Methods are small executable expressions over numeric
+//! inputs, stored in the Mind Image as Procedure Facets with a Ledger record.
+//!
+//! Pipeline: clean -> map -> organize by arity -> induce (enumerative synthesis
+//! with MDL ordering) -> verify on held-out rows -> commit or quarantine.
+
+use crate::image::{Facet, FacetKind, MindImage};
+use std::fmt;
+
+/// One normalized row: numeric inputs and the observed output.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Example {
+    pub inputs: Vec<f64>,
+    pub output: f64,
+}
+
+/// A named dataset after cleaning.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dataset {
+    pub name: String,
+    pub rows: Vec<Example>,
+}
+
+/// Executable method body.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Expr {
+    Var(usize),
+    Const(f64),
+    Add(Box<Expr>, Box<Expr>),
+    Sub(Box<Expr>, Box<Expr>),
+    Mul(Box<Expr>, Box<Expr>),
+    Div(Box<Expr>, Box<Expr>),
+}
+
+impl Expr {
+    pub fn eval(&self, inputs: &[f64]) -> Option<f64> {
+        let v = match self {
+            Expr::Var(i) => *inputs.get(*i)?,
+            Expr::Const(c) => *c,
+            Expr::Add(a, b) => a.eval(inputs)? + b.eval(inputs)?,
+            Expr::Sub(a, b) => a.eval(inputs)? - b.eval(inputs)?,
+            Expr::Mul(a, b) => a.eval(inputs)? * b.eval(inputs)?,
+            Expr::Div(a, b) => {
+                let d = b.eval(inputs)?;
+                if d == 0.0 {
+                    return None;
+                }
+                a.eval(inputs)? / d
+            }
+        };
+        if v.is_finite() { Some(v) } else { None }
+    }
+
+    pub fn size(&self) -> usize {
+        match self {
+            Expr::Var(_) | Expr::Const(_) => 1,
+            Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b) => 1 + a.size() + b.size(),
+        }
+    }
+
+    /// Prefix s-expression, the stored form of a method.
+    pub fn to_text(&self) -> String {
+        match self {
+            Expr::Var(i) => format!("v{i}"),
+            Expr::Const(c) => format!("c{c}"),
+            Expr::Add(a, b) => format!("(add {} {})", a.to_text(), b.to_text()),
+            Expr::Sub(a, b) => format!("(sub {} {})", a.to_text(), b.to_text()),
+            Expr::Mul(a, b) => format!("(mul {} {})", a.to_text(), b.to_text()),
+            Expr::Div(a, b) => format!("(div {} {})", a.to_text(), b.to_text()),
+        }
+    }
+
+    pub fn parse(text: &str) -> Result<Expr, MethodError> {
+        let normalized = text.replace('(', " ( ").replace(')', " ) ");
+        let tokens: Vec<&str> = normalized.split_whitespace().collect();
+        let mut pos = 0;
+        let e = parse_expr(&tokens, &mut pos)?;
+        if pos != tokens.len() {
+            return Err(MethodError::Parse(text.into()));
+        }
+        Ok(e)
+    }
+}
+
+fn parse_expr(tokens: &[&str], pos: &mut usize) -> Result<Expr, MethodError> {
+    let tok = *tokens.get(*pos).ok_or(MethodError::Parse("unexpected end".into()))?;
+    *pos += 1;
+    let bad = || MethodError::Parse(tok.into());
+    match tok {
+        "(" => {
+            let op = *tokens.get(*pos).ok_or_else(bad)?;
+            *pos += 1;
+            let a = parse_expr(tokens, pos)?;
+            let b = parse_expr(tokens, pos)?;
+            let close = *tokens.get(*pos).ok_or_else(bad)?;
+            *pos += 1;
+            if close != ")" {
+                return Err(MethodError::Parse("expected )".into()));
+            }
+            Ok(match op {
+                "add" => Expr::Add(Box::new(a), Box::new(b)),
+                "sub" => Expr::Sub(Box::new(a), Box::new(b)),
+                "mul" => Expr::Mul(Box::new(a), Box::new(b)),
+                "div" => Expr::Div(Box::new(a), Box::new(b)),
+                _ => return Err(MethodError::Parse(op.into())),
+            })
+        }
+        ")" => Err(bad()),
+        t if t.starts_with('v') => t[1..].parse().map(Expr::Var).map_err(|_| bad()),
+        t if t.starts_with('c') => t[1..].parse().map(Expr::Const).map_err(|_| bad()),
+        _ => Err(bad()),
+    }
+}
+
+/// A verified method ready to commit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Method {
+    pub expr: Expr,
+    pub arity: usize,
+    pub support: usize,
+    pub fit_pass: f64,
+    pub held_out_pass: f64,
+}
+
+#[derive(Debug)]
+pub enum MethodError {
+    Parse(String),
+}
+
+impl fmt::Display for MethodError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            MethodError::Parse(s) => write!(f, "cannot parse method: {s}"),
+        }
+    }
+}
+
+/// What happened to one group of rows.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Outcome {
+    Committed(Method),
+    Quarantined { arity: usize, rows: usize, reason: String },
+}
+
+/// Clean: drop non-finite rows and exact duplicates, keep order.
+pub fn clean(name: &str, raw: Vec<Example>) -> Dataset {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut rows = Vec::new();
+    for r in raw {
+        if !r.output.is_finite() || r.inputs.iter().any(|v| !v.is_finite()) {
+            continue;
+        }
+        let key = format!("{:?}->{:?}", r.inputs, r.output);
+        if seen.insert(key) {
+            rows.push(r);
+        }
+    }
+    Dataset { name: name.into(), rows }
+}
+
+/// Deterministic 70/30 split, interleaved so both sides see all orderings.
+fn split(rows: &[Example]) -> (Vec<Example>, Vec<Example>) {
+    let mut fit = Vec::new();
+    let mut held = Vec::new();
+    for (i, r) in rows.iter().enumerate() {
+        if i % 10 < 7 { fit.push(r.clone()) } else { held.push(r.clone()) }
+    }
+    (fit, held)
+}
+
+fn pass_rate(expr: &Expr, rows: &[Example]) -> f64 {
+    if rows.is_empty() {
+        return 0.0;
+    }
+    let ok = rows.iter().filter(|r| matches!(expr.eval(&r.inputs), Some(v) if (v - r.output).abs() < 1e-9)).count();
+    ok as f64 / rows.len() as f64
+}
+
+/// Enumerative synthesis, smallest expression first (MDL), pruned by
+/// observational equivalence on probe rows.
+pub fn induce(rows: &[Example], arity: usize, max_nodes: usize) -> Option<Expr> {
+    if rows.is_empty() {
+        return None;
+    }
+    let probes: Vec<&Example> = rows.iter().take(3).collect();
+    let consts: Vec<f64> = {
+        let mut cs: Vec<f64> = vec![0.0, 1.0, 2.0];
+        for r in rows.iter().take(8) {
+            cs.extend(r.inputs.iter().copied());
+            cs.push(r.output);
+        }
+        cs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        cs.dedup();
+        cs.truncate(12);
+        cs
+    };
+    let mut prev: Vec<Vec<Expr>> = Vec::new();
+    for size in 1..=max_nodes {
+        let mut level: Vec<Expr> = Vec::new();
+        if size == 1 {
+            for i in 0..arity {
+                level.push(Expr::Var(i));
+            }
+            for c in &consts {
+                level.push(Expr::Const(*c));
+            }
+        } else {
+            for left_size in 1..size - 1 {
+                let right_size = size - 1 - left_size;
+                for a in &prev[left_size - 1] {
+                    for b in &prev[right_size - 1] {
+                        for op in 0..4 {
+                            level.push(match op {
+                                0 => Expr::Add(Box::new(a.clone()), Box::new(b.clone())),
+                                1 => Expr::Sub(Box::new(a.clone()), Box::new(b.clone())),
+                                2 => Expr::Mul(Box::new(a.clone()), Box::new(b.clone())),
+                                _ => Expr::Div(Box::new(a.clone()), Box::new(b.clone())),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        // Observational equivalence: keep one expression per probe signature.
+        let mut seen = std::collections::BTreeMap::new();
+        level.retain(|e| {
+            let sig: Vec<String> = probes.iter().map(|r| format!("{:?}", e.eval(&r.inputs))).collect();
+            seen.insert(sig, ()).is_none()
+        });
+        if let Some(found) = level.iter().find(|e| pass_rate(e, rows) == 1.0) {
+            return Some(found.clone());
+        }
+        prev.push(level);
+    }
+    None
+}
+
+const MIN_SUPPORT: usize = 4;
+const MIN_HELD_OUT: f64 = 0.9;
+
+/// Organize by arity, induce one method per group, verify on held-out rows,
+/// commit or quarantine. Returns one outcome per arity group.
+pub fn assimilate(dataset: &Dataset, max_nodes: usize) -> Vec<Outcome> {
+    let mut by_arity: std::collections::BTreeMap<usize, Vec<Example>> = Default::default();
+    for r in &dataset.rows {
+        by_arity.entry(r.inputs.len()).or_default().push(r.clone());
+    }
+    let mut outcomes = Vec::new();
+    for (arity, rows) in by_arity {
+        if rows.len() < MIN_SUPPORT {
+            outcomes.push(Outcome::Quarantined { arity, rows: rows.len(), reason: "below minimum support".into() });
+            continue;
+        }
+        let (fit, held) = split(&rows);
+        match induce(&fit, arity, max_nodes) {
+            Some(expr) => {
+                let fit_pass = pass_rate(&expr, &fit);
+                let held_out_pass = pass_rate(&expr, &held);
+                let method = Method { arity, support: rows.len(), fit_pass, held_out_pass, expr };
+                if fit_pass == 1.0 && held_out_pass >= MIN_HELD_OUT {
+                    outcomes.push(Outcome::Committed(method));
+                } else {
+                    outcomes.push(Outcome::Quarantined {
+                        arity,
+                        rows: rows.len(),
+                        reason: format!("held-out pass {held_out_pass:.2} < {MIN_HELD_OUT}"),
+                    });
+                }
+            }
+            None => outcomes.push(Outcome::Quarantined { arity, rows: rows.len(), reason: "no method within search bound".into() }),
+        }
+    }
+    outcomes
+}
+
+/// Commit verified methods into the image, one facet and ledger record each.
+/// Quarantined groups are recorded as unverified facets with their reason.
+pub fn adopt(image: &mut MindImage, dataset: &str, outcomes: &[Outcome]) -> (usize, usize) {
+    let (mut committed, mut quarantined) = (0, 0);
+    for (i, o) in outcomes.iter().enumerate() {
+        let id = image.ledger.len() as u64 + 1;
+        match o {
+            Outcome::Committed(m) => {
+                image.add_facet(
+                    format!("methods/arity{}", m.arity),
+                    Facet {
+                        id,
+                        kind: FacetKind::Procedure,
+                        name: format!("{dataset}/method{i}"),
+                        content: m.expr.to_text(),
+                        verified: true,
+                    },
+                );
+                image.append_ledger(
+                    "assimilate.commit",
+                    format!("dataset={dataset} arity={} support={} fit={:.2} held_out={:.2} method={}", m.arity, m.support, m.fit_pass, m.held_out_pass, m.expr.to_text()),
+                );
+                committed += 1;
+            }
+            Outcome::Quarantined { arity, rows, reason } => {
+                image.add_facet(
+                    "quarantine".to_string(),
+                    Facet {
+                        id,
+                        kind: FacetKind::Procedure,
+                        name: format!("{dataset}/rejected{i}"),
+                        content: reason.clone(),
+                        verified: false,
+                    },
+                );
+                image.append_ledger(
+                    "assimilate.quarantine",
+                    format!("dataset={dataset} arity={arity} rows={rows} reason={reason}"),
+                );
+                quarantined += 1;
+            }
+        }
+    }
+    (committed, quarantined)
+}
+
+/// Answer from the image alone: first verified method whose arity matches.
+pub fn answer_from_image(image: &MindImage, inputs: &[f64]) -> Option<f64> {
+    for facets in image.compartments.values() {
+        for f in facets {
+            if f.verified && f.kind == FacetKind::Procedure {
+                if let Ok(expr) = Expr::parse(&f.content) {
+                    if let Some(v) = expr.eval(inputs) {
+                        return Some(v);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(inputs: &[f64], output: f64) -> Example {
+        Example { inputs: inputs.to_vec(), output }
+    }
+
+    fn add_dataset() -> Dataset {
+        let rows = (0..20).map(|i| row(&[i as f64, (i * 2) as f64], i as f64 * 3.0)).collect();
+        clean("add-v0", rows)
+    }
+
+    #[test]
+    fn induces_sum_and_commits() {
+        let ds = add_dataset();
+        let outcomes = assimilate(&ds, 5);
+        assert_eq!(outcomes.len(), 1);
+        match &outcomes[0] {
+            Outcome::Committed(m) => {
+                assert_eq!(m.held_out_pass, 1.0);
+                assert_eq!(m.expr.to_text(), "(add v0 v1)");
+            }
+            other => panic!("expected commit, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn noisy_group_is_quarantined() {
+        let mut rows: Vec<Example> = (0..20).map(|i| row(&[i as f64], i as f64 * 2.0)).collect();
+        rows[3].output += 0.5;
+        rows[13].output += 1.5;
+        rows[17].output += 2.5;
+        let ds = clean("noisy", rows);
+        let outcomes = assimilate(&ds, 5);
+        assert!(matches!(outcomes[0], Outcome::Quarantined { .. }));
+    }
+
+    #[test]
+    fn tiny_group_is_quarantined() {
+        let ds = clean("tiny", vec![row(&[1.0], 2.0), row(&[2.0], 4.0)]);
+        let outcomes = assimilate(&ds, 5);
+        assert!(matches!(outcomes[0], Outcome::Quarantined { rows: 2, .. }));
+    }
+
+    #[test]
+    fn clean_dedupes_and_drops_non_finite() {
+        let ds = clean("c", vec![row(&[1.0], 2.0), row(&[1.0], 2.0), row(&[f64::NAN], 1.0), row(&[2.0], f64::INFINITY)]);
+        assert_eq!(ds.rows.len(), 1);
+    }
+
+    #[test]
+    fn text_roundtrip() {
+        for text in ["v0", "c1.5", "(add v0 (mul c2 v1))", "(div (sub v1 c0.5) v2)"] {
+            assert_eq!(Expr::parse(text).unwrap().to_text(), text);
+        }
+        assert!(Expr::parse("(add v0)").is_err());
+        assert!(Expr::parse("v0 v1").is_err());
+    }
+
+    #[test]
+    fn adoption_writes_verified_facets_and_ledger() {
+        let ds = add_dataset();
+        let outcomes = assimilate(&ds, 5);
+        let mut img = MindImage::new("compact-mosaic", 1);
+        let (c, q) = adopt(&mut img, &ds.name, &outcomes);
+        assert_eq!((c, q), (1, 0));
+        assert_eq!(img.verify_ledger(), Ok(()));
+        let facet = &img.compartments["methods/arity2"][0];
+        assert!(facet.verified);
+        assert_eq!(facet.content, "(add v0 v1)");
+        assert_eq!(answer_from_image(&img, &[2.0, 5.0]), Some(7.0));
+    }
+
+    #[test]
+    fn answer_survives_image_reload() {
+        let ds = add_dataset();
+        let outcomes = assimilate(&ds, 5);
+        let mut img = MindImage::new("compact-mosaic", 1);
+        adopt(&mut img, &ds.name, &outcomes);
+        let reloaded = MindImage::decode(&img.encode()).unwrap();
+        assert_eq!(answer_from_image(&reloaded, &[10.0, 4.0]), Some(14.0));
+    }
+}

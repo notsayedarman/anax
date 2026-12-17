@@ -4,6 +4,7 @@
 //! (GOAL.md 6.3, 9.5). M2 scope: the Mind Image with Compartments, Facets,
 //! policy and Ledger.
 
+pub mod assimilate;
 pub mod budget;
 pub mod image;
 pub mod metrics;
