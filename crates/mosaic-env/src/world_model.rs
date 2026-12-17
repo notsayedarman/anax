@@ -22,6 +22,43 @@ pub fn state_key(direction: u8, image: &[u8]) -> u64 {
     h
 }
 
+/// Observation hash plus a bounded action history, to break aliasing when the
+/// observation is partial. `cap` actions are remembered (4 bits each).
+#[derive(Debug, Clone)]
+pub struct StateMemory {
+    history: u64,
+    cap: u8,
+}
+
+impl StateMemory {
+    pub fn new(cap: u8) -> Self {
+        StateMemory { history: 0, cap: cap.min(16) }
+    }
+
+    fn mask(&self) -> u64 {
+        if self.cap >= 16 { u64::MAX } else { (1u64 << (4 * self.cap as u32)) - 1 }
+    }
+
+    /// The memory-augmented state key for an observation hash.
+    pub fn key(&self, obs_hash: u64) -> u64 {
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in obs_hash.to_le_bytes().iter().chain(self.history.to_le_bytes().iter()) {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        h
+    }
+
+    /// Record an action; older actions fall out beyond the cap.
+    pub fn push(&mut self, action: u8) {
+        self.history = ((self.history << 4) | (action as u64 & 0xf)) & self.mask();
+    }
+
+    pub fn history(&self) -> u64 {
+        self.history
+    }
+}
+
 /// Counts for one (state, action) pair.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Stats {
@@ -227,5 +264,28 @@ mod tests {
         d.observe(1, 0, 2, 0.0); // prior 1: hit
         d.observe(1, 0, 3, 0.0); // prior 2: miss
         assert_eq!(d.bucket_accuracy(), vec![(1, 1.0, 1), (2, 0.0, 1)]);
+    }
+
+    #[test]
+    fn state_memory_disambiguates_by_history() {
+        let obs = state_key(1, &[7, 7, 7]);
+        let mut a = StateMemory::new(4);
+        let mut b = StateMemory::new(4);
+        assert_eq!(a.key(obs), b.key(obs), "same observation, same empty history");
+        a.push(1);
+        assert_ne!(a.key(obs), b.key(obs), "different history must give a different key");
+        assert_eq!(a.key(obs), a.key(obs), "deterministic");
+    }
+
+    #[test]
+    fn state_memory_is_bounded() {
+        let mut m = StateMemory::new(2);
+        m.push(1);
+        m.push(2);
+        let after_two = m.history();
+        m.push(3);
+        m.push(4);
+        assert_eq!(m.history(), 0x34, "only the last two actions survive");
+        assert_eq!(after_two, 0x12);
     }
 }

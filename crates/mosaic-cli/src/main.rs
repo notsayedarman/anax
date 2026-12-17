@@ -579,17 +579,19 @@ fn env_cmd(args: &[String]) {
 }
 
 fn discover_cmd(args: &[String]) {
-    use mosaic_env::world_model::{state_key, Discovery};
+    use mosaic_env::world_model::{state_key, Discovery, StateMemory};
     use mosaic_env::MiniGrid;
 
     let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-Empty-5x5-v0");
     let episodes: usize = flag(args, "--episodes").and_then(|v| v.parse().ok()).unwrap_or(5);
     let max_steps: usize = flag(args, "--max-steps").and_then(|v| v.parse().ok()).unwrap_or(100);
+    let memory: u8 = flag(args, "--memory").and_then(|v| v.parse().ok()).unwrap_or(0);
     let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
         eprintln!("launch {env_id}: {e}");
         std::process::exit(1)
     });
     let mut disc = Discovery::new(0xC0FFEE);
+    let mut mem = StateMemory::new(memory);
     const ACTIONS: usize = 7;
     let mut recent: Vec<bool> = Vec::new();
     let mut windows: Vec<f32> = Vec::new();
@@ -598,14 +600,16 @@ fn discover_cmd(args: &[String]) {
             eprintln!("reset: {e}");
             std::process::exit(1)
         });
+        mem = StateMemory::new(memory);
         for _ in 0..max_steps {
-            let s = state_key(obs.direction, &obs.image);
+            let s = mem.key(state_key(obs.direction, &obs.image));
             let a = disc.choose(s, ACTIONS);
             let step = env.step(a).unwrap_or_else(|e| {
                 eprintln!("step: {e}");
                 std::process::exit(1)
             });
-            let ns = state_key(step.observation.direction, &step.observation.image);
+            mem.push(a);
+            let ns = mem.key(state_key(step.observation.direction, &step.observation.image));
             if let Some(hit) = disc.observe(s, a, ns, step.reward) {
                 recent.push(hit);
                 if recent.len() == 20 {

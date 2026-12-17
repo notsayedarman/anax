@@ -199,3 +199,13 @@ timing on a throttled laptop.
   with experience. The observation hash aliases hidden state (same view, different world
   state), so frequently revisited states are exactly the ambiguous ones. Resolving this
   needs state memory of past actions, not more counts. 12 env tests.
+- Memory-augmented state key (`StateMemory`: observation hash + last k actions, 4 bits each):
+  same seed, 20 episodes on DoorKey-5x5.
+  - k=0: 540 transitions, accuracy 0.903; bucket 4+ = 0.844 (n=786).
+  - k=1: 1611 transitions, 389 predictions, accuracy 0.895; buckets 0.910/0.829/0.727/0.903.
+  - k=2: 1943 transitions, 0 predictions - every state unique, nothing repeats.
+  - k=4: no repeats either.
+  Honest reading: action history removes aliasing but also removes repeats faster
+  than it resolves ambiguity. Exact-match counting cannot benefit. A similarity-based
+  (nearest-neighbour) model is needed to generalize across distinct-but-similar states.
+  14 env tests.
