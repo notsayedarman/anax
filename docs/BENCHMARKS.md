@@ -25,7 +25,7 @@ Model: granite-4.0-h-1b Q4_K_M, 856 MiB, 1.46B params (llama-bench).
 | 12 | LongBench | measured probe | mean F1 0.0049 (10 items, triviaqa, context truncated to 12000 chars, empty baseline 0.0) | `scripts/eval_longbench.py --n 10 ...` -> `reports/eval-longbench-triviaqa-20261217-205019`. Truncation is a real limitation |
 | 13 | LoCoMo | measured probe | mean F1 0.0, exact match 0.0, evidence recall@10 0.425 (20 items, categories 1-4, empty baseline 0) | `scripts/eval_locomo.py --n 20 ...` -> `reports/eval-locomo-20261217-200304`. Mirrored data (MIT tag), original Snap LoCoMo, research use |
 | 14 | ARC-AGI | measured probe | exact match 0.0 (0/20); correct output shape 14/20; echo-input baseline 0.0 | `scripts/eval_arc_agi.py --n 20 ...` -> `reports/eval-arc-agi-20261217-194438` |
-| 15 | SWE-bench Verified | not run | - | needs repo-level agent loop |
+| 15 | SWE-bench Verified | harness validated, no model patch | gold patch: 1/1 resolved, 0 unresolved, 0 errors, 13m52s, Docker | `scripts/eval_swebench.sh gold astropy__astropy-12907` -> `reports/gold.mosaic-20261217-215110.json`. Gold validates the pipeline, not the model |
 
 Trivial baseline per run: random choice 0.25 for the MCQ probes; GSM8K has no trivial
 baseline yet.
