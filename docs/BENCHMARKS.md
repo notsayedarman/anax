@@ -19,7 +19,7 @@ Model: granite-4.0-h-1b Q4_K_M, 856 MiB, 1.46B params (llama-bench).
 | 6 | ARC-Challenge | measured probe | 0.725 (29/40, 0-shot, random 0.25) | `scripts/eval_mcq.py --benchmark arc --n 40 ...` -> `reports/eval-arc-20261217-184637` |
 | 7 | GSM8K | measured probe | 0.65 (13/20, 0-shot, 256 new tokens) | `scripts/eval_mcq.py --benchmark gsm8k --n 20 ...` -> `reports/eval-gsm8k-20261217-180954` |
 | 8 | MMLU | measured probe | 0.40 (40 items, 0-shot, random 0.25) | `scripts/eval_mcq.py --benchmark mmlu --n 40 ...` -> `reports/eval-mmlu-20261217-154752` |
-| 9 | BIG-Bench Hard | in progress | - | `boolean_expressions` subtask, 40 items, via `scripts/eval_mcq.py --benchmark bbh` |
+| 9 | BIG-Bench Hard | measured probe (one subtask) | 0.55 (22/40, `boolean_expressions`, 0-shot, random 0.25) | `scripts/eval_mcq.py --benchmark bbh --n 40 ...` -> `reports/eval-bbh-20261217-193504`. Only 1 of 27 subtasks; not full BBH. |
 | 10 | IFEval | not run | - | needs instruction-verification harness |
 | 11 | HumanEval | blocked | - | needs the code-execution sandbox; not claimed (A8) |
 | 12 | LongBench | not run | - | needs long-context harness |
