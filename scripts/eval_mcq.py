@@ -50,7 +50,7 @@ def load_items(benchmark, n):
             items.append({"id": str(i), "prompt": prompt, "gold": LETTERS[int(ex["answer"])]})
         return items
     if benchmark == "piqa":
-        ds = load_dataset("ybisk/piqa", split="validation")
+        ds = load_dataset("lighteval/piqa", "plain_text", split="validation")
         items = []
         for i, ex in enumerate(ds.select(range(min(n, len(ds))))):
             prompt = f"{ex['goal']}\nA. {ex['sol1']}\nB. {ex['sol2']}\nAnswer with one letter."

@@ -117,4 +117,16 @@ Same method set on both sides; interleaved A/B; medians; CPU only; seed fixed.
 Probe, one machine, one run. The ratio is bounded by the number of arity compartments (4),
 so ~2.5x is expected. Not a final claim.
 
+## M9 - 2 GiB envelope (partial)
+
+- Vulkan backend built locally from llama.cpp (Vulkan headers fetched into `tools/`, no sudo).
+- granite Q4_K_M on Vulkan1 (MX150), `-ngl 99`, n=64: peak 1712 MiB from 28 nvidia-smi
+  samples, mean 1583 MiB, exit 0. PASS under the 2048 MiB budget.
+  Raw: `reports/vram-envelope-20261217-190717`. Protocol next to the run.
+- Measured GPU speed: prompt 21.7 t/s, generation 10.2 t/s. Slower than CPU
+  (61.81 / 21.32) on this Pascal card. Reported as measured.
+- ARC-Challenge probe: 0.725 (29/40). PIQA: loader fixed, run in progress.
+- Open: all organs pooled at once, larger contexts, full 15-benchmark table.
+
+
 
