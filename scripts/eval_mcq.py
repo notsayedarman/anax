@@ -69,6 +69,13 @@ def load_items(benchmark, n):
             )
             items.append({"id": ex["id"], "prompt": prompt, "gold": ex["answerKey"]})
         return items
+    if benchmark == "bbh":
+        ds = load_dataset("lukaemon/bbh", "boolean_expressions", split="test")
+        items = []
+        for i, ex in enumerate(ds.select(range(min(n, len(ds))))):
+            prompt = ex["input"] + "\nAnswer with True or False."
+            items.append({"id": str(i), "prompt": prompt, "gold": ex["target"].strip().lower(), "kind": "bool", "max_new": 16})
+        return items
     if benchmark == "gsm8k":
         ds = load_dataset("openai/gsm8k", "main", split="test")
         items = []
@@ -107,6 +114,12 @@ def extract_number(text):
     return found[0].replace(",", "") if found else None
 
 
+def extract_bool(text):
+    tail = text.split("Answer with True or False.")[-1]
+    found = re.findall(r"\b(True|False)\b", tail)
+    return found[-1].lower() if found else None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--benchmark", required=True)
@@ -137,7 +150,12 @@ def main():
     with open(os.path.join(out_dir, "rows.jsonl"), "w") as f:
         for k, item in enumerate(items):
             raw, elapsed_ms = run_item(args.llama, model, item["prompt"], item.get("max_new", 8))
-            pred = extract_number(raw) if item.get("kind") == "gen" else extract_letter(raw)
+            if item.get("kind") == "bool":
+                pred = extract_bool(raw)
+            elif item.get("kind") == "gen":
+                pred = extract_number(raw)
+            else:
+                pred = extract_letter(raw)
             ok = pred == item["gold"]
             correct += ok
             row = {
