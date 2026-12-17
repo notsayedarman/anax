@@ -21,7 +21,7 @@ Model: granite-4.0-h-1b Q4_K_M, 856 MiB, 1.46B params (llama-bench).
 | 8 | MMLU | measured probe | 0.40 (40 items, 0-shot, random 0.25) | `scripts/eval_mcq.py --benchmark mmlu --n 40 ...` -> `reports/eval-mmlu-20261217-154752` |
 | 9 | BIG-Bench Hard | measured probe (one subtask) | 0.55 (22/40, `boolean_expressions`, 0-shot, random 0.25) | `scripts/eval_mcq.py --benchmark bbh --n 40 ...` -> `reports/eval-bbh-20261217-193504`. Only 1 of 27 subtasks; not full BBH. |
 | 10 | IFEval | measured probe (check subset) | strict 0.167 on 12 supported prompts (coverage 0.6) | `scripts/eval_ifeval.py --n 20 ...` -> `reports/eval-ifeval-20261217-193853`. Documented check subset; unsupported prompts excluded, not counted. |
-| 11 | HumanEval | blocked | - | needs the code-execution sandbox; not claimed (A8) |
+| 11 | HumanEval | in progress | - | sandboxed harness `scripts/eval_humaneval.py` (bwrap: no network, read-only root, 10 s timeout), 5-problem probe running |
 | 12 | LongBench | not run | - | needs long-context harness |
 | 13 | LoCoMo | not run | - | needs conversation-memory harness |
 | 14 | ARC-AGI | not run | - | needs grid-task harness |
