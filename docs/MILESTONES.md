@@ -209,3 +209,11 @@ timing on a throttled laptop.
   than it resolves ambiguity. Exact-match counting cannot benefit. A similarity-based
   (nearest-neighbour) model is needed to generalize across distinct-but-similar states.
   14 env tests.
+- Nearest-neighbour world model (`NnModel`, `NnDiscovery`): Hamming distance over
+  [direction]+image descriptors, k-NN majority vote. DoorKey-5x5, 20 episodes:
+  - k=1: 1943 entries, 1936 predictions, accuracy 0.747, coverage 0.996.
+  - k=5: 2000 entries, 1993 predictions, accuracy 0.599, coverage 0.997.
+  - Exact-match comparison: accuracy 0.903 at ~0.73 coverage.
+  Honest reading: NN trades precision for coverage - it predicts on states never seen
+  exactly. Neither wins outright; a hybrid (exact first, NN fallback) is the next step.
+  18 env tests.

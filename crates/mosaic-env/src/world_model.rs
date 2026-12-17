@@ -289,3 +289,181 @@ mod tests {
         assert_eq!(after_two, 0x12);
     }
 }
+
+/// Byte-level Hamming distance with a length penalty.
+pub fn hamming(a: &[u8], b: &[u8]) -> usize {
+    let mut d = a.len().abs_diff(b.len());
+    for (x, y) in a.iter().zip(b) {
+        if x != y {
+            d += 1;
+        }
+    }
+    d
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct NnEntry {
+    state: Vec<u8>,
+    action: u8,
+    next: Vec<u8>,
+    reward: f32,
+}
+
+/// What the nearest neighbours expect.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NnPrediction {
+    pub next: Option<Vec<u8>>,
+    pub confidence: f32,
+    pub expected_reward: f32,
+}
+
+/// k-nearest-neighbour transition model over state descriptors. Generalizes
+/// across distinct-but-similar states, which exact-match counting cannot.
+#[derive(Debug, Clone, Default)]
+pub struct NnModel {
+    entries: Vec<NnEntry>,
+}
+
+impl NnModel {
+    pub fn observe(&mut self, state: &[u8], action: u8, next: &[u8], reward: f32) {
+        self.entries.push(NnEntry { state: state.to_vec(), action, next: next.to_vec(), reward });
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn predict(&self, state: &[u8], action: u8, k: usize) -> NnPrediction {
+        let mut candidates: Vec<(usize, &NnEntry)> = self
+            .entries
+            .iter()
+            .filter(|e| e.action == action)
+            .map(|e| (hamming(state, &e.state), e))
+            .collect();
+        if candidates.is_empty() {
+            return NnPrediction { next: None, confidence: 0.0, expected_reward: 0.0 };
+        }
+        candidates.sort_by_key(|(d, _)| *d);
+        candidates.truncate(k.max(1));
+        let total = candidates.len() as f32;
+        let mut counts: BTreeMap<&[u8], usize> = BTreeMap::new();
+        let mut reward = 0.0;
+        for (_, e) in &candidates {
+            *counts.entry(e.next.as_slice()).or_default() += 1;
+            reward += e.reward;
+        }
+        let (next, count) = counts.into_iter().max_by_key(|(_, c)| *c).unwrap();
+        NnPrediction { next: Some(next.to_vec()), confidence: count as f32 / total, expected_reward: reward / total }
+    }
+
+    pub fn uncertainty(&self, state: &[u8], action: u8, k: usize) -> f32 {
+        let p = self.predict(state, action, k);
+        match p.next {
+            None => 1.0,
+            Some(_) => 1.0 - p.confidence,
+        }
+    }
+}
+
+/// Exploration plus measured generalization for the NN model.
+#[derive(Debug, Clone)]
+pub struct NnDiscovery {
+    pub model: NnModel,
+    rng: Rng,
+    k: usize,
+    steps: u64,
+    predicted: u64,
+    correct: u64,
+}
+
+impl NnDiscovery {
+    pub fn new(seed: u64, k: usize) -> Self {
+        NnDiscovery { model: NnModel::default(), rng: Rng::new(seed), k: k.max(1), steps: 0, predicted: 0, correct: 0 }
+    }
+
+    pub fn choose(&mut self, state: &[u8], n_actions: usize) -> u8 {
+        let mut best = 0u8;
+        let mut best_unc = f32::NEG_INFINITY;
+        let mut best_tie = 0u64;
+        for a in 0..n_actions as u8 {
+            let unc = self.model.uncertainty(state, a, self.k);
+            let tie = self.rng.next_u64();
+            if unc > best_unc || (unc == best_unc && tie > best_tie) {
+                best = a;
+                best_unc = unc;
+                best_tie = tie;
+            }
+        }
+        best
+    }
+
+    /// Score only when at least one same-action neighbour existed.
+    pub fn observe(&mut self, state: &[u8], action: u8, next: &[u8], reward: f32) -> Option<bool> {
+        let pred = self.model.predict(state, action, self.k);
+        let known = pred.next.is_some();
+        self.model.observe(state, action, next, reward);
+        self.steps += 1;
+        if known {
+            self.predicted += 1;
+            let hit = pred.next.as_deref() == Some(next);
+            if hit {
+                self.correct += 1;
+            }
+            Some(hit)
+        } else {
+            None
+        }
+    }
+
+    pub fn predicted(&self) -> u64 {
+        self.predicted
+    }
+
+    pub fn accuracy(&self) -> Option<f32> {
+        (self.predicted > 0).then(|| self.correct as f32 / self.predicted as f32)
+    }
+
+    /// Fraction of steps where a prediction was possible.
+    pub fn coverage(&self) -> f32 {
+        if self.steps == 0 { 0.0 } else { self.predicted as f32 / self.steps as f32 }
+    }
+}
+
+#[cfg(test)]
+mod nn_tests {
+    use super::*;
+
+    #[test]
+    fn hamming_counts_differences_and_length_penalty() {
+        assert_eq!(hamming(&[1, 2, 3], &[1, 2, 3]), 0);
+        assert_eq!(hamming(&[1, 2, 3], &[1, 9, 3]), 1);
+        assert_eq!(hamming(&[1, 2], &[1, 2, 3]), 1);
+    }
+
+    #[test]
+    fn nn_generalizes_from_a_near_neighbour() {
+        let mut m = NnModel::default();
+        m.observe(&[0, 0, 0], 1, &[9, 9], 1.0);
+        m.observe(&[0, 0, 1], 1, &[9, 9], 1.0);
+        // Never seen exactly, but one byte away from both entries.
+        let p = m.predict(&[0, 0, 2], 1, 2);
+        assert_eq!(p.next, Some(vec![9, 9]));
+        assert_eq!(p.confidence, 1.0);
+    }
+
+    #[test]
+    fn nn_refuses_without_candidates() {
+        let m = NnModel::default();
+        assert_eq!(m.predict(&[1], 3, 5).next, None);
+        assert_eq!(m.uncertainty(&[1], 3, 5), 1.0);
+    }
+
+    #[test]
+    fn nn_discovery_scores_only_known() {
+        let mut d = NnDiscovery::new(1, 2);
+        assert_eq!(d.observe(&[0], 0, &[1], 0.0), None);
+        assert_eq!(d.observe(&[0], 0, &[1], 0.0), Some(true));
+        assert_eq!(d.accuracy(), Some(1.0));
+        assert_eq!(d.coverage(), 0.5);
+    }
+}

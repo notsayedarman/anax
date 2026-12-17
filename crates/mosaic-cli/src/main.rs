@@ -586,12 +586,15 @@ fn discover_cmd(args: &[String]) {
     let episodes: usize = flag(args, "--episodes").and_then(|v| v.parse().ok()).unwrap_or(5);
     let max_steps: usize = flag(args, "--max-steps").and_then(|v| v.parse().ok()).unwrap_or(100);
     let memory: u8 = flag(args, "--memory").and_then(|v| v.parse().ok()).unwrap_or(0);
+    if flag(args, "--model") == Some("nn") {
+        discover_nn(env_id, episodes, max_steps, flag(args, "--k").and_then(|v| v.parse().ok()).unwrap_or(5));
+        return;
+    }
     let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
         eprintln!("launch {env_id}: {e}");
         std::process::exit(1)
     });
     let mut disc = Discovery::new(0xC0FFEE);
-    let mut mem = StateMemory::new(memory);
     const ACTIONS: usize = 7;
     let mut recent: Vec<bool> = Vec::new();
     let mut windows: Vec<f32> = Vec::new();
@@ -600,7 +603,7 @@ fn discover_cmd(args: &[String]) {
             eprintln!("reset: {e}");
             std::process::exit(1)
         });
-        mem = StateMemory::new(memory);
+        let mut mem = StateMemory::new(memory);
         for _ in 0..max_steps {
             let s = mem.key(state_key(obs.direction, &obs.image));
             let a = disc.choose(s, ACTIONS);
@@ -633,4 +636,46 @@ fn discover_cmd(args: &[String]) {
     );
     println!("accuracy_windows(20 repeats each)={windows:?}");
     println!("bucket_accuracy(prior_visits, accuracy, n)={:?}", disc.bucket_accuracy());
+}
+
+fn discover_nn(env_id: &str, episodes: usize, max_steps: usize, k: usize) {
+    use mosaic_env::world_model::NnDiscovery;
+    use mosaic_env::MiniGrid;
+
+    let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
+        eprintln!("launch {env_id}: {e}");
+        std::process::exit(1)
+    });
+    let mut disc = NnDiscovery::new(0xC0FFEE, k);
+    const ACTIONS: usize = 7;
+    for ep in 0..episodes {
+        let mut obs = env.reset(ep as u64).unwrap_or_else(|e| {
+            eprintln!("reset: {e}");
+            std::process::exit(1)
+        });
+        for _ in 0..max_steps {
+            let mut state = vec![obs.direction];
+            state.extend_from_slice(&obs.image);
+            let a = disc.choose(&state, ACTIONS);
+            let step = env.step(a).unwrap_or_else(|e| {
+                eprintln!("step: {e}");
+                std::process::exit(1)
+            });
+            let mut next = vec![step.observation.direction];
+            next.extend_from_slice(&step.observation.image);
+            disc.observe(&state, a, &next, step.reward);
+            obs = step.observation;
+            if step.done {
+                break;
+            }
+        }
+    }
+    env.close().ok();
+    println!(
+        "model=nn k={k} entries={} predicted={} accuracy={:?} coverage={:.3}",
+        disc.model.len(),
+        disc.predicted(),
+        disc.accuracy(),
+        disc.coverage()
+    );
 }
