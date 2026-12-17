@@ -17,21 +17,12 @@ pub struct LearningReport {
     pub new_method: Option<String>,
 }
 
-fn expr_arity(e: &Expr) -> usize {
-    match e {
-        Expr::Var(i) => i + 1,
-        Expr::Const(_) => 0,
-        Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b) => expr_arity(a).max(expr_arity(b)),
-    }
-}
-
-/// The first verified procedure facet of `arity`, with its compartment and text.
 fn current_method(image: &MindImage, arity: usize) -> Option<(String, String)> {
     for (comp, facets) in &image.compartments {
         for f in facets {
             if f.verified && f.kind == FacetKind::Procedure {
                 if let Ok(e) = Expr::parse(&f.content) {
-                    if expr_arity(&e) == arity {
+                    if e.arity() == arity {
                         return Some((comp.clone(), f.content.clone()));
                     }
                 }

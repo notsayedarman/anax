@@ -14,8 +14,9 @@ fn main() {
         Some("image") => image(&args[1..]),
         Some("assimilate") => assimilate_cmd(&args[1..]),
         Some("ask") => ask(&args[1..]),
+        Some("draw") => draw_cmd(&args[1..]),
         _ => {
-            eprintln!("usage: mosaic-cli doctor | budget [--required-mib N] [--reserve-mib N] | image init|show|verify PATH | assimilate --dataset CSV --image PATH [--max-nodes N] | ask --image PATH --inputs 1,2");
+            eprintln!("usage: mosaic-cli doctor | budget [--required-mib N] [--reserve-mib N] | image init|show|verify PATH | assimilate --dataset CSV --image PATH [--max-nodes N] | ask --image PATH --inputs 1,2 | draw --image PATH --out FILE.svg");
             std::process::exit(2);
         }
     }
@@ -257,5 +258,24 @@ fn ask(args: &[String]) {
             println!("no verified method answers arity {}", inputs.len());
             std::process::exit(1);
         }
+    }
+}
+
+fn draw_cmd(args: &[String]) {
+    let image_path = flag(args, "--image").unwrap_or(".mosaic");
+    let out = flag(args, "--out").unwrap_or("drawing.svg");
+    let image = MindImage::load(Path::new(image_path)).unwrap_or_else(|e| {
+        eprintln!("load {image_path}: {e}");
+        std::process::exit(1)
+    });
+    let drawn = mosaic_core::draw::methods(&image);
+    let svg = mosaic_core::draw::render_svg(&drawn, 240, 140);
+    if let Err(e) = std::fs::write(out, svg) {
+        eprintln!("write {out}: {e}");
+        std::process::exit(1);
+    }
+    println!("wrote {out} methods={}", drawn.len());
+    for d in &drawn {
+        println!("  {} = {}", d.name, d.expr.to_text());
     }
 }

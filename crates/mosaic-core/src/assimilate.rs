@@ -52,6 +52,15 @@ impl Expr {
         if v.is_finite() { Some(v) } else { None }
     }
 
+    /// Highest variable index plus one.
+    pub fn arity(&self) -> usize {
+        match self {
+            Expr::Var(i) => i + 1,
+            Expr::Const(_) => 0,
+            Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b) => a.arity().max(b.arity()),
+        }
+    }
+
     pub fn size(&self) -> usize {
         match self {
             Expr::Var(_) | Expr::Const(_) => 1,
