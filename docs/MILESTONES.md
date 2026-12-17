@@ -217,3 +217,11 @@ timing on a throttled laptop.
   Honest reading: NN trades precision for coverage - it predicts on states never seen
   exactly. Neither wins outright; a hybrid (exact first, NN fallback) is the next step.
   18 env tests.
+- Hybrid world model (`HybridDiscovery`: exact match first, NN fallback), DoorKey-5x5,
+  20 episodes, k=5: 1993 predictions, overall accuracy 0.701; exact n=1476 accuracy
+  0.942; NN fallback n=517 accuracy 0.015. Bucket accuracy (prior exact visits):
+  0 -> 0.015, 1 -> 0.982, 2 -> 0.981, 3 -> 0.954, 4+ -> 0.903.
+  Honest reading: exact matching is precise, but raw-byte Hamming NN is a poor fallback -
+  one cell of movement changes most bytes. Coverage is bought at the cost of accuracy.
+  A better similarity (object-centric state, restricted comparison region) is required.
+  21 env tests.

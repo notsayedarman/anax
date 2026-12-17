@@ -467,3 +467,169 @@ mod nn_tests {
         assert_eq!(d.coverage(), 0.5);
     }
 }
+
+/// Hash a raw state descriptor for the exact-match table.
+pub fn desc_hash(desc: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in desc {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+/// Exact-match first, nearest-neighbour fallback. Keeps both models and
+/// reports which source answered and how accurate each one is.
+#[derive(Debug, Clone)]
+pub struct HybridDiscovery {
+    pub exact: WorldModel,
+    pub nn: NnModel,
+    rng: Rng,
+    k: usize,
+    exact_n: u64,
+    exact_correct: u64,
+    nn_n: u64,
+    nn_correct: u64,
+    /// prior exact visits (capped at 4) -> (hits, n); 0 means the NN answered.
+    buckets: BTreeMap<u8, (u64, u64)>,
+}
+
+impl HybridDiscovery {
+    pub fn new(seed: u64, k: usize) -> Self {
+        HybridDiscovery {
+            exact: WorldModel::default(),
+            nn: NnModel::default(),
+            rng: Rng::new(seed),
+            k: k.max(1),
+            exact_n: 0,
+            exact_correct: 0,
+            nn_n: 0,
+            nn_correct: 0,
+            buckets: BTreeMap::new(),
+        }
+    }
+
+    pub fn choose(&mut self, state: &[u8], n_actions: usize) -> u8 {
+        let key = desc_hash(state);
+        let mut best = 0u8;
+        let mut best_unc = f32::NEG_INFINITY;
+        let mut best_tie = 0u64;
+        for a in 0..n_actions as u8 {
+            let unc = if self.exact.known(key, a) { self.exact.uncertainty(key, a) } else { self.nn.uncertainty(state, a, self.k) };
+            let tie = self.rng.next_u64();
+            if unc > best_unc || (unc == best_unc && tie > best_tie) {
+                best = a;
+                best_unc = unc;
+                best_tie = tie;
+            }
+        }
+        best
+    }
+
+    /// Exact match answers when the pair is known; otherwise NN. Returns a hit
+    /// only when some model had a prediction.
+    pub fn observe(&mut self, state: &[u8], action: u8, next: &[u8], reward: f32) -> Option<bool> {
+        let key = desc_hash(state);
+        let next_key = desc_hash(next);
+        let prior = self.exact.visits(key, action);
+        let hit = if self.exact.known(key, action) {
+            let ok = self.exact.predict(key, action).next_state == Some(next_key);
+            self.exact_n += 1;
+            if ok {
+                self.exact_correct += 1;
+            }
+            Some(ok)
+        } else {
+            match self.nn.predict(state, action, self.k).next {
+                None => None,
+                Some(p) => {
+                    let ok = p == next;
+                    self.nn_n += 1;
+                    if ok {
+                        self.nn_correct += 1;
+                    }
+                    Some(ok)
+                }
+            }
+        };
+        if let Some(h) = hit {
+            let e = self.buckets.entry(prior.min(4) as u8).or_insert((0, 0));
+            e.0 += h as u64;
+            e.1 += 1;
+        }
+        self.exact.observe(key, action, next_key, reward);
+        self.nn.observe(state, action, next, reward);
+        hit
+    }
+
+    pub fn predicted(&self) -> u64 {
+        self.exact_n + self.nn_n
+    }
+
+    pub fn accuracy(&self) -> Option<f32> {
+        let n = self.predicted();
+        (n > 0).then(|| (self.exact_correct + self.nn_correct) as f32 / n as f32)
+    }
+
+    pub fn exact_accuracy(&self) -> Option<f32> {
+        (self.exact_n > 0).then(|| self.exact_correct as f32 / self.exact_n as f32)
+    }
+
+    pub fn nn_accuracy(&self) -> Option<f32> {
+        (self.nn_n > 0).then(|| self.nn_correct as f32 / self.nn_n as f32)
+    }
+
+    pub fn exact_predictions(&self) -> u64 {
+        self.exact_n
+    }
+
+    pub fn nn_predictions(&self) -> u64 {
+        self.nn_n
+    }
+
+    pub fn bucket_accuracy(&self) -> Vec<(u8, f32, u64)> {
+        self.buckets.iter().map(|(b, (h, n))| (*b, *h as f32 / *n as f32, *n)).collect()
+    }
+}
+
+#[cfg(test)]
+mod hybrid_tests {
+    use super::*;
+
+    #[test]
+    fn hybrid_prefers_exact_then_falls_back() {
+        let mut d = HybridDiscovery::new(1, 3);
+        // First sight: no exact entry, NN has no candidates either.
+        assert_eq!(d.observe(&[1, 2], 0, &[3, 4], 0.0), None);
+        // Second sight of the exact same pair: exact answers.
+        assert_eq!(d.observe(&[1, 2], 0, &[3, 4], 0.0), Some(true));
+        assert_eq!(d.exact_predictions(), 1);
+        assert_eq!(d.nn_predictions(), 0);
+        // A similar but unseen state: NN answers.
+        let hit = d.observe(&[1, 3], 0, &[3, 4], 0.0);
+        assert_eq!(hit, Some(true));
+        assert_eq!(d.nn_predictions(), 1);
+    }
+
+    #[test]
+    fn hybrid_buckets_separate_nn_from_exact() {
+        let mut d = HybridDiscovery::new(2, 2);
+        d.observe(&[0], 1, &[9], 0.0); // no prediction, seeds exact + nn
+        d.observe(&[0], 1, &[9], 0.0); // exact, prior 1
+        d.observe(&[5], 1, &[9], 0.0); // nn fallback, prior 0
+        let buckets = d.bucket_accuracy();
+        assert!(buckets.iter().any(|(b, _, n)| *b == 0 && *n == 1));
+        assert!(buckets.iter().any(|(b, _, n)| *b == 1 && *n == 1));
+    }
+
+    #[test]
+    fn hybrid_accuracy_aggregates() {
+        let mut d = HybridDiscovery::new(3, 1);
+        d.observe(&[0], 0, &[1], 0.0);
+        d.observe(&[0], 0, &[1], 0.0);
+        d.observe(&[7], 0, &[1], 0.0); // nn predicts [1] correctly
+        assert_eq!(d.accuracy(), Some(1.0));
+        assert_eq!(d.exact_accuracy(), Some(1.0));
+        assert_eq!(d.nn_accuracy(), Some(1.0));
+    }
+}

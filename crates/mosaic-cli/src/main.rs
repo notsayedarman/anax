@@ -590,6 +590,10 @@ fn discover_cmd(args: &[String]) {
         discover_nn(env_id, episodes, max_steps, flag(args, "--k").and_then(|v| v.parse().ok()).unwrap_or(5));
         return;
     }
+    if flag(args, "--model") == Some("hybrid") {
+        discover_hybrid(env_id, episodes, max_steps, flag(args, "--k").and_then(|v| v.parse().ok()).unwrap_or(5));
+        return;
+    }
     let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
         eprintln!("launch {env_id}: {e}");
         std::process::exit(1)
@@ -678,4 +682,49 @@ fn discover_nn(env_id: &str, episodes: usize, max_steps: usize, k: usize) {
         disc.accuracy(),
         disc.coverage()
     );
+}
+
+fn discover_hybrid(env_id: &str, episodes: usize, max_steps: usize, k: usize) {
+    use mosaic_env::world_model::HybridDiscovery;
+    use mosaic_env::MiniGrid;
+
+    let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
+        eprintln!("launch {env_id}: {e}");
+        std::process::exit(1)
+    });
+    let mut disc = HybridDiscovery::new(0xC0FFEE, k);
+    const ACTIONS: usize = 7;
+    for ep in 0..episodes {
+        let mut obs = env.reset(ep as u64).unwrap_or_else(|e| {
+            eprintln!("reset: {e}");
+            std::process::exit(1)
+        });
+        for _ in 0..max_steps {
+            let mut state = vec![obs.direction];
+            state.extend_from_slice(&obs.image);
+            let a = disc.choose(&state, ACTIONS);
+            let step = env.step(a).unwrap_or_else(|e| {
+                eprintln!("step: {e}");
+                std::process::exit(1)
+            });
+            let mut next = vec![step.observation.direction];
+            next.extend_from_slice(&step.observation.image);
+            disc.observe(&state, a, &next, step.reward);
+            obs = step.observation;
+            if step.done {
+                break;
+            }
+        }
+    }
+    env.close().ok();
+    println!(
+        "model=hybrid k={k} predicted={} accuracy={:?} exact_n={} exact_acc={:?} nn_n={} nn_acc={:?}",
+        disc.predicted(),
+        disc.accuracy(),
+        disc.exact_predictions(),
+        disc.exact_accuracy(),
+        disc.nn_predictions(),
+        disc.nn_accuracy()
+    );
+    println!("bucket_accuracy(prior_exact_visits, accuracy, n)={:?}", disc.bucket_accuracy());
 }
