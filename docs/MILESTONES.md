@@ -45,6 +45,9 @@ Each milestone ends with what changed, commands run, results, blockers and the n
 - Bounded lengths on read; corrupt, truncated, forged-ledger and bad-magic images rejected.
 - Atomic save: temp file, swap, previous image kept read-only as `.mosaic.old`.
 - CLI: `image init|show|verify`. `image verify` reloads and reports identity identical.
+- Routing: deterministic first-applicable-method routing; `image verify` now compares a
+  routing fingerprint across reload, so AC3 covers identity and routing. Evidence:
+  `PASS identity and routing identical after reload`, fingerprint printed, 56 tests.
 - Evidence: 12 image/budget/metrics tests at the time; commit `9a6e02f`.
 - Ledger hash is FNV-1a, not cryptographic. Recorded as a shortcut to upgrade.
 

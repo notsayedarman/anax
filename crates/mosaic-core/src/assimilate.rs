@@ -345,20 +345,9 @@ pub fn adopt(image: &mut MindImage, dataset: &str, outcomes: &[Outcome]) -> (usi
     (committed, quarantined)
 }
 
-/// Answer from the image alone: first verified method whose arity matches.
+/// Answer from the image alone, via deterministic routing.
 pub fn answer_from_image(image: &MindImage, inputs: &[f64]) -> Option<f64> {
-    for facets in image.compartments.values() {
-        for f in facets {
-            if f.verified && f.kind == FacetKind::Procedure {
-                if let Ok(expr) = Expr::parse(&f.content) {
-                    if let Some(v) = expr.eval(inputs) {
-                        return Some(v);
-                    }
-                }
-            }
-        }
-    }
-    None
+    crate::routing::route(image, inputs).map(|r| r.value)
 }
 
 #[cfg(test)]

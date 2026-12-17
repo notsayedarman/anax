@@ -158,10 +158,14 @@ fn image(args: &[String]) {
                 }
             };
             let b = MindImage::decode(&a.encode()).unwrap();
-            if a.identity == b.identity && a.compartments == b.compartments && a.ledger == b.ledger {
-                println!("PASS identity identical after reload: {} v{}", a.identity.mind_id, a.identity.version);
+            let probes = mosaic_core::routing::default_probes();
+            let ra = mosaic_core::routing::routing_fingerprint(&a, &probes);
+            let rb = mosaic_core::routing::routing_fingerprint(&b, &probes);
+            if a.identity == b.identity && a.compartments == b.compartments && a.ledger == b.ledger && ra == rb {
+                println!("PASS identity and routing identical after reload: {} v{}", a.identity.mind_id, a.identity.version);
+                println!("routing: {}", ra.join("; "));
             } else {
-                println!("FAIL identity or content differs after reload");
+                println!("FAIL identity, content or routing differs after reload");
                 std::process::exit(1);
             }
         }
