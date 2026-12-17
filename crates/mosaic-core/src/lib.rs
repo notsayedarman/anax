@@ -11,6 +11,7 @@ pub mod budget;
 pub mod draw;
 pub mod experience;
 pub mod image;
+pub mod kv;
 pub mod metrics;
 pub mod residency;
 pub mod retrieval;
