@@ -262,11 +262,17 @@ pub fn induce(rows: &[Example], arity: usize, max_nodes: usize) -> Option<Expr> 
 }
 
 const MIN_SUPPORT: usize = 4;
-const MIN_HELD_OUT: f64 = 0.9;
+/// Default held-out pass rate for a commit (Tessera used 0.5; D10 compares them).
+pub const DEFAULT_MIN_HELD_OUT: f64 = 0.9;
 
 /// Organize by arity, induce one method per group, verify on held-out rows,
-/// commit or quarantine. Returns one outcome per arity group.
+/// commit or quarantine with the default threshold.
 pub fn assimilate(dataset: &Dataset, max_nodes: usize) -> Vec<Outcome> {
+    assimilate_with(dataset, max_nodes, DEFAULT_MIN_HELD_OUT)
+}
+
+/// Same pipeline with an explicit held-out threshold.
+pub fn assimilate_with(dataset: &Dataset, max_nodes: usize, min_held_out: f64) -> Vec<Outcome> {
     let mut by_arity: std::collections::BTreeMap<usize, Vec<Example>> = Default::default();
     for r in &dataset.rows {
         by_arity.entry(r.inputs.len()).or_default().push(r.clone());
@@ -283,13 +289,13 @@ pub fn assimilate(dataset: &Dataset, max_nodes: usize) -> Vec<Outcome> {
                 let fit_pass = pass_rate(&expr, &fit);
                 let held_out_pass = pass_rate(&expr, &held);
                 let method = Method { arity, support: rows.len(), fit_pass, held_out_pass, expr };
-                if fit_pass == 1.0 && held_out_pass >= MIN_HELD_OUT {
+                if fit_pass == 1.0 && held_out_pass >= min_held_out {
                     outcomes.push(Outcome::Committed(method));
                 } else {
                     outcomes.push(Outcome::Quarantined {
                         arity,
                         rows: rows.len(),
-                        reason: format!("held-out pass {held_out_pass:.2} < {MIN_HELD_OUT}"),
+                        reason: format!("held-out pass {held_out_pass:.2} < {min_held_out}"),
                     });
                 }
             }
@@ -374,6 +380,27 @@ mod tests {
                 assert_eq!(m.expr.to_text(), "(add v0 v1)");
             }
             other => panic!("expected commit, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn threshold_changes_adoption_decision() {
+        // Fit rows are clean; held-out rows (i%10 == 7) carry 2 of 6 errors,
+        // so held-out pass is ~0.67: committed at 0.5, quarantined at 0.9.
+        let rows = (0..20)
+            .map(|i| {
+                let (x, y) = (i as f64, (i % 7) as f64 + 1.0);
+                let noise = if i % 10 == 7 { 1.0 } else { 0.0 };
+                row(&[x, y], x + y + noise)
+            })
+            .collect();
+        let ds = clean("threshold", rows);
+        let loose = assimilate_with(&ds, 5, 0.5);
+        let strict = assimilate_with(&ds, 5, DEFAULT_MIN_HELD_OUT);
+        assert!(matches!(loose[0], Outcome::Committed(_)), "0.5 should adopt: {loose:?}");
+        assert!(matches!(strict[0], Outcome::Quarantined { .. }), "0.9 should quarantine: {strict:?}");
+        if let Outcome::Committed(m) = &loose[0] {
+            assert!(m.held_out_pass > 0.5 && m.held_out_pass < 0.9);
         }
     }
 

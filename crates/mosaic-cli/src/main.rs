@@ -210,6 +210,7 @@ fn assimilate_cmd(args: &[String]) {
     });
     let image_path = flag(args, "--image").unwrap_or(".mosaic");
     let max_nodes: usize = flag(args, "--max-nodes").and_then(|v| v.parse().ok()).unwrap_or(5);
+    let min_held_out: f64 = flag(args, "--min-held-out").and_then(|v| v.parse().ok()).unwrap_or(assimilate::DEFAULT_MIN_HELD_OUT);
     let name = Path::new(dataset).file_stem().and_then(|s| s.to_str()).unwrap_or("dataset").to_string();
     let ds = assimilate::clean(&name, parse_rows(dataset));
     if ds.rows.is_empty() {
@@ -218,7 +219,7 @@ fn assimilate_cmd(args: &[String]) {
     }
     let rows = ds.rows.len();
     let t0 = std::time::Instant::now();
-    let outcomes = assimilate::assimilate(&ds, max_nodes);
+    let outcomes = assimilate::assimilate_with(&ds, max_nodes, min_held_out);
     let elapsed = t0.elapsed();
     let mut image = if Path::new(image_path).exists() {
         MindImage::load(Path::new(image_path)).unwrap_or_else(|e| {
