@@ -14,6 +14,7 @@ pub mod experience;
 pub mod image;
 pub mod kv;
 pub mod metrics;
+pub mod planner;
 pub mod residency;
 pub mod retrieval;
 pub mod routing;
