@@ -27,7 +27,7 @@ K = 10
 
 
 def normalize(s):
-    s = s.lower()
+    s = str(s).lower()
     s = "".join(ch for ch in s if ch not in string.punctuation)
     return " ".join(s.split())
 
