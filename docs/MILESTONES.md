@@ -85,7 +85,14 @@ Each milestone ends with what changed, commands run, results, blockers and the n
   snapshot makes a branch read-only; rollback discards the overlay; eviction removes it;
   writes are isolated from base and siblings.
 - Evidence: 6 branch tests; commit `e3cf294`.
-- KV-cache branching on the runtime is open: it needs the Runtime KV implementation.
+- KV block store (bookkeeping layer): fork shares blocks, COW isolates on write with
+  identical bytes, snapshot/rollback exact, eviction only at zero references, spill/reload
+  byte-exact. Commit `49e14db`.
+- llama.cpp KV adapter probe (`experiments/kvprobe`): sequence state save/restore is exact -
+  same-context clone max_abs_diff=0, fresh-context restore 0, file save/load 0, and a fork
+  continuing with a different token diverges independently. State blob 58.1 MB at n_ctx 512
+  with a 5-token prompt, so SSD spill is meaningful. The Rust FFI adapter into the Runtime
+  is still open; the probe is C++ tooling.
 
 ## M7 - Experience learning
 
