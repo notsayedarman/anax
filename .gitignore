@@ -1,0 +1,11 @@
+/target
+/models
+/tools
+*.gguf
+*.safetensors
+*.onnx
+*.mosaic
+*.mosaic.old
+.venv/
+__pycache__/
+*.pyc
