@@ -12,7 +12,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PRED="${1:-gold}"
 INSTANCE="${2:-}"
-DATASET="${3:-princeton-nlp/SWE-bench_Verified}"
+DATASET="${3:-SWE-bench/SWE-bench_Verified}"
 RUN_ID="mosaic-$(date +%Y%m%d-%H%M%S)"
 ARGS=(--dataset_name "$DATASET" --predictions_path "$PRED" --max_workers 1 --run_id "$RUN_ID")
 if [ -n "$INSTANCE" ]; then
