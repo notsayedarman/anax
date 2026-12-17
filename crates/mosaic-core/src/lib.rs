@@ -12,6 +12,7 @@ pub mod budget;
 pub mod draw;
 pub mod experience;
 pub mod image;
+pub mod journal;
 pub mod kv;
 pub mod metrics;
 pub mod planner;
