@@ -23,6 +23,7 @@ fn main() {
         Some("env") => env_cmd(&args[1..]),
         Some("discover") => discover_cmd(&args[1..]),
         Some("methods") => methods_cmd(&args[1..]),
+        Some("learn") => learn_cmd(&args[1..]),
         _ => {
             eprintln!("usage: mosaic-cli doctor | budget [--required-mib N] [--reserve-mib N] | image init|show|verify PATH | assimilate --dataset CSV --image PATH [--max-nodes N] | ask --image PATH --inputs 1,2 | draw --image PATH --out FILE.svg | ablate [--methods N] [--queries N] [--repeats N] | sense --kind text|vision|hearing|speech --input INPUT [--output FILE] | plan --task TEXT [--dry-run] [--confirm] [--n N] [--base DIR]");
             std::process::exit(2);
@@ -873,4 +874,60 @@ fn methods_cmd(args: &[String]) {
     println!("exact:   n={en} acc={:?} coverage={:.3}", ratio(ec, en), en as f32 / steps as f32);
     println!("methods: n={mn} acc={:?} coverage={:.3}", ratio(mc, mn), mn as f32 / steps as f32);
     println!("nn(k=1): n={kn} acc={:?} coverage={:.3}", ratio(kc, kn), kn as f32 / steps as f32);
+}
+
+fn learn_cmd(args: &[String]) {
+    use mosaic_env::qlearning::QTable;
+    use mosaic_env::world_model::{desc_hash, region_descriptor};
+    use mosaic_env::{LearningProgress, MiniGrid, Rng};
+
+    let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-DoorKey-5x5-v0");
+    let episodes: usize = flag(args, "--episodes").and_then(|v| v.parse().ok()).unwrap_or(300);
+    let max_steps: usize = flag(args, "--max-steps").and_then(|v| v.parse().ok()).unwrap_or(100);
+    let alpha: f32 = flag(args, "--alpha").and_then(|v| v.parse().ok()).unwrap_or(0.2);
+    let gamma: f32 = flag(args, "--gamma").and_then(|v| v.parse().ok()).unwrap_or(0.95);
+    let epsilon: f64 = flag(args, "--epsilon").and_then(|v| v.parse().ok()).unwrap_or(0.2);
+
+    let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
+        eprintln!("launch {env_id}: {e}");
+        std::process::exit(1)
+    });
+    let mut q = QTable::new(alpha, gamma);
+    let mut rng = Rng::new(0xBEEF);
+    let mut progress = LearningProgress::new(25);
+    let mut successes = 0usize;
+    const ACTIONS: usize = 7;
+    for ep in 0..episodes {
+        let mut obs = env.reset(ep as u64).unwrap_or_else(|e| {
+            eprintln!("reset: {e}");
+            std::process::exit(1)
+        });
+        let mut ret = 0.0f32;
+        for _ in 0..max_steps {
+            let state = region_descriptor(obs.direction, &obs.image, 7, 7, 3);
+            let s = desc_hash(&state);
+            let explore = (rng.next_u64() as f64) / (u64::MAX as f64) < epsilon;
+            let a = if explore { rng.below(ACTIONS) as u8 } else { q.best_action(s, ACTIONS) };
+            let step = env.step(a).unwrap_or_else(|e| {
+                eprintln!("step: {e}");
+                std::process::exit(1)
+            });
+            let next = region_descriptor(step.observation.direction, &step.observation.image, 7, 7, 3);
+            let next_state = if step.done { None } else { Some(desc_hash(&next)) };
+            q.update(s, a, step.reward, next_state, ACTIONS);
+            ret += step.reward;
+            obs = step.observation;
+            if step.done {
+                if step.reward > 0.0 {
+                    successes += 1;
+                }
+                break;
+            }
+        }
+        progress.push(ret);
+    }
+    env.close().ok();
+    println!("episodes={episodes} q_entries={} successes={successes} success_rate={:.3}", q.len(), successes as f32 / episodes as f32);
+    println!("return_windows(25)={:?}", progress.windows());
+    println!("first={:?} last={:?} delta={:?}", progress.first(), progress.last(), progress.delta());
 }

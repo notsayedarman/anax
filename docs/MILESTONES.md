@@ -258,3 +258,9 @@ timing on a throttled laptop.
   methods n=745 acc 0.821 coverage 0.745; NN k=1 n=1000 acc 0.641 coverage 1.000.
   Reading: the local-region exact table transfers across task sizes, methods match it
   (slightly more coverage), and both clearly beat raw NN. Still no win of methods over exact.
+- Tabular Q-learning (`QTable`) over hashed region descriptors, epsilon-greedy:
+  - MiniGrid-Empty-5x5, 300 episodes: 91 Q entries, 150/300 successes, return windows
+    0.024 -> 0.473 (delta +0.449). Real learning from experience without weight updates.
+  - MiniGrid-DoorKey-5x5, 300 episodes: 0 successes. Sparse reward defeats epsilon-greedy
+    at this budget. Honest failure; needs intrinsic motivation or reward shaping.
+  4 Q-learning tests (34 env tests total).
