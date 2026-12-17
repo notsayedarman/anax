@@ -1,6 +1,8 @@
 //! Compact Mosaic local CLI. M1: readiness report and VRAM budget check.
 
 use mosaic_core::budget::VramBudget;
+use mosaic_core::image::MindImage;
+use std::path::Path;
 use std::process::Command;
 
 fn main() {
@@ -8,8 +10,9 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("doctor") => doctor(),
         Some("budget") => budget(&args[1..]),
+        Some("image") => image(&args[1..]),
         _ => {
-            eprintln!("usage: mosaic-cli doctor | budget [--required-mib N] [--reserve-mib N]");
+            eprintln!("usage: mosaic-cli doctor | budget [--required-mib N] [--reserve-mib N] | image init|show|verify PATH");
             std::process::exit(2);
         }
     }
@@ -96,6 +99,69 @@ fn budget(args: &[String]) {
         Err(e) => {
             println!("REFUSE {e:?}");
             std::process::exit(1);
+        }
+    }
+}
+
+fn image(args: &[String]) {
+    let path = args.get(1).map(Path::new).unwrap_or_else(|| {
+        eprintln!("usage: image init|show|verify PATH");
+        std::process::exit(2)
+    });
+    match args.first().map(String::as_str) {
+        Some("init") => {
+            let mut img = MindImage::new("compact-mosaic", 1);
+            img.append_ledger("init", format!("path: {}", path.display()));
+            if let Err(e) = img.save_atomic(path) {
+                eprintln!("save failed: {e}");
+                std::process::exit(1);
+            }
+            println!("wrote {} identity {} v{}", path.display(), img.identity.mind_id, img.identity.version);
+        }
+        Some("show") => {
+            let img = match MindImage::load(path) {
+                Ok(i) => i,
+                Err(e) => {
+                    eprintln!("load failed: {e}");
+                    std::process::exit(1);
+                }
+            };
+            println!("identity {} v{}", img.identity.mind_id, img.identity.version);
+            println!("policy keep_old_images={}", img.policy.keep_old_images);
+            for (name, facets) in &img.compartments {
+                println!("compartment {name} facets={}", facets.len());
+                for f in facets {
+                    println!("  {:?} #{} {} verified={} content={:?}", f.kind, f.id, f.name, f.verified, f.content);
+                }
+            }
+            println!("ledger records={}", img.ledger.len());
+            match img.verify_ledger() {
+                Ok(()) => println!("ledger OK"),
+                Err(seq) => {
+                    println!("ledger BROKEN at {seq}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Some("verify") => {
+            let a = match MindImage::load(path) {
+                Ok(i) => i,
+                Err(e) => {
+                    eprintln!("load failed: {e}");
+                    std::process::exit(1);
+                }
+            };
+            let b = MindImage::decode(&a.encode()).unwrap();
+            if a.identity == b.identity && a.compartments == b.compartments && a.ledger == b.ledger {
+                println!("PASS identity identical after reload: {} v{}", a.identity.mind_id, a.identity.version);
+            } else {
+                println!("FAIL identity or content differs after reload");
+                std::process::exit(1);
+            }
+        }
+        _ => {
+            eprintln!("usage: image init|show|verify PATH");
+            std::process::exit(2);
         }
     }
 }
