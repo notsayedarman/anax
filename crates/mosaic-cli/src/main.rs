@@ -15,8 +15,9 @@ fn main() {
         Some("assimilate") => assimilate_cmd(&args[1..]),
         Some("ask") => ask(&args[1..]),
         Some("draw") => draw_cmd(&args[1..]),
+        Some("ablate") => ablate(&args[1..]),
         _ => {
-            eprintln!("usage: mosaic-cli doctor | budget [--required-mib N] [--reserve-mib N] | image init|show|verify PATH | assimilate --dataset CSV --image PATH [--max-nodes N] | ask --image PATH --inputs 1,2 | draw --image PATH --out FILE.svg");
+            eprintln!("usage: mosaic-cli doctor | budget [--required-mib N] [--reserve-mib N] | image init|show|verify PATH | assimilate --dataset CSV --image PATH [--max-nodes N] | ask --image PATH --inputs 1,2 | draw --image PATH --out FILE.svg | ablate [--methods N] [--queries N] [--repeats N]");
             std::process::exit(2);
         }
     }
@@ -278,4 +279,32 @@ fn draw_cmd(args: &[String]) {
     for d in &drawn {
         println!("  {} = {}", d.name, d.expr.to_text());
     }
+}
+
+fn ablate(args: &[String]) {
+    use mosaic_core::retrieval::{compare, MethodSet};
+    let methods: usize = flag(args, "--methods").and_then(|v| v.parse().ok()).unwrap_or(60);
+    let nq: usize = flag(args, "--queries").and_then(|v| v.parse().ok()).unwrap_or(100);
+    let repeats: usize = flag(args, "--repeats").and_then(|v| v.parse().ok()).unwrap_or(20);
+    let set = MethodSet::synthetic(methods);
+    let mut seed = 0x2545F4914F6CDD1Du64;
+    let next = |s: &mut u64| {
+        *s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        *s
+    };
+    let mut queries = Vec::new();
+    for _ in 0..nq {
+        let arity = 1 + (next(&mut seed) >> 60) as usize % 4;
+        let q: Vec<f64> = (0..arity)
+            .map(|j| ((next(&mut seed) >> 40) % 1000) as f64 / 100.0 + j as f64)
+            .collect();
+        queries.push(q);
+    }
+    let c = compare(&set, &queries, repeats);
+    println!("protocol: synthetic method set, seed=0x2545F4914F6CDD1D, methods={methods}, queries={nq}, repeats={repeats}, CPU only, interleaved A/B, medians");
+    println!("methods={} queries={} agree={}", c.methods, c.queries, c.agree);
+    println!("flat:         evals={} median_ns={}", c.flat_evals, c.flat_median_ns);
+    println!("hierarchical: evals={} median_ns={}", c.hierarchical_evals, c.hierarchical_median_ns);
+    println!("eval_ratio_flat_over_hier={:.3}", c.flat_evals as f64 / c.hierarchical_evals.max(1) as f64);
+    println!("time_ratio_flat_over_hier={:.3}", c.flat_median_ns as f64 / c.hierarchical_median_ns.max(1) as f64);
 }

@@ -13,3 +13,4 @@ pub mod experience;
 pub mod image;
 pub mod metrics;
 pub mod residency;
+pub mod retrieval;

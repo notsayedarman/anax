@@ -94,3 +94,27 @@ Each milestone ends with what changed, commands run, results, blockers and the n
 - Found and fixed a synthesis bug: symmetric probe rows let `add(v0,v0)` shadow
   `add(v0,v1)`; probes now include asymmetric inputs.
 
+## M8 - Creative and agent loops (partial)
+
+- Drawing organ: verified methods render to SVG (curves for arity 1, heatmaps for arity 2,
+  formula cards above). Rendered to PNG with `rsvg-convert`.
+- Vision check of the drawing by SmolVLM-256M is unreliable: it misread the formula text as
+  a document. Recorded, not hidden. A stronger verifier is needed.
+- Reversibility-gated action: read and reversible run; irreversible needs explicit
+  confirmation; dry run never executes. 4 tests.
+- Agent/tool loop: gating primitive exists; the full loop is open.
+
+## RQ2 probe - hierarchical vs flat method lookup
+
+Command: `cargo run --release -p mosaic-cli -- ablate --methods N --queries Q --repeats 20`.
+Same method set on both sides; interleaved A/B; medians; CPU only; seed fixed.
+
+| Methods | Queries | Agree | Flat evals | Hier evals | Eval ratio | Median ns flat/hier | Time ratio |
+|---|---|---|---|---|---|---|---|
+| 60 | 100 | true | 5060 | 2000 | 2.53x | 58 / 49 | 1.18x |
+| 400 | 200 | true | 10200 | 4000 | 2.55x | 86 / 74 | 1.16x |
+
+Probe, one machine, one run. The ratio is bounded by the number of arity compartments (4),
+so ~2.5x is expected. Not a final claim.
+
+

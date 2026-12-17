@@ -35,18 +35,26 @@ pub enum Expr {
 
 impl Expr {
     pub fn eval(&self, inputs: &[f64]) -> Option<f64> {
+        // A method applies only to exactly its arity: extra inputs are not ignored.
+        if inputs.len() != self.arity() {
+            return None;
+        }
+        self.eval_unchecked(inputs)
+    }
+
+    fn eval_unchecked(&self, inputs: &[f64]) -> Option<f64> {
         let v = match self {
             Expr::Var(i) => *inputs.get(*i)?,
             Expr::Const(c) => *c,
-            Expr::Add(a, b) => a.eval(inputs)? + b.eval(inputs)?,
-            Expr::Sub(a, b) => a.eval(inputs)? - b.eval(inputs)?,
-            Expr::Mul(a, b) => a.eval(inputs)? * b.eval(inputs)?,
+            Expr::Add(a, b) => a.eval_unchecked(inputs)? + b.eval_unchecked(inputs)?,
+            Expr::Sub(a, b) => a.eval_unchecked(inputs)? - b.eval_unchecked(inputs)?,
+            Expr::Mul(a, b) => a.eval_unchecked(inputs)? * b.eval_unchecked(inputs)?,
             Expr::Div(a, b) => {
-                let d = b.eval(inputs)?;
+                let d = b.eval_unchecked(inputs)?;
                 if d == 0.0 {
                     return None;
                 }
-                a.eval(inputs)? / d
+                a.eval_unchecked(inputs)? / d
             }
         };
         if v.is_finite() { Some(v) } else { None }
