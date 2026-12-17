@@ -105,7 +105,10 @@ Each milestone ends with what changed, commands run, results, blockers and the n
   a document. Recorded, not hidden. A stronger verifier is needed.
 - Reversibility-gated action: read and reversible run; irreversible needs explicit
   confirmation; dry run never executes. 4 tests.
-- Agent/tool loop: gating primitive exists; the full loop is open.
+- Tool registry over the gate: every tool declares its class; dry runs never execute any
+  class; an unconfirmed irreversible call never runs; a plan stops at the first refusal.
+  5 tests (61 total).
+- Agent/tool loop: registry and plan runner exist; the model-driven planner is open.
 
 ## RQ2 probe - hierarchical vs flat method lookup
 

@@ -5,6 +5,7 @@
 //! policy and Ledger.
 
 pub mod action;
+pub mod agent;
 pub mod assimilate;
 pub mod branch;
 pub mod budget;
