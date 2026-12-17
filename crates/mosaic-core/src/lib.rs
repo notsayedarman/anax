@@ -5,6 +5,7 @@
 //! policy and Ledger.
 
 pub mod assimilate;
+pub mod branch;
 pub mod budget;
 pub mod image;
 pub mod metrics;
