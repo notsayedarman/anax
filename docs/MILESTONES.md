@@ -37,3 +37,60 @@ Each milestone ends with what changed, commands run, results, blockers and the n
 - The model is labelled 1B but llama-bench reports 1.46B parameters. Recorded, not hidden.
 - The laptop is thermally throttled: pp512 spread ±9.72 t/s in one session.
 - One run per benchmark. Probe, not a result. Seeds and repeats at M9.
+
+## M2 - Mind Image v1
+
+- `.mosaic` binary format: magic, version, identity (mind_id + version), policy, nested
+  compartments of facets, chained ledger, FNV-1a checksum.
+- Bounded lengths on read; corrupt, truncated, forged-ledger and bad-magic images rejected.
+- Atomic save: temp file, swap, previous image kept read-only as `.mosaic.old`.
+- CLI: `image init|show|verify`. `image verify` reloads and reports identity identical.
+- Evidence: 12 image/budget/metrics tests at the time; commit `9a6e02f`.
+- Ledger hash is FNV-1a, not cryptographic. Recorded as a shortcut to upgrade.
+
+## M3 - Assimilation v0
+
+- Enumerative method synthesis over numeric expressions with MDL ordering (smallest
+  expression first), observational-equivalence pruning, held-out verification.
+- Commit or quarantine per arity group; verified Procedure Facets and Ledger records.
+- CLI: `assimilate --dataset CSV --image PATH`, `ask --image PATH --inputs`.
+- Evidence: 30-row arithmetic dataset -> `(add v0 v1)`, fit 1.0, held-out 1.0,
+  0.014 ms/row, image v2; 24 tests; commit `643c8af`.
+
+## M4 - Standalone and reload proof
+
+- Source CSV moved away (`arith.csv` absent at its path), then `ask --inputs 3,9` -> 12
+  from the image alone. `image show` lists the verified method and ledger OK.
+- `image verify` reports identical identity after reload.
+- strace is not installed, so source removal is evidenced by path absence, not syscalls.
+
+## M5 - Senses and VRAM budget (partial)
+
+- Text: granite generator via llama.cpp.
+- Vision: SmolVLM-256M Q8 + mmproj (279 MB, Apache-2.0) via `llama-mtmd-cli`; described a
+  local screenshot.
+- Hearing: whisper.cpp base multilingual model; transcribed `samples/jfk.wav` correctly.
+- Speech out: Kokoro-82M GGUF via `llama-tts` - in progress.
+- VRAM budget: `mosaic-core::budget` + `mosaic-cli budget` enforce the 2048 MiB table with a
+  512 MiB reserve; hot-set admission is checked against measured file sizes. Actual GPU
+  residency and the CUDA build are M9 work.
+- Senses are pooled: each runs as a separate process, one heavy sense at a time.
+
+## M6 - Branch, rollback, isolation (image level)
+
+- Memory branches share one canonical identity; facet-level copy-on-write overlay;
+  snapshot makes a branch read-only; rollback discards the overlay; eviction removes it;
+  writes are isolated from base and siblings.
+- Evidence: 6 branch tests; commit `e3cf294`.
+- KV-cache branching on the runtime is open: it needs the Runtime KV implementation.
+
+## M7 - Experience learning
+
+- Feedback re-opens a committed method: current method measured on held-out feedback,
+  re-induced from the fit split, verified, and committed only if held-out pass >= 0.9.
+  The old facet is retired (unverified), never deleted. Ledger records before/after.
+- Evidence: before 0.00 -> after 1.00 on a 20-row feedback stream; 33 tests;
+  commit `ec8c045`.
+- Found and fixed a synthesis bug: symmetric probe rows let `add(v0,v0)` shadow
+  `add(v0,v1)`; probes now include asymmetric inputs.
+
