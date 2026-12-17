@@ -47,6 +47,19 @@ def f1(pred, gold):
     return 2 * precision * recall / (precision + recall)
 
 
+def clean_output(text):
+    """Drop spinner/control noise and llama.cpp log lines; keep the answer."""
+    text = re.sub(r"[^\x20-\x7e\n]", "", text)
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
+    lines = [
+        l
+        for l in lines
+        if "Loading model" not in l
+        and not l.startswith(("llama_", "load_", "print_info", "main:", "build:", "system_info", "ggml_", "common_"))
+    ]
+    return lines[-1] if lines else ""
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=10)
@@ -86,8 +99,7 @@ def main():
             t0 = time.monotonic()
             out = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
             elapsed_ms = round((time.monotonic() - t0) * 1000)
-            pred = (out.stdout + out.stderr).strip().splitlines()
-            pred = pred[0].strip() if pred else ""
+            pred = clean_output(out.stdout) or clean_output(out.stderr)
             gold = ex["answers"][0]
             score = f1(pred, gold)
             scores.append(score)

@@ -4,6 +4,11 @@
 # four run, and records peaks next to raw logs.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+AVAIL_MIB=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
+if [ "$AVAIL_MIB" -lt 6144 ]; then
+  echo "REFUSED: ${AVAIL_MIB} MiB available, need >= 6144 MiB to pool four organs without risking an OOM" >&2
+  exit 1
+fi
 VK="$ROOT/tools/llama.cpp/build-vk/bin"
 CPU="$ROOT/tools/llama.cpp/build/bin"
 WS="$ROOT/tools/whisper.cpp/build/bin/whisper-cli"

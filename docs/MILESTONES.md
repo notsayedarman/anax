@@ -137,6 +137,10 @@ Same method set on both sides; interleaved A/B; medians; CPU only; seed fixed.
 Probe, one machine, one run. The ratio is bounded by the number of arity compartments (4),
 so ~2.5x is expected. Not a final claim.
 
+Repeat stability (three runs, 400 methods, 200 queries, 20 repeats): eval ratio 2.550 in all
+three; time ratio 1.220 / 1.214 / 1.228 (spread ~1.2%). Deterministic counts, near-stable
+timing on a throttled laptop.
+
 ## M9 - 2 GiB envelope (partial)
 
 - Vulkan backend built locally from llama.cpp (Vulkan headers fetched into `tools/`, no sudo).
