@@ -24,7 +24,7 @@ Model: granite-4.0-h-1b Q4_K_M, 856 MiB, 1.46B params (llama-bench).
 | 11 | HumanEval | measured probe | pass@1 0.80 (4/5, prompt-echo baseline 0.00) | `scripts/eval_humaneval.py --n 5 ...` -> `reports/eval-humaneval-20261217-194751`. n=5 only: wide interval |
 | 12 | LongBench | harness ready | - | `scripts/eval_longbench.py` (triviaqa config, explicit truncation to 4096, token F1, empty baseline); run pending |
 | 13 | LoCoMo | not run | - | HF mirrors are CC-BY-NC or unlicensed (`Percena/locomo-mc10`, `mteb/LoCoMo`, `justis-xu/oak-locomo` MIT variant). Needs a license decision before use |
-| 14 | ARC-AGI | not run | - | needs grid-task harness |
+| 14 | ARC-AGI | measured probe | exact match 0.0 (0/20); correct output shape 14/20; echo-input baseline 0.0 | `scripts/eval_arc_agi.py --n 20 ...` -> `reports/eval-arc-agi-20261217-194438` |
 | 15 | SWE-bench Verified | not run | - | needs repo-level agent loop |
 
 Trivial baseline per run: random choice 0.25 for the MCQ probes; GSM8K has no trivial
