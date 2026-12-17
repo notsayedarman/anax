@@ -712,12 +712,21 @@ impl MethodMemory {
     /// Group transitions by (action, next) and generalize each group: a position
     /// is kept in the mask only when every member agrees on its value.
     pub fn induce(model: &NnModel, min_support: u32, max_methods: usize) -> Self {
-        let mut groups: BTreeMap<(u8, Vec<u8>), Vec<&NnEntry>> = BTreeMap::new();
+        let max_len = model.entries.iter().map(|e| e.state.len()).max().unwrap_or(0);
+        let groups: Vec<Vec<usize>> = (0..max_len).map(|i| vec![i]).collect();
+        Self::induce_with_groups(model, min_support, max_methods, &groups)
+    }
+
+    /// Same induction, but positions are bundled into structural groups (e.g.
+    /// one group per image cell). A group is kept whole or dropped whole: a
+    /// cell either matches exactly or is ignored, never half-matched.
+    pub fn induce_with_groups(model: &NnModel, min_support: u32, max_methods: usize, groups: &[Vec<usize>]) -> Self {
+        let mut grouped: BTreeMap<(u8, Vec<u8>), Vec<&NnEntry>> = BTreeMap::new();
         for e in &model.entries {
-            groups.entry((e.action, e.next.clone())).or_default().push(e);
+            grouped.entry((e.action, e.next.clone())).or_default().push(e);
         }
         let mut methods = Vec::new();
-        for ((action, next), entries) in groups {
+        for ((action, next), entries) in grouped {
             if entries.len() < min_support as usize {
                 continue;
             }
@@ -727,11 +736,16 @@ impl MethodMemory {
             }
             let mut mask = vec![false; len];
             let mut pattern = vec![0u8; len];
-            for i in 0..len {
-                let first = entries[0].state[i];
-                if entries.iter().all(|e| e.state[i] == first) {
-                    mask[i] = true;
-                    pattern[i] = first;
+            for group in groups {
+                if group.iter().any(|i| *i >= len) {
+                    continue;
+                }
+                let agree = group.iter().all(|i| entries.iter().all(|e| e.state[*i] == entries[0].state[*i]));
+                if agree {
+                    for i in group {
+                        mask[*i] = true;
+                        pattern[*i] = entries[0].state[*i];
+                    }
                 }
             }
             if !mask.iter().any(|m| *m) {
@@ -829,5 +843,26 @@ mod method_tests {
         }
         let mem = MethodMemory::induce(&m, 2, 100);
         assert_eq!(mem.predict(&[1, 0], 0).unwrap().next, vec![9], "higher support wins the tie");
+    }
+}
+
+#[cfg(test)]
+mod structural_tests {
+    use super::*;
+
+    #[test]
+    fn structural_groups_keep_or_drop_whole_cells() {
+        let mut m = NnModel::default();
+        // Two entries: cell [1,2] differs in its first byte, agrees in its second.
+        m.observe(&[0, 1, 5], 0, &[9], 0.0);
+        m.observe(&[0, 2, 5], 0, &[9], 0.0);
+        let groups = vec![vec![0usize], vec![1, 2]];
+        let mem = MethodMemory::induce_with_groups(&m, 2, 100, &groups);
+        let method = mem.predict(&[0, 7, 5], 0).unwrap();
+        // Direction kept; the whole cell is dropped although byte 2 agreed.
+        assert_eq!(method.mask, vec![true, false, false]);
+        // Byte-wise induction would have kept byte 2.
+        let bytewise = MethodMemory::induce(&m, 2, 100);
+        assert_eq!(bytewise.predict(&[0, 7, 5], 0).unwrap().mask, vec![true, false, true]);
     }
 }

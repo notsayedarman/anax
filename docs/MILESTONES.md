@@ -246,3 +246,10 @@ timing on a throttled laptop.
   min-support 5. There is no evidence yet that induced method memory improves prediction;
   the masks are too specific or conflict. Better induction (structural masks, hierarchical
   composition) or more data is needed. 29 env tests.
+- Structural masks and more data (DoorKey-5x5, train 60 episodes, eval 10 unseen, min-support 3):
+  - byte masks: 93 methods, methods accuracy 0.767, exact 0.849, NN k=1 0.813
+  - structural (per-cell) masks: 93 methods, methods accuracy 0.763, exact 0.849, NN 0.813
+  Reading: no gain. Structural grouping produced the same method count and accuracy, and
+  three times the training data did not help. This mask-generalization scheme is not
+  supported on DoorKey; either the state descriptor or the induction objective needs a
+  different approach. Recorded as a negative result. 30 env tests.

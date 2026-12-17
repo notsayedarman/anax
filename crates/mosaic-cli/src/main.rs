@@ -795,7 +795,17 @@ fn methods_cmd(args: &[String]) {
             }
         }
     }
-    let mem = MethodMemory::induce(&nn, min_support, 10_000);
+    let structural = args.iter().any(|a| a == "--structural");
+    let mem = if structural {
+        // Region descriptor: 1 direction byte + 9 cells of 3 bytes.
+        let mut groups: Vec<Vec<usize>> = vec![vec![0usize]];
+        for cell in 0..9 {
+            groups.push(vec![1 + cell * 3, 2 + cell * 3, 3 + cell * 3]);
+        }
+        MethodMemory::induce_with_groups(&nn, min_support, 10_000, &groups)
+    } else {
+        MethodMemory::induce(&nn, min_support, 10_000)
+    };
 
     let (mut en, mut ec) = (0u64, 0u64);
     let (mut mn, mut mc) = (0u64, 0u64);
