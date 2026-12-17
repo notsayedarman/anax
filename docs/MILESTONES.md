@@ -108,7 +108,11 @@ Each milestone ends with what changed, commands run, results, blockers and the n
 - Tool registry over the gate: every tool declares its class; dry runs never execute any
   class; an unconfirmed irreversible call never runs; a plan stops at the first refusal.
   5 tests (61 total).
-- Agent/tool loop: registry and plan runner exist; the model-driven planner is open.
+- Agent/tool loop: registry and plan runner exist; the model-driven planner is implemented:
+  the organ model emits a GBNF-constrained line plan, the planner validates tool names,
+  executes through the gate, and stops at the first refusal. Dry runs execute nothing.
+  Evidence: granite produced `note|...` + `read|...`; `note` executed and wrote NOTES.txt;
+  `purge|...` returned NeedsConfirmation and the file was untouched.
 
 ## RQ2 probe - hierarchical vs flat method lookup
 
