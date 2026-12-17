@@ -59,11 +59,6 @@ sampling `nvidia-smi memory.used` every 0.2 s.
 - Caveats: default context, short run, one sample. Larger context and the full
   organ set need re-measurement at M9.
 
-Why the pooled peak is lower than this single-generator peak: context size dominates
-VRAM, not pooling. Controlled comparison, same model/prompt/n/device, only `-c` differs:
-default context -> 1712 MiB; `-c 4096` -> 1002 MiB (111 samples). The pooled run at
-1451 MiB is the 4096-context generator plus SmolVLM on the GPU.
-
 Pooled organs (`scripts/vram_pooled.sh`, `reports/vram-pooled-20261217-202201`):
 generator and SmolVLM vision hot on the MX150, Whisper hearing and Kokoro speech in RAM
 at the same time.

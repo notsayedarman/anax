@@ -82,3 +82,30 @@ Code methods are verified by execution in a sandbox, not by model opinion.
 
 llama.cpp from source is the M1 baseline runner (explicitly allowed by GOAL.md 9.3). The Rust
 core is the Runtime; C++ tooling stays outside the core. No CUDA speed claim until measured.
+
+## D10 - Tessera review (M0/M6/M9)
+
+Reviewed `/home/raze/Projects/Tessera` (MIT, the predecessor tree). No prior code is
+authoritative: concepts are reimplemented here, and inherited numbers must be reproduced in
+this repository before they are claimed (GOAL.md Appendix D).
+
+Adopted, approved by the user:
+- KV per-layer blocks, sequence shards, committed length (min across layers), version
+  counters, snapshot-aware eviction.
+- Vault-style durable layer: append-only journal, replay on open, torn tail ignored,
+  compaction by atomic rewrite.
+- Mind Image chamber taxonomy plus an epistemic ledger of claims and evidence, and an
+  identity-revision policy.
+- Explicit residency state machine: host/device/mirrored/in-transfer states; a conflicting
+  access is an error, never a silent copy or fallback.
+- Adoption threshold comparison (their 0.5 vs our 0.9) on the same data, with a quarantine
+  chamber for rejected methods.
+- A Rust JEPA encoder, to enable the selected JEPA organ without a new C++ toolchain.
+- Benchmark suite/protocol documentation and model-portfolio planning numbers as targets to
+  reproduce or refute.
+
+Not adopted: multi-tenant serving (one user), wgpu/CUDA backends (Vulkan is measured),
+wholesale code copying (reimplement), sandbox capability model (not selected).
+
+Status: recorded now; implementation is staged across M6 (KV, residency), M2 (chambers,
+journal), M3 (thresholds) and M5 (JEPA).
