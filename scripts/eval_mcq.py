@@ -49,11 +49,26 @@ def load_items(benchmark, n):
             )
             items.append({"id": str(i), "prompt": prompt, "gold": LETTERS[int(ex["answer"])]})
         return items
+    if benchmark == "gsm8k":
+        ds = load_dataset("openai/gsm8k", "main", split="test")
+        items = []
+        for i, ex in enumerate(ds.select(range(min(n, len(ds))))):
+            prompt = ex["question"] + "\nSolve step by step. End with '#### <number>'."
+            items.append(
+                {
+                    "id": str(i),
+                    "prompt": prompt,
+                    "gold": ex["answer"].split("####")[-1].strip(),
+                    "kind": "gen",
+                    "max_new": 256,
+                }
+            )
+        return items
     raise SystemExit(f"unknown benchmark {benchmark}")
 
 
-def run_item(llama, model, prompt):
-    cmd = [llama, "-m", model, "-p", prompt, "-n", "8", "--temp", "0", "--no-warmup", "-t", "4"]
+def run_item(llama, model, prompt, max_new=8):
+    cmd = [llama, "-m", model, "-p", prompt, "-n", str(max_new), "--temp", "0", "--no-warmup", "-t", "4"]
     t0 = time.monotonic()
     out = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     elapsed_ms = round((time.monotonic() - t0) * 1000)
@@ -64,6 +79,12 @@ def extract_letter(text):
     tail = text.split("Answer with one letter.")[-1]
     found = re.findall(r"\b([ABCD])\b", tail)
     return found[0] if found else None
+
+
+def extract_number(text):
+    tail = text.split("####")[-1]
+    found = re.findall(r"-?[\d,]+(?:\.\d+)?", tail)
+    return found[0].replace(",", "") if found else None
 
 
 def main():
@@ -95,8 +116,8 @@ def main():
     rows = []
     with open(os.path.join(out_dir, "rows.jsonl"), "w") as f:
         for k, item in enumerate(items):
-            raw, elapsed_ms = run_item(args.llama, model, item["prompt"])
-            pred = extract_letter(raw)
+            raw, elapsed_ms = run_item(args.llama, model, item["prompt"], item.get("max_new", 8))
+            pred = extract_number(raw) if item.get("kind") == "gen" else extract_letter(raw)
             ok = pred == item["gold"]
             correct += ok
             row = {
@@ -118,7 +139,7 @@ def main():
         "n": len(items),
         "correct": correct,
         "accuracy": correct / len(items) if items else 0.0,
-        "random_baseline": 0.25,
+        "random_baseline": 0.25 if args.benchmark != "gsm8k" else None,
         "protocol": os.path.join(out_dir, "protocol.txt"),
     }
     with open(os.path.join(out_dir, "summary.json"), "w") as f:
