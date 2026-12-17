@@ -49,6 +49,26 @@ def load_items(benchmark, n):
             )
             items.append({"id": str(i), "prompt": prompt, "gold": LETTERS[int(ex["answer"])]})
         return items
+    if benchmark == "piqa":
+        ds = load_dataset("ybisk/piqa", split="validation")
+        items = []
+        for i, ex in enumerate(ds.select(range(min(n, len(ds))))):
+            prompt = f"{ex['goal']}\nA. {ex['sol1']}\nB. {ex['sol2']}\nAnswer with one letter."
+            items.append({"id": str(i), "prompt": prompt, "gold": "A" if ex["label"] == 0 else "B"})
+        return items
+    if benchmark == "arc":
+        ds = load_dataset("allenai/ai2_arc", "ARC-Challenge", split="test")
+        items = []
+        for i, ex in enumerate(ds.select(range(min(n, len(ds))))):
+            labels = ex["choices"]["label"]
+            texts = ex["choices"]["text"]
+            prompt = (
+                f"{ex['question']}\n"
+                + "\n".join(f"{l}. {t}" for l, t in zip(labels, texts))
+                + "\nAnswer with one letter."
+            )
+            items.append({"id": ex["id"], "prompt": prompt, "gold": ex["answerKey"]})
+        return items
     if benchmark == "gsm8k":
         ds = load_dataset("openai/gsm8k", "main", split="test")
         items = []
@@ -77,7 +97,7 @@ def run_item(llama, model, prompt, max_new=8):
 
 def extract_letter(text):
     tail = text.split("Answer with one letter.")[-1]
-    found = re.findall(r"\b([ABCD])\b", tail)
+    found = re.findall(r"\b([A-E])\b", tail)
     return found[0] if found else None
 
 
