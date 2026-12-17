@@ -12,11 +12,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PRED="${1:-gold}"
 INSTANCE="${2:-}"
+DATASET="${3:-princeton-nlp/SWE-bench_Verified}"
 RUN_ID="mosaic-$(date +%Y%m%d-%H%M%S)"
-ARGS=(--dataset_name princeton-nlp/SWE-bench_Verified --predictions_path "$PRED" --max_workers 1 --run_id "$RUN_ID")
+ARGS=(--dataset_name "$DATASET" --predictions_path "$PRED" --max_workers 1 --run_id "$RUN_ID")
 if [ -n "$INSTANCE" ]; then
   ARGS+=(--instance_ids "$INSTANCE")
 fi
-echo "protocol: official swebench harness, dataset SWE-bench_Verified, predictions=$PRED, instance=${INSTANCE:-all}, run_id=$RUN_ID, docker"
+echo "protocol: official swebench harness, dataset $DATASET, predictions=$PRED, instance=${INSTANCE:-all}, run_id=$RUN_ID, docker"
 cd "$ROOT"
 exec uv run --python 3.12 --with swebench python -m swebench.harness.run_evaluation "${ARGS[@]}"
