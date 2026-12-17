@@ -80,7 +80,8 @@ def main():
     with open(os.path.join(out_dir, "rows.jsonl"), "w") as f:
         for k, ex in enumerate(ds):
             context = ex["context"][:MAX_CONTEXT_CHARS]
-            prompt = f"{context}\n\nQuestion: {ex['input']}\nAnswer briefly."
+            prefix = ex.get("answer_prefix") or "Answer:"
+            prompt = f"{context}\n{prefix}"
             cmd = [args.llama, "-m", model, "-c", "4096", "-p", prompt, "-n", str(args.max_new), "--temp", "0", "--no-warmup", "-t", "4", "--no-display-prompt"]
             t0 = time.monotonic()
             out = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
