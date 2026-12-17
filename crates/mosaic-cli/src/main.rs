@@ -19,6 +19,7 @@ fn main() {
         Some("sense") => sense_cmd(&args[1..]),
         Some("plan") => plan_cmd(&args[1..]),
         Some("gguf") => gguf_cmd(&args[1..]),
+        Some("jepa") => jepa_cmd(&args[1..]),
         _ => {
             eprintln!("usage: mosaic-cli doctor | budget [--required-mib N] [--reserve-mib N] | image init|show|verify PATH | assimilate --dataset CSV --image PATH [--max-nodes N] | ask --image PATH --inputs 1,2 | draw --image PATH --out FILE.svg | ablate [--methods N] [--queries N] [--repeats N] | sense --kind text|vision|hearing|speech --input INPUT [--output FILE] | plan --task TEXT [--dry-run] [--confirm] [--n N] [--base DIR]");
             std::process::exit(2);
@@ -485,5 +486,45 @@ fn gguf_cmd(args: &[String]) {
     }
     for t in &g.tensors {
         println!("  tensor {} {:?} {}", t.name, t.dims, t.type_name());
+    }
+}
+
+fn jepa_cmd(args: &[String]) {
+    use mosaic_core::gguf::Gguf;
+    use mosaic_core::jepa::JepaEncoder;
+    let path = flag(args, "--path").unwrap_or("models/lejepa-vits16-pretrain-in1k-f16.gguf");
+    let seed: f32 = flag(args, "--seed").and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    let out = flag(args, "--out");
+    let g = Gguf::parse(std::fs::read(path).unwrap_or_else(|e| {
+        eprintln!("read {path}: {e}");
+        std::process::exit(1)
+    }))
+    .unwrap_or_else(|e| {
+        eprintln!("parse {path}: {e:?}");
+        std::process::exit(1)
+    });
+    let enc = JepaEncoder::from_gguf(&g).unwrap_or_else(|e| {
+        eprintln!("load encoder: {e:?}");
+        std::process::exit(1)
+    });
+    // Deterministic pseudo-image: no decoder dependency yet, documented as such.
+    let img: Vec<f32> = (0..3 * enc.cfg.img * enc.cfg.img).map(|i| ((i as f32 * 0.001 + seed).sin()) * 0.5).collect();
+    let t0 = std::time::Instant::now();
+    let embed = enc.forward(&img);
+    let ms = t0.elapsed().as_millis();
+    let norm = embed.iter().map(|v| v * v).sum::<f32>().sqrt();
+    let json = format!(
+        "{{\"seed\":{seed},\"ms\":{ms},\"norm\":{norm},\"embed\":[{}]}}",
+        embed.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(",")
+    );
+    match out {
+        Some(p) => {
+            if let Err(e) = std::fs::write(p, &json) {
+                eprintln!("write {p}: {e}");
+                std::process::exit(1);
+            }
+            println!("wrote {p} len={} norm={norm} first={:?}", embed.len(), &embed[..4.min(embed.len())]);
+        }
+        None => println!("{json}"),
     }
 }
