@@ -7,3 +7,4 @@
 pub mod budget;
 pub mod image;
 pub mod metrics;
+pub mod residency;
