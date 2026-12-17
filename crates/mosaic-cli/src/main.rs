@@ -628,4 +628,5 @@ fn discover_cmd(args: &[String]) {
         disc.accuracy()
     );
     println!("accuracy_windows(20 repeats each)={windows:?}");
+    println!("bucket_accuracy(prior_visits, accuracy, n)={:?}", disc.bucket_accuracy());
 }

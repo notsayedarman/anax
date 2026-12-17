@@ -191,3 +191,11 @@ timing on a throttled laptop.
   Honest reading: the environment is deterministic, so the accuracy curve is flat; the
   learning signal here is coverage growth, not error reduction. A stochastic environment
   or a harder mission is needed to show a rising curve.
+- DoorKey-5x5 discovery (partial observability): 5 episodes -> 310 transitions, 500 visits,
+  accuracy 0.942; 20 episodes -> 540 transitions, 2000 visits, 1460 predictions, accuracy
+  0.903. Windowed accuracy fluctuates, it does not rise.
+- Bucket accuracy by prior visits (20 episodes): 1 -> 0.974 (n=303), 2 -> 0.977 (n=215),
+  3 -> 0.962 (n=156), 4+ -> 0.845 (n=786). Honest negative result: accuracy does not improve
+  with experience. The observation hash aliases hidden state (same view, different world
+  state), so frequently revisited states are exactly the ambiguous ones. Resolving this
+  needs state memory of past actions, not more counts. 12 env tests.

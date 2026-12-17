@@ -78,6 +78,10 @@ impl WorldModel {
         self.table.contains_key(&(state, action))
     }
 
+    pub fn visits(&self, state: u64, action: u8) -> u32 {
+        self.table.get(&(state, action)).map(|s| s.visits).unwrap_or(0)
+    }
+
     pub fn transitions(&self) -> usize {
         self.table.len()
     }
@@ -94,11 +98,13 @@ pub struct Discovery {
     rng: Rng,
     predicted: u64,
     correct: u64,
+    /// prior visits (capped at 4) -> (hits, n)
+    buckets: BTreeMap<u8, (u64, u64)>,
 }
 
 impl Discovery {
     pub fn new(seed: u64) -> Self {
-        Discovery { model: WorldModel::default(), rng: Rng::new(seed), predicted: 0, correct: 0 }
+        Discovery { model: WorldModel::default(), rng: Rng::new(seed), predicted: 0, correct: 0, buckets: BTreeMap::new() }
     }
 
     /// Highest-uncertainty action, random tie-break. Unseen actions win first.
@@ -120,6 +126,7 @@ impl Discovery {
 
     /// Update the model. Returns a scored hit only when the pair was known.
     pub fn observe(&mut self, state: u64, action: u8, next: u64, reward: f32) -> Option<bool> {
+        let prior = self.model.visits(state, action);
         let known = self.model.known(state, action);
         let pred = self.model.predict(state, action);
         self.model.observe(state, action, next, reward);
@@ -129,10 +136,18 @@ impl Discovery {
             if hit {
                 self.correct += 1;
             }
+            let e = self.buckets.entry(prior.min(4) as u8).or_insert((0, 0));
+            e.0 += hit as u64;
+            e.1 += 1;
             Some(hit)
         } else {
             None
         }
+    }
+
+    /// (prior visits capped at 4, accuracy, n) per bucket: learning vs experience.
+    pub fn bucket_accuracy(&self) -> Vec<(u8, f32, u64)> {
+        self.buckets.iter().map(|(b, (h, n))| (*b, *h as f32 / *n as f32, *n)).collect()
     }
 
     pub fn predicted(&self) -> u64 {
@@ -203,5 +218,14 @@ mod tests {
         assert_eq!(d.observe(1, 0, 3, 0.0), Some(false));
         assert_eq!(d.predicted(), 2);
         assert_eq!(d.accuracy(), Some(0.5));
+    }
+
+    #[test]
+    fn bucket_accuracy_tracks_experience() {
+        let mut d = Discovery::new(0);
+        d.observe(1, 0, 2, 0.0);
+        d.observe(1, 0, 2, 0.0); // prior 1: hit
+        d.observe(1, 0, 3, 0.0); // prior 2: miss
+        assert_eq!(d.bucket_accuracy(), vec![(1, 1.0, 1), (2, 0.0, 1)]);
     }
 }
