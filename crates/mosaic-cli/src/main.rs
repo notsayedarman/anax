@@ -764,6 +764,7 @@ fn methods_cmd(args: &[String]) {
     let eval: usize = flag(args, "--eval-episodes").and_then(|v| v.parse().ok()).unwrap_or(10);
     let max_steps: usize = flag(args, "--max-steps").and_then(|v| v.parse().ok()).unwrap_or(100);
     let min_support: u32 = flag(args, "--min-support").and_then(|v| v.parse().ok()).unwrap_or(3);
+    let eval_env_id = flag(args, "--eval-env-id").unwrap_or(env_id);
 
     let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
         eprintln!("launch {env_id}: {e}");
@@ -811,15 +812,31 @@ fn methods_cmd(args: &[String]) {
     let (mut mn, mut mc) = (0u64, 0u64);
     let (mut kn, mut kc) = (0u64, 0u64);
     let mut steps = 0u64;
+    let mut eval_env = if eval_env_id == env_id {
+        None
+    } else {
+        Some(MiniGrid::launch(eval_env_id).unwrap_or_else(|e| {
+            eprintln!("launch {eval_env_id}: {e}");
+            std::process::exit(1)
+        }))
+    };
     for ep in train..train + eval {
-        let mut obs = env.reset(ep as u64).unwrap_or_else(|e| {
+        let mut obs = match eval_env.as_mut() {
+            Some(e) => e.reset(ep as u64),
+            None => env.reset(ep as u64),
+        }
+        .unwrap_or_else(|e| {
             eprintln!("reset: {e}");
             std::process::exit(1)
         });
         for _ in 0..max_steps {
             let state = region_descriptor(obs.direction, &obs.image, 7, 7, 3);
             let a = rng.below(ACTIONS) as u8;
-            let step = env.step(a).unwrap_or_else(|e| {
+            let step = match eval_env.as_mut() {
+                Some(e) => e.step(a),
+                None => env.step(a),
+            }
+            .unwrap_or_else(|e| {
                 eprintln!("step: {e}");
                 std::process::exit(1)
             });

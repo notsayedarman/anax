@@ -253,3 +253,8 @@ timing on a throttled laptop.
   three times the training data did not help. This mask-generalization scheme is not
   supported on DoorKey; either the state descriptor or the induction objective needs a
   different approach. Recorded as a negative result. 30 env tests.
+- Cross-task transfer (train DoorKey-5x5, 40 episodes; eval DoorKey-6x6, 10 episodes,
+  region descriptor, min-support 3, 80 methods): exact n=734 acc 0.824 coverage 0.734;
+  methods n=745 acc 0.821 coverage 0.745; NN k=1 n=1000 acc 0.641 coverage 1.000.
+  Reading: the local-region exact table transfers across task sizes, methods match it
+  (slightly more coverage), and both clearly beat raw NN. Still no win of methods over exact.
