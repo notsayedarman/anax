@@ -16,8 +16,9 @@ fn main() {
         Some("ask") => ask(&args[1..]),
         Some("draw") => draw_cmd(&args[1..]),
         Some("ablate") => ablate(&args[1..]),
+        Some("sense") => sense_cmd(&args[1..]),
         _ => {
-            eprintln!("usage: mosaic-cli doctor | budget [--required-mib N] [--reserve-mib N] | image init|show|verify PATH | assimilate --dataset CSV --image PATH [--max-nodes N] | ask --image PATH --inputs 1,2 | draw --image PATH --out FILE.svg | ablate [--methods N] [--queries N] [--repeats N]");
+            eprintln!("usage: mosaic-cli doctor | budget [--required-mib N] [--reserve-mib N] | image init|show|verify PATH | assimilate --dataset CSV --image PATH [--max-nodes N] | ask --image PATH --inputs 1,2 | draw --image PATH --out FILE.svg | ablate [--methods N] [--queries N] [--repeats N] | sense --kind text|vision|hearing|speech --input INPUT [--output FILE]");
             std::process::exit(2);
         }
     }
@@ -307,4 +308,55 @@ fn ablate(args: &[String]) {
     println!("hierarchical: evals={} median_ns={}", c.hierarchical_evals, c.hierarchical_median_ns);
     println!("eval_ratio_flat_over_hier={:.3}", c.flat_evals as f64 / c.hierarchical_evals.max(1) as f64);
     println!("time_ratio_flat_over_hier={:.3}", c.flat_median_ns as f64 / c.hierarchical_median_ns.max(1) as f64);
+}
+
+fn sense_cmd(args: &[String]) {
+    use mosaic_core::senses::{SenseKind, SensePool, SenseSpec};
+    let kind = match flag(args, "--kind").unwrap_or("text") {
+        "text" => SenseKind::Text,
+        "vision" => SenseKind::Vision,
+        "hearing" => SenseKind::Hearing,
+        "speech" => SenseKind::Speech,
+        other => {
+            eprintln!("unknown sense kind: {other}");
+            std::process::exit(2);
+        }
+    };
+    let input = flag(args, "--input").unwrap_or_else(|| {
+        eprintln!("--input required");
+        std::process::exit(2)
+    });
+    let output = flag(args, "--output");
+    let (runner, model, aux): (&str, &str, Vec<&str>) = match kind {
+        SenseKind::Text => ("tools/llama.cpp/build/bin/llama-cli", "models/granite-4.0-h-1b-Q4_K_M.gguf", vec![]),
+        SenseKind::Vision => (
+            "tools/llama.cpp/build/bin/llama-mtmd-cli",
+            "models/SmolVLM-256M-Instruct-Q8_0.gguf",
+            vec!["models/mmproj-SmolVLM-256M-Instruct-Q8_0.gguf"],
+        ),
+        SenseKind::Hearing => ("tools/whisper.cpp/build/bin/whisper-cli", "tools/whisper.cpp/models/ggml-base.bin", vec![]),
+        SenseKind::Speech => ("tools/llama.cpp/build/bin/llama-tts", "models/Kokoro-82M-F32.gguf", vec!["models/mmproj-Kokoro-82M-F16.gguf"]),
+    };
+    let mut pool = SensePool::new();
+    pool.configure(
+        kind,
+        SenseSpec { runner: runner.into(), model: model.into(), aux: aux.iter().map(Into::into).collect() },
+    );
+    pool.engage(kind).unwrap_or_else(|e| {
+        eprintln!("engage: {e:?}");
+        std::process::exit(1)
+    });
+    let cmd = pool.command(kind, input, output).unwrap_or_else(|e| {
+        eprintln!("command: {e:?}");
+        std::process::exit(1)
+    });
+    println!("running: {}", cmd.join(" "));
+    let status = Command::new(&cmd[0]).args(&cmd[1..]).status().unwrap_or_else(|e| {
+        eprintln!("spawn {}: {e}", cmd[0]);
+        std::process::exit(1)
+    });
+    pool.release();
+    if !status.success() {
+        std::process::exit(status.code().unwrap_or(1));
+    }
 }

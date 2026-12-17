@@ -14,3 +14,4 @@ pub mod image;
 pub mod metrics;
 pub mod residency;
 pub mod retrieval;
+pub mod senses;
