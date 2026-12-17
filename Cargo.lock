@@ -7,10 +7,15 @@ name = "mosaic-cli"
 version = "0.1.0"
 dependencies = [
  "mosaic-core",
+ "mosaic-env",
 ]
 
 [[package]]
 name = "mosaic-core"
+version = "0.1.0"
+
+[[package]]
+name = "mosaic-env"
 version = "0.1.0"
 
 [[package]]

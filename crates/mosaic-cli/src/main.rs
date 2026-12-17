@@ -20,6 +20,7 @@ fn main() {
         Some("plan") => plan_cmd(&args[1..]),
         Some("gguf") => gguf_cmd(&args[1..]),
         Some("jepa") => jepa_cmd(&args[1..]),
+        Some("env") => env_cmd(&args[1..]),
         _ => {
             eprintln!("usage: mosaic-cli doctor | budget [--required-mib N] [--reserve-mib N] | image init|show|verify PATH | assimilate --dataset CSV --image PATH [--max-nodes N] | ask --image PATH --inputs 1,2 | draw --image PATH --out FILE.svg | ablate [--methods N] [--queries N] [--repeats N] | sense --kind text|vision|hearing|speech --input INPUT [--output FILE] | plan --task TEXT [--dry-run] [--confirm] [--n N] [--base DIR]");
             std::process::exit(2);
@@ -462,8 +463,7 @@ fn plan_cmd(args: &[String]) {
     }
 }
 
-fn gguf_cmd(args: &[String]) {
-    use mosaic_core::gguf::{Gguf, MetaValue};
+fn gguf_cmd(args: &[String]) {    use mosaic_core::gguf::{Gguf, MetaValue};
     let path = flag(args, "--path").unwrap_or_else(|| {
         eprintln!("--path required");
         std::process::exit(2)
@@ -527,4 +527,52 @@ fn jepa_cmd(args: &[String]) {
         }
         None => println!("{json}"),
     }
+}
+
+fn env_cmd(args: &[String]) {
+    use mosaic_env::{LearningProgress, MiniGrid, Rng};
+
+    let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-Empty-5x5-v0");
+    let episodes: usize = flag(args, "--episodes").and_then(|v| v.parse().ok()).unwrap_or(20);
+    let max_steps: usize = flag(args, "--max-steps").and_then(|v| v.parse().ok()).unwrap_or(100);
+    let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
+        eprintln!("launch {env_id}: {e}");
+        std::process::exit(1)
+    });
+    let mut rng = Rng::new(0xC0FFEE);
+    let mut progress = LearningProgress::new(5);
+    // MiniGrid's action space is Discrete(7): turn left/right, move, pickup,
+    // drop, toggle, done.
+    const ACTIONS: usize = 7;
+    for ep in 0..episodes {
+        env.reset(ep as u64).unwrap_or_else(|e| {
+            eprintln!("reset: {e}");
+            std::process::exit(1)
+        });
+        let mut ret = 0.0f32;
+        let mut steps = 0;
+        loop {
+            let action = rng.below(ACTIONS) as u8;
+            let step = env.step(action).unwrap_or_else(|e| {
+                eprintln!("step: {e}");
+                std::process::exit(1)
+            });
+            ret += step.reward;
+            steps += 1;
+            if step.done || steps >= max_steps {
+                break;
+            }
+        }
+        progress.push(ret);
+        println!("episode {ep}: return={ret:.2} steps={steps}");
+    }
+    env.close().ok();
+    println!(
+        "learning_progress: windows={:?} first={:?} last={:?} delta={:?}",
+        progress.windows(),
+        progress.first(),
+        progress.last(),
+        progress.delta()
+    );
+    println!("note: random policy - delta is a baseline, not learning");
 }

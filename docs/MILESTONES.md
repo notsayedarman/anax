@@ -167,3 +167,18 @@ timing on a throttled laptop.
   (47-line diff, `data/swebench/model-patch.diff`) but not evaluated, by the same decision.
 - Deliverables: `docs/LIMITATIONS.md` and `docs/SETUP.md` added; benchmark report, demo,
   paper draft and PDF are in the repo. Repository private on GitHub.
+
+## M11 - Open-ended learner (started 2026-12-17)
+
+- Needs assessment: `docs/NEEDS-ASSESSMENT.md`. Extend Mosaic, laptop only, memory +
+  programs, full autonomy inside the sandbox, paper plus working agent, weeks, both
+  evaluation regimes, local models plus the user's API key.
+- Environment choice: MiniGrid (`Farama-Foundation/Minigrid`, MIT) behind Gymnasium,
+  with an adapter so other environments plug in.
+- Rust adapter (`crates/mosaic-env`): line-protocol bridge to MiniGrid, deterministic
+  xorshift RNG, and the first learning-progress metric (windowed mean return, first/last
+  delta). 5 tests.
+- Random-policy baseline on `MiniGrid-Empty-5x5-v0`, 10 episodes, 50 steps max:
+  returns 0.00-0.72; progress windows [0.2578, 0.1442], delta -0.1136. This is a
+  baseline, not learning.
+- Next: predictive world model over observations, then the discovery/assimilation loop.
