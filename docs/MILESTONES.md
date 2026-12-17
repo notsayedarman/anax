@@ -91,8 +91,11 @@ Each milestone ends with what changed, commands run, results, blockers and the n
 - llama.cpp KV adapter probe (`experiments/kvprobe`): sequence state save/restore is exact -
   same-context clone max_abs_diff=0, fresh-context restore 0, file save/load 0, and a fork
   continuing with a different token diverges independently. State blob 58.1 MB at n_ctx 512
-  with a 5-token prompt, so SSD spill is meaningful. The Rust FFI adapter into the Runtime
-  is still open; the probe is C++ tooling.
+  with a 5-token prompt, so SSD spill is meaningful.
+- Rust KV adapter (`crates/mosaic-kv`): a C shim isolates llama.h structs; safe Rust wraps
+  opaque handles. Integration tests pass: restored state reproduces next-token logits
+  bit-for-bit, and two forks from one snapshot diverge independently. This closes the
+  "Rust side of the llama.cpp state integration" gap.
 
 ## M7 - Experience learning
 

@@ -21,7 +21,7 @@ Model: granite-4.0-h-1b Q4_K_M, 856 MiB, 1.46B params (llama-bench).
 | 8 | MMLU | measured probe | 0.40 (40 items, 0-shot, random 0.25) | `scripts/eval_mcq.py --benchmark mmlu --n 40 ...` -> `reports/eval-mmlu-20261217-154752` |
 | 9 | BIG-Bench Hard | measured probe (one subtask) | 0.55 (22/40, `boolean_expressions`, 0-shot, random 0.25) | `scripts/eval_mcq.py --benchmark bbh --n 40 ...` -> `reports/eval-bbh-20261217-193504`. Only 1 of 27 subtasks; not full BBH. |
 | 10 | IFEval | measured probe (check subset) | strict 0.167 on 12 supported prompts (coverage 0.6) | `scripts/eval_ifeval.py --n 20 ...` -> `reports/eval-ifeval-20261217-193853`. Documented check subset; unsupported prompts excluded, not counted. |
-| 11 | HumanEval | in progress | - | sandboxed harness `scripts/eval_humaneval.py` (bwrap: no network, read-only root, 10 s timeout), 5-problem probe running |
+| 11 | HumanEval | measured probe | pass@1 0.80 (4/5, prompt-echo baseline 0.00) | `scripts/eval_humaneval.py --n 5 ...` -> `reports/eval-humaneval-20261217-194751`. n=5 only: wide interval |
 | 12 | LongBench | harness ready | - | `scripts/eval_longbench.py` (triviaqa config, explicit truncation to 4096, token F1, empty baseline); run pending |
 | 13 | LoCoMo | not run | - | HF mirrors are CC-BY-NC or unlicensed (`Percena/locomo-mc10`, `mteb/LoCoMo`, `justis-xu/oak-locomo` MIT variant). Needs a license decision before use |
 | 14 | ARC-AGI | not run | - | needs grid-task harness |
