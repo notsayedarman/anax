@@ -21,6 +21,7 @@ fn main() {
         Some("gguf") => gguf_cmd(&args[1..]),
         Some("jepa") => jepa_cmd(&args[1..]),
         Some("env") => env_cmd(&args[1..]),
+        Some("discover") => discover_cmd(&args[1..]),
         _ => {
             eprintln!("usage: mosaic-cli doctor | budget [--required-mib N] [--reserve-mib N] | image init|show|verify PATH | assimilate --dataset CSV --image PATH [--max-nodes N] | ask --image PATH --inputs 1,2 | draw --image PATH --out FILE.svg | ablate [--methods N] [--queries N] [--repeats N] | sense --kind text|vision|hearing|speech --input INPUT [--output FILE] | plan --task TEXT [--dry-run] [--confirm] [--n N] [--base DIR]");
             std::process::exit(2);
@@ -575,4 +576,56 @@ fn env_cmd(args: &[String]) {
         progress.delta()
     );
     println!("note: random policy - delta is a baseline, not learning");
+}
+
+fn discover_cmd(args: &[String]) {
+    use mosaic_env::world_model::{state_key, Discovery};
+    use mosaic_env::MiniGrid;
+
+    let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-Empty-5x5-v0");
+    let episodes: usize = flag(args, "--episodes").and_then(|v| v.parse().ok()).unwrap_or(5);
+    let max_steps: usize = flag(args, "--max-steps").and_then(|v| v.parse().ok()).unwrap_or(100);
+    let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
+        eprintln!("launch {env_id}: {e}");
+        std::process::exit(1)
+    });
+    let mut disc = Discovery::new(0xC0FFEE);
+    const ACTIONS: usize = 7;
+    let mut recent: Vec<bool> = Vec::new();
+    let mut windows: Vec<f32> = Vec::new();
+    for ep in 0..episodes {
+        let mut obs = env.reset(ep as u64).unwrap_or_else(|e| {
+            eprintln!("reset: {e}");
+            std::process::exit(1)
+        });
+        for _ in 0..max_steps {
+            let s = state_key(obs.direction, &obs.image);
+            let a = disc.choose(s, ACTIONS);
+            let step = env.step(a).unwrap_or_else(|e| {
+                eprintln!("step: {e}");
+                std::process::exit(1)
+            });
+            let ns = state_key(step.observation.direction, &step.observation.image);
+            if let Some(hit) = disc.observe(s, a, ns, step.reward) {
+                recent.push(hit);
+                if recent.len() == 20 {
+                    windows.push(recent.iter().filter(|h| **h).count() as f32 / 20.0);
+                    recent.clear();
+                }
+            }
+            obs = step.observation;
+            if step.done {
+                break;
+            }
+        }
+    }
+    env.close().ok();
+    println!(
+        "transitions={} total_visits={} predicted={} accuracy={:?}",
+        disc.model.transitions(),
+        disc.model.total_visits(),
+        disc.predicted(),
+        disc.accuracy()
+    );
+    println!("accuracy_windows(20 repeats each)={windows:?}");
 }

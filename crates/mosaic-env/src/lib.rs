@@ -8,6 +8,8 @@
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
+pub mod world_model;
+
 /// One observation from a grid environment.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Observation {

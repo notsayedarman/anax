@@ -182,3 +182,12 @@ timing on a throttled laptop.
   returns 0.00-0.72; progress windows [0.2578, 0.1442], delta -0.1136. This is a
   baseline, not learning.
 - Next: predictive world model over observations, then the discovery/assimilation loop.
+- World model (`mosaic-env::world_model`): count-based action-conditioned transition
+  table over hashed observations (direction + image), with confidence, expected reward and
+  uncertainty. The discovery loop picks the highest-uncertainty action, then updates.
+  Accuracy is scored only on repeated transitions. 11 env tests.
+- Discovery run, 5 episodes x 100 steps on `MiniGrid-Empty-5x5-v0`: 169 transitions,
+  431 visits, 262 repeated predictions, accuracy 1.0, every 20-repeat window 1.0.
+  Honest reading: the environment is deterministic, so the accuracy curve is flat; the
+  learning signal here is coverage growth, not error reduction. A stochastic environment
+  or a harder mission is needed to show a rising curve.
