@@ -59,7 +59,8 @@ def main():
     from datasets import load_dataset
 
     model = args.model if os.path.isabs(args.model) else os.path.join(ROOT, args.model)
-    ds = load_dataset("THUDM/LongBench", args.config, split="test")
+    # THUDM/LongBench is script-only on the hub, so use a parquet mirror of the same data.
+    ds = load_dataset("Xnhyacinth/LongBench", args.config, split="test")
     ds = ds.select(range(min(args.n, len(ds))))
     out_dir = os.path.join(ROOT, "reports", f"eval-longbench-{args.config}-{datetime.datetime.now():%Y%m%d-%H%M%S}")
     os.makedirs(out_dir, exist_ok=True)
