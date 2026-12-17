@@ -48,14 +48,14 @@ def f1(pred, gold):
 
 
 def clean_output(text):
-    """Drop spinner/control noise and llama.cpp log lines; keep the answer."""
+    """Drop spinner/banner/control noise and llama.cpp log lines; keep the answer."""
     text = re.sub(r"[^\x20-\x7e\n]", "", text)
     lines = [l.strip() for l in text.splitlines() if l.strip()]
     lines = [
         l
         for l in lines
         if "Loading model" not in l
-        and not l.startswith(("llama_", "load_", "print_info", "main:", "build:", "system_info", "ggml_", "common_"))
+        and not l.startswith(("llama_", "load_", "print_info", "main:", "build:", "system_info", "ggml_", "common_", "Exiting", "[ Prompt:", ">"))
     ]
     return lines[-1] if lines else ""
 
@@ -82,7 +82,7 @@ def main():
             f"benchmark: LongBench config={args.config} (THUDM/LongBench test, first {len(ds)} items)\n"
             f"runner: {args.llama}\n"
             f"model: {model} ({os.path.getsize(model)} bytes)\n"
-            f"protocol: context truncated to {MAX_CONTEXT_CHARS} chars (~3000 tokens) to fit -c 4096; --temp 0, -n {args.max_new}, --no-display-prompt, threads 4, CPU only\n"
+            f"protocol: context truncated to {MAX_CONTEXT_CHARS} chars (~3000 tokens) to fit -c 4096; --temp 0, -n {args.max_new}, threads 4, CPU only\n"
             f"scoring: token F1 against the first reference answer; trivial baseline: empty prediction (F1 0)\n"
             f"hardware: i7-8550U, MX150 2048 MiB unused\n"
             f"date: {datetime.datetime.now().isoformat()}\n"
@@ -95,11 +95,14 @@ def main():
             context = ex["context"][:MAX_CONTEXT_CHARS]
             prefix = ex.get("answer_prefix") or "Answer:"
             prompt = f"{context}\n{prefix}"
-            cmd = [args.llama, "-m", model, "-c", "4096", "-p", prompt, "-n", str(args.max_new), "--temp", "0", "--no-warmup", "-t", "4", "--no-display-prompt"]
+            cmd = [args.llama, "-m", model, "-c", "4096", "-p", prompt, "-n", str(args.max_new), "--temp", "0", "--no-warmup", "-t", "4"]
             t0 = time.monotonic()
             out = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
             elapsed_ms = round((time.monotonic() - t0) * 1000)
-            pred = clean_output(out.stdout) or clean_output(out.stderr)
+            raw = out.stdout + out.stderr
+            # The prompt is echoed; the answer follows the last "Answer:" marker.
+            tail = raw.rsplit(prefix, 1)[-1] if prefix in raw else raw
+            pred = clean_output(tail)
             gold = ex["answers"][0]
             score = f1(pred, gold)
             scores.append(score)
