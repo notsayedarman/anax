@@ -160,7 +160,7 @@ pub fn clean(name: &str, raw: Vec<Example>) -> Dataset {
 }
 
 /// Deterministic 70/30 split, interleaved so both sides see all orderings.
-fn split(rows: &[Example]) -> (Vec<Example>, Vec<Example>) {
+pub(crate) fn split(rows: &[Example]) -> (Vec<Example>, Vec<Example>) {
     let mut fit = Vec::new();
     let mut held = Vec::new();
     for (i, r) in rows.iter().enumerate() {
@@ -169,7 +169,7 @@ fn split(rows: &[Example]) -> (Vec<Example>, Vec<Example>) {
     (fit, held)
 }
 
-fn pass_rate(expr: &Expr, rows: &[Example]) -> f64 {
+pub(crate) fn pass_rate(expr: &Expr, rows: &[Example]) -> f64 {
     if rows.is_empty() {
         return 0.0;
     }
@@ -183,7 +183,15 @@ pub fn induce(rows: &[Example], arity: usize, max_nodes: usize) -> Option<Expr> 
     if rows.is_empty() {
         return None;
     }
-    let probes: Vec<&Example> = rows.iter().take(3).collect();
+    let probe_inputs: Vec<Vec<f64>> = {
+        let mut ps: Vec<Vec<f64>> = rows.iter().take(3).map(|r| r.inputs.clone()).collect();
+        // Asymmetric synthetic probes: prevent symmetry aliasing such as
+        // add(v0,v0) shadowing add(v0,v1) when real rows have equal inputs.
+        for k in 1..=2 {
+            ps.push((0..arity).map(|j| (j as f64 + 1.0) * (k as f64 + 1.0) + 0.5 * j as f64).collect());
+        }
+        ps
+    };
     let consts: Vec<f64> = {
         let mut cs: Vec<f64> = vec![0.0, 1.0, 2.0];
         for r in rows.iter().take(8) {
@@ -225,7 +233,7 @@ pub fn induce(rows: &[Example], arity: usize, max_nodes: usize) -> Option<Expr> 
         // Observational equivalence: keep one expression per probe signature.
         let mut seen = std::collections::BTreeMap::new();
         level.retain(|e| {
-            let sig: Vec<String> = probes.iter().map(|r| format!("{:?}", e.eval(&r.inputs))).collect();
+            let sig: Vec<String> = probe_inputs.iter().map(|p| format!("{:?}", e.eval(p))).collect();
             seen.insert(sig, ()).is_none()
         });
         if let Some(found) = level.iter().find(|e| pass_rate(e, rows) == 1.0) {

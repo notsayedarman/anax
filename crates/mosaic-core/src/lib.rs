@@ -7,6 +7,7 @@
 pub mod assimilate;
 pub mod branch;
 pub mod budget;
+pub mod experience;
 pub mod image;
 pub mod metrics;
 pub mod residency;
