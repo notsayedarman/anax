@@ -633,3 +633,49 @@ mod hybrid_tests {
         assert_eq!(d.nn_accuracy(), Some(1.0));
     }
 }
+
+/// Region-restricted descriptor: direction plus the 3x3 cell neighbourhood
+/// around the agent (centre of an egocentric view). Far cells are ignored, so
+/// similarity reflects local state instead of the whole frame.
+pub fn region_descriptor(direction: u8, image: &[u8], width: usize, height: usize, channels: usize) -> Vec<u8> {
+    let (cx, cy) = (width / 2, height / 2);
+    let mut out = vec![direction];
+    for y in cy.saturating_sub(1)..=(cy + 1).min(height.saturating_sub(1)) {
+        for x in cx.saturating_sub(1)..=(cx + 1).min(width.saturating_sub(1)) {
+            for c in 0..channels {
+                out.push(image[(y * width + x) * channels + c]);
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod region_tests {
+    use super::*;
+
+    #[test]
+    fn region_descriptor_has_expected_size() {
+        let img = vec![0u8; 7 * 7 * 3];
+        assert_eq!(region_descriptor(1, &img, 7, 7, 3).len(), 1 + 9 * 3);
+    }
+
+    #[test]
+    fn region_ignores_far_cells_and_sees_near_ones() {
+        let mut a = vec![0u8; 7 * 7 * 3];
+        let mut b = a.clone();
+        // far corner: must not matter
+        b[0] = 9;
+        assert_eq!(region_descriptor(0, &a, 7, 7, 3), region_descriptor(0, &b, 7, 7, 3));
+        // centre cell: must matter
+        let centre = ((3 * 7) + 3) * 3;
+        a[centre] = 7;
+        assert_ne!(region_descriptor(0, &a, 7, 7, 3), region_descriptor(0, &b, 7, 7, 3));
+    }
+
+    #[test]
+    fn region_direction_matters() {
+        let img = vec![0u8; 7 * 7 * 3];
+        assert_ne!(region_descriptor(0, &img, 7, 7, 3), region_descriptor(1, &img, 7, 7, 3));
+    }
+}

@@ -591,7 +591,7 @@ fn discover_cmd(args: &[String]) {
         return;
     }
     if flag(args, "--model") == Some("hybrid") {
-        discover_hybrid(env_id, episodes, max_steps, flag(args, "--k").and_then(|v| v.parse().ok()).unwrap_or(5));
+        discover_hybrid(env_id, episodes, max_steps, flag(args, "--k").and_then(|v| v.parse().ok()).unwrap_or(5), flag(args, "--descriptor") == Some("region"));
         return;
     }
     let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
@@ -643,7 +643,7 @@ fn discover_cmd(args: &[String]) {
 }
 
 fn discover_nn(env_id: &str, episodes: usize, max_steps: usize, k: usize) {
-    use mosaic_env::world_model::NnDiscovery;
+    use mosaic_env::world_model::{region_descriptor, NnDiscovery};
     use mosaic_env::MiniGrid;
 
     let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
@@ -652,21 +652,32 @@ fn discover_nn(env_id: &str, episodes: usize, max_steps: usize, k: usize) {
     });
     let mut disc = NnDiscovery::new(0xC0FFEE, k);
     const ACTIONS: usize = 7;
+    let region = false;
     for ep in 0..episodes {
         let mut obs = env.reset(ep as u64).unwrap_or_else(|e| {
             eprintln!("reset: {e}");
             std::process::exit(1)
         });
         for _ in 0..max_steps {
-            let mut state = vec![obs.direction];
-            state.extend_from_slice(&obs.image);
+            let state = if region {
+                region_descriptor(obs.direction, &obs.image, 7, 7, 3)
+            } else {
+                let mut s = vec![obs.direction];
+                s.extend_from_slice(&obs.image);
+                s
+            };
             let a = disc.choose(&state, ACTIONS);
             let step = env.step(a).unwrap_or_else(|e| {
                 eprintln!("step: {e}");
                 std::process::exit(1)
             });
-            let mut next = vec![step.observation.direction];
-            next.extend_from_slice(&step.observation.image);
+            let next = if region {
+                region_descriptor(step.observation.direction, &step.observation.image, 7, 7, 3)
+            } else {
+                let mut s = vec![step.observation.direction];
+                s.extend_from_slice(&step.observation.image);
+                s
+            };
             disc.observe(&state, a, &next, step.reward);
             obs = step.observation;
             if step.done {
@@ -684,8 +695,8 @@ fn discover_nn(env_id: &str, episodes: usize, max_steps: usize, k: usize) {
     );
 }
 
-fn discover_hybrid(env_id: &str, episodes: usize, max_steps: usize, k: usize) {
-    use mosaic_env::world_model::HybridDiscovery;
+fn discover_hybrid(env_id: &str, episodes: usize, max_steps: usize, k: usize, region: bool) {
+    use mosaic_env::world_model::{region_descriptor, HybridDiscovery};
     use mosaic_env::MiniGrid;
 
     let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
@@ -700,15 +711,25 @@ fn discover_hybrid(env_id: &str, episodes: usize, max_steps: usize, k: usize) {
             std::process::exit(1)
         });
         for _ in 0..max_steps {
-            let mut state = vec![obs.direction];
-            state.extend_from_slice(&obs.image);
+            let state = if region {
+                region_descriptor(obs.direction, &obs.image, 7, 7, 3)
+            } else {
+                let mut s = vec![obs.direction];
+                s.extend_from_slice(&obs.image);
+                s
+            };
             let a = disc.choose(&state, ACTIONS);
             let step = env.step(a).unwrap_or_else(|e| {
                 eprintln!("step: {e}");
                 std::process::exit(1)
             });
-            let mut next = vec![step.observation.direction];
-            next.extend_from_slice(&step.observation.image);
+            let next = if region {
+                region_descriptor(step.observation.direction, &step.observation.image, 7, 7, 3)
+            } else {
+                let mut s = vec![step.observation.direction];
+                s.extend_from_slice(&step.observation.image);
+                s
+            };
             disc.observe(&state, a, &next, step.reward);
             obs = step.observation;
             if step.done {

@@ -225,3 +225,11 @@ timing on a throttled laptop.
   one cell of movement changes most bytes. Coverage is bought at the cost of accuracy.
   A better similarity (object-centric state, restricted comparison region) is required.
   21 env tests.
+- Region-restricted descriptor (`region_descriptor`: direction + 3x3 neighbourhood around the
+  agent), hybrid model, DoorKey-5x5, 20 episodes, k=5:
+  - Full-frame descriptor: overall 0.701, exact 0.942 (n=1476), NN 0.015 (n=517).
+  - Region descriptor: overall 0.931, exact 0.961 (n=1924), NN 0.101 (n=69).
+  - Buckets (region): 0 -> 0.101, 1 -> 0.946, 2 -> 0.939, 3 -> 0.902, 4+ -> 0.963 (n=1778).
+  Reading: restricting similarity to the local region massively increases state reuse and
+  exact accuracy. The NN fallback is still weak; it is rarely needed now. Far cells were
+  noise for prediction. 24 env tests.
