@@ -224,6 +224,117 @@ impl KvBranch {
     }
 }
 
+/// A branch whose KV is organized per transformer layer (D10).
+///
+/// Each layer appends blocks independently. The committed length is the
+/// minimum token count across layers: a token is readable only when every
+/// layer has committed it. The version counter advances on append and
+/// rollback, so a stale handle is detectable.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LayeredBranch {
+    pub name: String,
+    layers: BTreeMap<u32, Vec<u64>>,
+    version: u64,
+    snapshot: Option<(BTreeMap<u32, Vec<u64>>, u64)>,
+}
+
+impl LayeredBranch {
+    pub fn new(name: impl Into<String>) -> Self {
+        LayeredBranch { name: name.into(), layers: BTreeMap::new(), version: 0, snapshot: None }
+    }
+
+    /// Share every block of `parent`; no data copied.
+    pub fn fork(store: &mut KvStore, name: impl Into<String>, parent: &LayeredBranch) -> Self {
+        for ids in parent.layers.values() {
+            for id in ids {
+                store.retain(*id);
+            }
+        }
+        LayeredBranch { name: name.into(), layers: parent.layers.clone(), version: parent.version, snapshot: None }
+    }
+
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    pub fn layers(&self) -> Vec<u32> {
+        self.layers.keys().copied().collect()
+    }
+
+    /// Append a block to one layer. Other layers are untouched.
+    pub fn append(&mut self, store: &mut KvStore, layer: u32, tokens: &[u32], values: &[f32]) {
+        let id = store.append(tokens, values);
+        self.layers.entry(layer).or_default().push(id);
+        self.version += 1;
+    }
+
+    /// Tokens committed in one layer.
+    pub fn layer_len(&self, store: &KvStore, layer: u32) -> usize {
+        self.layers
+            .get(&layer)
+            .map(|ids| ids.iter().filter_map(|id| store.block(*id)).map(|b| b.tokens.len()).sum())
+            .unwrap_or(0)
+    }
+
+    /// Minimum committed tokens across layers: what is actually readable.
+    pub fn committed_len(&self, store: &KvStore) -> usize {
+        self.layers.keys().map(|l| self.layer_len(store, *l)).min().unwrap_or(0)
+    }
+
+    /// A token is readable only if its layer has it and every layer committed it.
+    pub fn readable(&self, store: &KvStore, layer: u32, index: usize) -> bool {
+        index < self.layer_len(store, layer) && index < self.committed_len(store)
+    }
+
+    /// Read one token id at a committed index.
+    pub fn token(&self, store: &KvStore, layer: u32, index: usize) -> Option<u32> {
+        if !self.readable(store, layer, index) {
+            return None;
+        }
+        let mut seen = 0;
+        for id in self.layers.get(&layer)? {
+            let b = store.block(*id)?;
+            if index < seen + b.tokens.len() {
+                return b.tokens.get(index - seen).copied();
+            }
+            seen += b.tokens.len();
+        }
+        None
+    }
+
+    pub fn snapshot(&mut self) {
+        self.snapshot = Some((self.layers.clone(), self.version));
+    }
+
+    /// Restore the snapshot exactly; blocks added since are released.
+    pub fn rollback(&mut self, store: &mut KvStore) -> bool {
+        let Some((saved_layers, saved_version)) = self.snapshot.clone() else {
+            return false;
+        };
+        for ids in self.layers.values() {
+            for id in ids {
+                store.release(*id);
+            }
+        }
+        self.layers = saved_layers;
+        self.version = saved_version + 1;
+        for ids in self.layers.values() {
+            for id in ids {
+                store.retain(*id);
+            }
+        }
+        true
+    }
+
+    pub fn evict(self, store: &mut KvStore) {
+        for ids in self.layers.values() {
+            for id in ids {
+                store.release(*id);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -286,5 +397,60 @@ mod tests {
         assert!(store.reload(id));
         assert_eq!(store.block(id), Some(&bytes_before));
         assert!(!store.is_spilled(id));
+    }
+
+    #[test]
+    fn committed_length_is_min_across_layers() {
+        let mut store = KvStore::new();
+        let mut b = LayeredBranch::new("b");
+        b.append(&mut store, 0, &[1, 2, 3], &[1.0]);
+        b.append(&mut store, 1, &[4, 5], &[2.0]);
+        assert_eq!(b.layer_len(&store, 0), 3);
+        assert_eq!(b.layer_len(&store, 1), 2);
+        assert_eq!(b.committed_len(&store), 2);
+        assert!(b.readable(&store, 0, 1));
+        assert!(!b.readable(&store, 0, 2), "layer 1 has not committed token 2");
+        assert_eq!(b.token(&store, 0, 1), Some(2));
+        assert_eq!(b.token(&store, 0, 2), None);
+    }
+
+    #[test]
+    fn version_advances_on_append_and_rollback() {
+        let mut store = KvStore::new();
+        let mut b = LayeredBranch::new("b");
+        let v0 = b.version();
+        b.append(&mut store, 0, &[1], &[0.0]);
+        assert_eq!(b.version(), v0 + 1);
+        b.snapshot();
+        b.append(&mut store, 0, &[2], &[0.0]);
+        assert_eq!(b.version(), v0 + 2);
+        assert!(b.rollback(&mut store));
+        assert_eq!(b.version(), v0 + 2, "rollback is a new version state, never a reuse");
+        assert_eq!(b.layer_len(&store, 0), 1);
+    }
+
+    #[test]
+    fn fork_shares_and_isolates_layers() {
+        let mut store = KvStore::new();
+        let mut parent = LayeredBranch::new("p");
+        parent.append(&mut store, 0, &[1, 2], &[0.0]);
+        let mut child = LayeredBranch::fork(&mut store, "c", &parent);
+        assert_eq!(store.refcount(parent.layers[&0][0]), 2);
+        child.append(&mut store, 0, &[3], &[0.0]);
+        assert_eq!(parent.layer_len(&store, 0), 2);
+        assert_eq!(child.layer_len(&store, 0), 3);
+        assert_eq!(child.version(), parent.version() + 1);
+    }
+
+    #[test]
+    fn layered_eviction_releases_all() {
+        let mut store = KvStore::new();
+        let mut b = LayeredBranch::new("b");
+        b.append(&mut store, 0, &[1], &[0.0]);
+        b.append(&mut store, 1, &[2], &[0.0]);
+        assert_eq!(store.len(), 2);
+        b.evict(&mut store);
+        assert_eq!(store.refcount(0), 0);
+        assert_eq!(store.refcount(1), 0);
     }
 }
