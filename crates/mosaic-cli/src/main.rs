@@ -24,6 +24,7 @@ fn main() {
         Some("discover") => discover_cmd(&args[1..]),
         Some("methods") => methods_cmd(&args[1..]),
         Some("learn") => learn_cmd(&args[1..]),
+        Some("measure") => measure_cmd(&args[1..]),
         _ => {
             eprintln!("usage: mosaic-cli doctor | budget [--required-mib N] [--reserve-mib N] | image init|show|verify PATH | assimilate --dataset CSV --image PATH [--max-nodes N] | ask --image PATH --inputs 1,2 | draw --image PATH --out FILE.svg | ablate [--methods N] [--queries N] [--repeats N] | sense --kind text|vision|hearing|speech --input INPUT [--output FILE] | plan --task TEXT [--dry-run] [--confirm] [--n N] [--base DIR]");
             std::process::exit(2);
@@ -758,7 +759,7 @@ fn ratio(c: u64, n: u64) -> Option<f32> {
 }
 
 fn methods_cmd(args: &[String]) {
-    use mosaic_env::world_model::{desc_hash, region_descriptor, MethodMemory, NnModel, WorldModel};
+    use mosaic_env::world_model::{desc_hash, MethodMemory, NnModel, WorldModel};
     use mosaic_env::{MiniGrid, Rng};
 
     let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-DoorKey-5x5-v0");
@@ -959,5 +960,67 @@ fn describe(mode: &str, direction: u8, image: &[u8]) -> Vec<u8> {
             s
         }
         _ => region_descriptor(direction, image, 7, 7, 3),
+    }
+}
+
+fn measure_cmd(args: &[String]) {
+    use mosaic_core::metrics::{BenchRecord, SixClocks};
+    use std::time::{Duration, Instant};
+
+    let cmd_args: Vec<&String> = match args.iter().position(|a| a == "--") {
+        Some(i) => args[i + 1..].iter().collect(),
+        None => args.iter().collect(),
+    };
+    if cmd_args.is_empty() {
+        eprintln!("usage: mosaic-cli measure -- COMMAND [ARGS...]");
+        std::process::exit(2);
+    }
+    let mut child = Command::new(cmd_args[0])
+        .args(&cmd_args[1..])
+        .spawn()
+        .unwrap_or_else(|e| {
+            eprintln!("spawn {}: {e}", cmd_args[0]);
+            std::process::exit(1)
+        });
+    let pid = child.id();
+    let t0 = Instant::now();
+    let mut max_rss_kib = 0u64;
+    let mut max_vram_mib = 0u32;
+    loop {
+        if let Ok(Some(_)) = child.try_wait() {
+            break;
+        }
+        if let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status")) {
+            if let Some(rss) = status
+                .lines()
+                .find(|l| l.starts_with("VmRSS:"))
+                .and_then(|l| l.split_whitespace().nth(1))
+                .and_then(|v| v.parse::<u64>().ok())
+            {
+                max_rss_kib = max_rss_kib.max(rss);
+            }
+        }
+        if let Ok(out) = Command::new("nvidia-smi")
+            .args(["--query-gpu=memory.used", "--format=csv,noheader,nounits"])
+            .output()
+        {
+            if let Some(v) = String::from_utf8_lossy(&out.stdout).lines().next().and_then(|l| l.trim().parse::<u32>().ok()) {
+                max_vram_mib = max_vram_mib.max(v);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let status = child.wait().unwrap();
+    let wall = t0.elapsed();
+    let rec = BenchRecord {
+        name: cmd_args.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" "),
+        clocks: SixClocks { inference: wall, ..Default::default() },
+        rss_kib: max_rss_kib,
+        vram_mib: max_vram_mib,
+    };
+    println!("{}", rec.to_json());
+    println!("exit={} wall_ms={}", status.code().unwrap_or(-1), wall.as_millis());
+    if !status.success() {
+        std::process::exit(status.code().unwrap_or(1));
     }
 }
