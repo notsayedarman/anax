@@ -895,6 +895,8 @@ fn learn_cmd(args: &[String]) {
     });
     let mut q = QTable::new(alpha, gamma);
     let mut rng = Rng::new(0xBEEF);
+    let curiosity: f32 = flag(args, "--curiosity").and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    let mut wm = mosaic_env::world_model::WorldModel::default();
     let mut progress = LearningProgress::new(25);
     let mut successes = 0usize;
     const ACTIONS: usize = 7;
@@ -914,8 +916,11 @@ fn learn_cmd(args: &[String]) {
                 std::process::exit(1)
             });
             let next = region_descriptor(step.observation.direction, &step.observation.image, 7, 7, 3);
-            let next_state = if step.done { None } else { Some(desc_hash(&next)) };
-            q.update(s, a, step.reward, next_state, ACTIONS);
+            let next_hash = desc_hash(&next);
+            let next_state = if step.done { None } else { Some(next_hash) };
+            let bonus = if curiosity > 0.0 { curiosity * wm.uncertainty(s, a) } else { 0.0 };
+            q.update(s, a, step.reward + bonus, next_state, ACTIONS);
+            wm.observe(s, a, next_hash, step.reward);
             ret += step.reward;
             obs = step.observation;
             if step.done {

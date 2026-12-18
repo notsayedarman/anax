@@ -268,3 +268,9 @@ timing on a throttled laptop.
   arities 2 -> eval ratio 1.500, time 1.089; 4 -> 2.530 / 1.169; 6 -> 3.443 / 1.296;
   8 -> 4.533 / 1.422. Monotonic: the advantage is a function of the number of hierarchy
   compartments, not of the hardware. Eval counts are deterministic; timings are probes.
+- Curiosity as intrinsic reward (uncertainty bonus from the world model fed into Q-learning):
+  - DoorKey-5x5, 300 episodes, beta 0.5: 0 successes.
+  - DoorKey-5x5, 1000 episodes, beta 1.0, epsilon 0.3: 2/1000 successes (0.002).
+  Reading: intrinsic motivation alone does not solve DoorKey here. Sparse reward plus
+  observation aliasing (no key/inventory state) still defeats tabular Q-learning. Honest
+  negative; a richer state or hierarchical options are needed.
