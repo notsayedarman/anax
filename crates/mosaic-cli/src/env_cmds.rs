@@ -1144,6 +1144,12 @@ fn map_episode(
                         Some(a) => {
                             if a == f.on_arrival {
                                 focus = None;
+                                if f.obj == OBJ_KEY {
+                                    // Let the pickup go through the carry check:
+                                    // pressing pickup while carrying another
+                                    // object fails silently and loops forever.
+                                    want = Some(OBJ_KEY);
+                                }
                             }
                             a
                         }
