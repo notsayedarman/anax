@@ -21,7 +21,7 @@ is proven, what is a probe, what is closed as a negative, and what is still open
 | AC6 | Creative output from adopted knowledge | partial | drawing organ from stored methods; vision check weak |
 | AC7 | All 15 benchmarks reported with status | met: all 15 reported; 10 rows have three-run spreads | `docs/BENCHMARKS.md` |
 | AC8 | No superpower regression | tests shown above | - |
-| AC9 | Paper has claim, ablation, limits | draft with probes | `paper/PAPER.md`, `paper/PAPER.pdf` |
+| AC9 | Paper has claim, ablation, limits | met at draft level: C1 with refutation table, ablation statuses, limits, threats to validity, PDF | `paper/PAPER.md`, `paper/PAPER.pdf` |
 | AC10 | Apache-2.0, documented, working demo | met | LICENSE, NOTICE, docs, `scripts/demo.sh` |
 
 ## What is proven
