@@ -21,7 +21,7 @@ Model: granite-4.0-h-1b Q4_K_M, 856 MiB, 1.46B params (llama-bench).
 | 8 | MMLU | measured probe, 3 runs | 0.40 (40 items, 0-shot, random 0.25); runs 0.40/0.40/0.40, spread 0.00 | `scripts/repeat_probe.sh 3 ... eval_mcq.py --benchmark mmlu --n 40`; first artifact `reports/eval-mmlu-20261217-154752` |
 | 9 | BIG-Bench Hard | measured probe (one subtask) | 0.55 (22/40, `boolean_expressions`, 0-shot, random 0.25) | `scripts/eval_mcq.py --benchmark bbh --n 40 ...` -> `reports/eval-bbh-20261217-193504`. Only 1 of 27 subtasks; not full BBH. |
 | 10 | IFEval | measured probe (check subset) | strict 0.167 on 12 supported prompts (coverage 0.6) | `scripts/eval_ifeval.py --n 20 ...` -> `reports/eval-ifeval-20261217-193853`. Documented check subset; unsupported prompts excluded, not counted. |
-| 11 | HumanEval | measured probe | pass@1 0.80 (4/5, prompt-echo baseline 0.00) | `scripts/eval_humaneval.py --n 5 ...` -> `reports/eval-humaneval-20261217-194751`. n=5 only: wide interval |
+| 11 | HumanEval | measured probe, 3 runs | pass@1 0.60 at n=10; runs 0.60/0.60/0.60, spread 0.00. Earlier n=5 probe was 0.80 (small sample) | `scripts/eval_humaneval.py --n 10 ...`; artifacts `reports/eval-humaneval-20261218-111323`, `-111732`, `-112121` |
 | 12 | LongBench | measured probe | mean F1 0.0049 (10 items, triviaqa, context truncated to 12000 chars, empty baseline 0.0) | `scripts/eval_longbench.py --n 10 ...` -> `reports/eval-longbench-triviaqa-20261217-205019`. Truncation is a real limitation |
 | 13 | LoCoMo | measured probe | mean F1 0.0, exact match 0.0, evidence recall@10 0.425 (20 items, categories 1-4, empty baseline 0) | `scripts/eval_locomo.py --n 20 ...` -> `reports/eval-locomo-20261217-200304`. Mirrored data (MIT tag), original Snap LoCoMo, research use |
 | 14 | ARC-AGI | measured probe | exact match 0.0 (0/20); correct output shape 14/20; echo-input baseline 0.0 | `scripts/eval_arc_agi.py --n 20 ...` -> `reports/eval-arc-agi-20261217-194438` |
@@ -36,6 +36,7 @@ baseline yet.
 - PIQA: 0.475 / 0.475 / 0.475, spread 0.00.
 - ARC-Challenge: 0.725 / 0.725 / 0.725, spread 0.00.
 - HellaSwag: 0.50 / 0.50 / 0.50, spread 0.00.
+- HumanEval (n=10): 0.60 / 0.60 / 0.60, spread 0.00.
 - GSM8K: 0.65 / 0.65 / 0.65, spread 0.00.
 
 ## Dev metrics (105-metric harness)
