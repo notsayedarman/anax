@@ -1006,7 +1006,13 @@ fn map_episode(
                         }
                     }
                 }
-                None => explore(&mem, rng),
+                None => match door_explore(&mem, rng) {
+                    Some(a) => {
+                        why = "door-explore";
+                        a
+                    }
+                    None => explore(&mem, rng),
+                },
             }
         };
         if want.is_some() && action == 3 {
@@ -1083,6 +1089,48 @@ fn explore(mem: &mosaic_env::spatial::SpatialMemory, rng: &mut mosaic_env::Rng) 
             }
         },
         None => rng.below(7) as u8,
+    }
+}
+
+/// Prefer unexplored space behind a known unlocked door over a plain
+/// frontier: in a rooms maze the nearest frontier is often inside the current
+/// room, and crossing a door is what discovers a new room.
+fn door_explore(mem: &mosaic_env::spatial::SpatialMemory, rng: &mut mosaic_env::Rng) -> Option<u8> {
+    use mosaic_env::spatial::{OBJ_DOOR, OBJ_UNSEEN};
+    let path = mem.path_to_adjacent_where(&|x, y, c| {
+        c.obj == OBJ_DOOR
+            && c.state <= 1
+            && [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                .iter()
+                .any(|(dx, dy)| {
+                    mem.cell(x + dx, y + dy)
+                        .is_some_and(|n| n.obj == OBJ_UNSEEN)
+                })
+    })?;
+    match path.first() {
+        Some(&step) => Some(mem.next_action(Some(step))),
+        None => {
+            let (x, y) = mem.pos();
+            let door = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                .iter()
+                .map(|(dx, dy)| (x + dx, y + dy))
+                .find(|(nx, ny)| {
+                    mem.cell(*nx, *ny)
+                        .is_some_and(|c| c.obj == OBJ_DOOR && c.state <= 1)
+                });
+            let (fx, fy) = mosaic_env::spatial::forward(mem.dir());
+            match door {
+                Some(d) if (x + fx, y + fy) == d => {
+                    if mem.cell(d.0, d.1).unwrap().state == 0 {
+                        Some(2)
+                    } else {
+                        Some(5)
+                    }
+                }
+                Some(d) => Some(mem.next_action(Some(d))),
+                None => Some(rng.below(7) as u8),
+            }
+        }
     }
 }
 
