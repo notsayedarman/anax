@@ -59,6 +59,9 @@ Vulkan GPU (MX150, `-ngl 99`, one short run during the envelope measurement):
 prompt 21.7 t/s, generation 10.2 t/s. Slower than CPU for this 1B model on this
 Pascal card. Reported as measured, not as a win.
 
+Partial offload (`-ngl 20`, ctx 4096): peak VRAM 1285 MiB, generation 3.7 t/s.
+Less VRAM but much slower: GPU residency here is a memory constraint, not a speed win.
+
 ## 2 GiB VRAM envelope
 
 `scripts/vram_envelope.sh`: granite Q4_K_M on Vulkan1 (MX150), `-ngl 99`, n=64,
