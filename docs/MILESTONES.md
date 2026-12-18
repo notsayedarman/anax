@@ -373,3 +373,10 @@ timing on a throttled laptop.
 - External-organ feed (nemotron-3.5-lightning-30b-a3b via the localhost OpenAI-compatible endpoint, 20-minute budget): 4326 rows, 217 batches, 68 committed (all `(add v0 v1)`), 149 quarantined (mostly prose without a parseable expression), 996 s, ~4.34 rows/s. Key lived only in the process environment; the endpoint was disconnected afterwards and the local granite path is the default again.
 - Maths check through the learned image: 100/100 random addition pairs answered correctly.
 - LLM-path dedupe: identical verified methods are stored once; the ledger records `feed.llm_duplicate`. Verified locally: 2 batches -> 1 facet.
+- Dataset feeding from the recommended HF list: SciQ (200 QA rows) and BBH boolean
+  expressions (200 rows) fed into `mind.mosaic`: 0 batches committed, 10 + 10 quarantined
+  each (QA pairs and boolean answers are not string transformations). Retention benchmark
+  after feeding: arithmetic 100/100 through the image; text method still `item-7 -> 7!`.
+  Reading: unrelated corpora neither add methods nor damage existing ones. Productive
+  dataset feeding needs either transformation-style data or a different memory target
+  (retrieval facets), not method induction.
