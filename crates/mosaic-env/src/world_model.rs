@@ -333,6 +333,10 @@ impl NnModel {
         self.entries.len()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
     pub fn predict(&self, state: &[u8], action: u8, k: usize) -> NnPrediction {
         let mut candidates: Vec<(usize, &NnEntry)> = self
             .entries

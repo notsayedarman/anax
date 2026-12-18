@@ -85,6 +85,10 @@ impl KvStore {
         self.blocks.len()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.blocks.is_empty()
+    }
+
     pub fn retain(&mut self, id: u64) {
         *self.refs.entry(id).or_insert(0) += 1;
     }
