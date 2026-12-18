@@ -875,7 +875,7 @@ fn map_episode(
     trace: bool,
 ) -> (mosaic_env::spatial::SpatialMemory, bool, usize) {
     use mosaic_env::spatial::{
-        MapCell, OBJ_BALL, OBJ_EMPTY, OBJ_FLOOR, OBJ_GOAL, OBJ_KEY, SpatialMemory,
+        MapCell, OBJ_BALL, OBJ_DOOR, OBJ_EMPTY, OBJ_FLOOR, OBJ_GOAL, OBJ_KEY, SpatialMemory,
     };
 
     let mut obs = env.reset(ep_seed).unwrap_or_else(|e| {
@@ -970,6 +970,17 @@ fn map_episode(
                     }
                 })
             };
+        // Keep the committed subgoal fresh before acting, and clear a ball
+        // that sits next to the door we are heading for before we get there.
+        if focus.map(|f| !f.alive(&mem)).unwrap_or(true) {
+            focus = choose_focus(&mem, key_color);
+        }
+        if relocate.is_none()
+            && let Some(f) = focus
+            && f.obj == OBJ_DOOR
+        {
+            relocate = adjacent_ball(&mem, f.cell);
+        }
         // What the chosen action would pick up, if it is a pickup.
         let mut want: Option<u8> = None;
         let mut key_for: Option<u8> = None;
@@ -1037,9 +1048,6 @@ fn map_episode(
                 }
             }
         } else {
-            if focus.map(|f| !f.alive(&mem)).unwrap_or(true) {
-                focus = choose_focus(&mem, key_color);
-            }
             match focus {
                 Some(f) => {
                     why = "focus";
@@ -1144,6 +1152,18 @@ fn explore(mem: &mosaic_env::spatial::SpatialMemory, rng: &mut mosaic_env::Rng) 
         },
         None => rng.below(7) as u8,
     }
+}
+
+/// A ball cell adjacent to `cell`, if any: it can block passage there.
+fn adjacent_ball(
+    mem: &mosaic_env::spatial::SpatialMemory,
+    cell: (isize, isize),
+) -> Option<(isize, isize)> {
+    use mosaic_env::spatial::OBJ_BALL;
+    [(1, 0), (-1, 0), (0, 1), (0, -1)]
+        .iter()
+        .map(|(dx, dy)| (cell.0 + dx, cell.1 + dy))
+        .find(|(x, y)| mem.cell(*x, *y).is_some_and(|c| c.obj == OBJ_BALL))
 }
 
 /// Prefer unexplored space behind a known unlocked door over a plain
