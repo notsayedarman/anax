@@ -1279,8 +1279,8 @@ fn measure_cmd(args: &[String]) {
         if let Ok(Some(_)) = child.try_wait() {
             break;
         }
-        if let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status")) {
-            if let Some(rss) = status
+        if let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status"))
+            && let Some(rss) = status
                 .lines()
                 .find(|l| l.starts_with("VmRSS:"))
                 .and_then(|l| l.split_whitespace().nth(1))
@@ -1288,19 +1288,16 @@ fn measure_cmd(args: &[String]) {
             {
                 max_rss_kib = max_rss_kib.max(rss);
             }
-        }
         if let Ok(out) = Command::new("nvidia-smi")
             .args(["--query-gpu=memory.used", "--format=csv,noheader,nounits"])
             .output()
-        {
-            if let Some(v) = String::from_utf8_lossy(&out.stdout)
+            && let Some(v) = String::from_utf8_lossy(&out.stdout)
                 .lines()
                 .next()
                 .and_then(|l| l.trim().parse::<u32>().ok())
             {
                 max_vram_mib = max_vram_mib.max(v);
             }
-        }
         std::thread::sleep(Duration::from_millis(50));
     }
     let status = child.wait().unwrap();

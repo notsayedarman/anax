@@ -302,7 +302,7 @@ mod tests {
     fn state_memory_disambiguates_by_history() {
         let obs = state_key(1, &[7, 7, 7]);
         let mut a = StateMemory::new(4);
-        let mut b = StateMemory::new(4);
+        let b = StateMemory::new(4);
         assert_eq!(
             a.key(obs),
             b.key(obs),

@@ -98,11 +98,10 @@ impl Controller {
         }
         let mut best: Option<(&str, f32)> = None;
         for t in &self.tasks {
-            if let Some(imp) = self.improvement(&t.name) {
-                if best.map(|(_, b)| imp > b).unwrap_or(true) {
+            if let Some(imp) = self.improvement(&t.name)
+                && best.map(|(_, b)| imp > b).unwrap_or(true) {
                     best = Some((&t.name, imp));
                 }
-            }
         }
         best.map(|(n, _)| n)
             .or_else(|| self.tasks.first().map(|t| t.name.as_str()))
