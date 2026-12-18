@@ -944,6 +944,10 @@ fn learn_cmd(args: &[String]) {
             }
         }
         progress.push(ret);
+        if (ep + 1) % 25 == 0 {
+            let w = progress.windows();
+            println!("episode {}/{} window_mean={:.3} successes={successes}", ep + 1, episodes, w.last().copied().unwrap_or(0.0));
+        }
     }
     env.close().ok();
     println!("episodes={episodes} q_entries={} successes={successes} success_rate={:.3}", q.len(), successes as f32 / episodes as f32);
