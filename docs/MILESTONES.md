@@ -329,3 +329,7 @@ timing on a throttled laptop.
   vision, hearing, speech, JEPA, embedding and Silero VAD in RAM. Peak VRAM 1968 MiB,
   all seven exits 0, PASS under 2048 MiB (~80 MiB headroom). RAM peak 10401 MiB is an
   upper bound because a repeat chain ran concurrently. Reranker still absent.
+- Reranker organ attempt: Qwen3-Reranker-0.6B Q8 downloaded (639 MB, Apache-2.0).
+  `llama-embedding --pooling rank` returns degenerate 0.000 scores for every token with
+  both the raw and the chat-wrapped prompt, so it is NOT added to the pool. Needs a
+  rerank-capable server path or a runner fix. The seven-organ envelope stands without it.
