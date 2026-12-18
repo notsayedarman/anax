@@ -31,7 +31,7 @@ ENVS = sys.argv[1:] or [
 ]
 SEEDS = [1, 2, 3]
 EPISODES = 10
-MAP_MAX_STEPS = 300
+MAP_MAX_STEPS = 400
 K = 5
 
 MAP_RE = re.compile(r"episodes=(\d+) successes=(\d+) success_rate=([\d.]+) mean_steps=([\d.]+)")

@@ -869,7 +869,9 @@ fn map_episode(
     max_steps: usize,
     trace: bool,
 ) -> (mosaic_env::spatial::SpatialMemory, bool, usize) {
-    use mosaic_env::spatial::{MapCell, OBJ_BOX, OBJ_DOOR, OBJ_GOAL, OBJ_KEY, SpatialMemory};
+    use mosaic_env::spatial::{
+        MapCell, OBJ_BALL, OBJ_BOX, OBJ_DOOR, OBJ_EMPTY, OBJ_FLOOR, OBJ_GOAL, OBJ_KEY, SpatialMemory,
+    };
 
     let mut obs = env.reset(ep_seed).unwrap_or_else(|e| {
         eprintln!("reset: {e}");
@@ -883,6 +885,10 @@ fn map_episode(
     // a drop first.
     let mut carrying: Option<u8> = None;
     let mut drop_pending = false;
+    // A ball that blocked a forward move: pick it up, then drop it away from
+    // doors so it does not block the same way again.
+    let mut relocate: Option<(isize, isize)> = None;
+    let mut drop_avoid = false;
     // A pickup mission names its object (used only while no goal cell is
     // known); a known goal cell always wins.
     let pickup = mosaic_env::options::mission_target(&obs.mission);
@@ -929,10 +935,19 @@ fn map_episode(
         // What the chosen action would pick up, if it is a pickup.
         let mut want: Option<u8> = None;
         let mut key_for: Option<u8> = None;
+        let mut why = "explore";
         let mut action = if drop_pending {
-            let a = drop_action(&mem);
+            why = "drop";
+            let a = if drop_avoid {
+                drop_action_where(&mem, &|x, y, c| {
+                    matches!(c.obj, OBJ_EMPTY | OBJ_FLOOR) && !adjacent_door(&mem, x, y)
+                })
+            } else {
+                drop_action(&mem)
+            };
             if a == 4 {
                 drop_pending = false;
+                drop_avoid = false;
                 if carrying == Some(OBJ_KEY) {
                     key_color = None;
                 }
@@ -940,13 +955,31 @@ fn map_episode(
             }
             a
         } else if let Some(a) = go_adjacent(&mem, &is_target, on_arrival) {
+            why = "target";
             if a == 3 {
                 want = target.map(|t| t.0);
                 key_for = target.map(|t| t.1);
             }
             a
-        } else if let Some((dx, dy)) = mem.nearest_where(&|c| c.obj == OBJ_DOOR && c.state == 2) {
-            let color = mem.cell(dx, dy).unwrap().color;
+        } else if relocate.is_some() {
+            why = "relocate";
+            if carrying.is_some() {
+                drop_pending = true;
+                drop_action(&mem)
+            } else {
+                match go_adjacent(&mem, &|c| c.obj == OBJ_BALL, 3) {
+                    Some(a) => {
+                        want = Some(OBJ_BALL);
+                        a
+                    }
+                    None => {
+                        relocate = None;
+                        explore(&mem, rng)
+                    }
+                }
+            }
+        } else if let Some(color) = locked_door(&mem, key_color) {
+            why = "door";
             if key_color == Some(color) {
                 match go_adjacent(
                     &mem,
@@ -959,6 +992,7 @@ fn map_episode(
             } else {
                 match go_adjacent(&mem, &|c| c.obj == OBJ_KEY && c.color == color, 3) {
                     Some(a) => {
+                        why = "key";
                         if a == 3 {
                             want = Some(OBJ_KEY);
                             key_for = Some(color);
@@ -968,7 +1002,10 @@ fn map_episode(
                     // No matching key in memory: a box may hide it. Toggle
                     // the box to replace it with its contents.
                     None => match go_adjacent(&mem, &|c| c.obj == OBJ_BOX, 5) {
-                        Some(a) => a,
+                        Some(a) => {
+                            why = "box";
+                            a
+                        }
                         None => explore(&mem, rng),
                     },
                 }
@@ -985,11 +1022,18 @@ fn map_episode(
                 if want == Some(OBJ_KEY) {
                     key_color = key_for;
                 }
+                if want == Some(OBJ_BALL) {
+                    relocate = None;
+                    drop_pending = true;
+                    drop_avoid = true;
+                }
             }
         }
         if trace {
+            let tgt_step = mem.path_to_adjacent_where(&is_target).and_then(|p| p.first().copied());
+            let frontier = mem.path_to_frontier().and_then(|p| p.first().copied());
             eprintln!(
-                "step={steps} pos={:?} dir={} target={target:?} key={key_color:?} action={action}",
+                "step={steps} pos={:?} dir={} target={target:?} key={key_color:?} carry={carrying:?} drop={drop_pending} reloc={relocate:?} tgt_step={tgt_step:?} frontier={frontier:?} why={why} action={action}",
                 mem.pos(),
                 mem.dir()
             );
@@ -999,6 +1043,14 @@ fn map_episode(
             std::process::exit(1)
         });
         steps += 1;
+        if action == 2 && (obs.pos.0 as isize, obs.pos.1 as isize) == mem.pos() {
+            // Forward failed: if a ball is in front, remember to move it.
+            let (fx, fy) = mosaic_env::spatial::forward(obs.direction);
+            let front = (mem.pos().0 + fx, mem.pos().1 + fy);
+            if mem.cell(front.0, front.1).is_some_and(|c| c.obj == OBJ_BALL) {
+                relocate = Some(front);
+            }
+        }
         obs = step.observation;
         if step.done {
             // The terminal frame is part of the episode: remember it too.
@@ -1038,14 +1090,16 @@ fn explore(mem: &mosaic_env::spatial::SpatialMemory, rng: &mut mosaic_env::Rng) 
     }
 }
 
-/// Face an empty neighbour and drop the carried object there (action 4).
-fn drop_action(mem: &mosaic_env::spatial::SpatialMemory) -> u8 {
-    use mosaic_env::spatial::{OBJ_EMPTY, OBJ_FLOOR};
+/// Face a neighbour accepted by `ok` and drop the carried object there (4).
+fn drop_action_where(
+    mem: &mosaic_env::spatial::SpatialMemory,
+    ok: &dyn Fn(isize, isize, mosaic_env::spatial::MapCell) -> bool,
+) -> u8 {
     let (x, y) = mem.pos();
     let spot = [(1, 0), (-1, 0), (0, 1), (0, -1)]
         .iter()
         .map(|(dx, dy)| (x + dx, y + dy))
-        .find(|(nx, ny)| mem.cell(*nx, *ny).is_some_and(|c| matches!(c.obj, OBJ_EMPTY | OBJ_FLOOR)));
+        .find(|(nx, ny)| mem.cell(*nx, *ny).is_some_and(|c| ok(*nx, *ny, c)));
     let Some(t) = spot else { return 2 };
     let (fx, fy) = mosaic_env::spatial::forward(mem.dir());
     if (x + fx, y + fy) == t {
@@ -1055,10 +1109,57 @@ fn drop_action(mem: &mosaic_env::spatial::SpatialMemory) -> u8 {
     }
 }
 
+/// Face an empty neighbour and drop the carried object there (action 4).
+fn drop_action(mem: &mosaic_env::spatial::SpatialMemory) -> u8 {
+    use mosaic_env::spatial::{OBJ_EMPTY, OBJ_FLOOR};
+    drop_action_where(mem, &|_, _, c| matches!(c.obj, OBJ_EMPTY | OBJ_FLOOR))
+}
+
+/// Color of the locked door to pursue. A carried key wins; otherwise the
+/// nearest door whose key is remembered; otherwise the nearest locked door.
+/// Picking per step by raw distance flips between two doors and oscillates.
+fn locked_door(mem: &mosaic_env::spatial::SpatialMemory, key_color: Option<u8>) -> Option<u8> {
+    use mosaic_env::spatial::{OBJ_DOOR, OBJ_KEY};
+    if let Some(k) = key_color
+        && mem
+            .nearest_where(&|c| c.obj == OBJ_DOOR && c.state == 2 && c.color == k)
+            .is_some()
+    {
+        return Some(k);
+    }
+    let mut best: Option<(u8, isize)> = None;
+    for x in 0..mem.width() as isize {
+        for y in 0..mem.height() as isize {
+            let c = mem.cell(x, y).unwrap();
+            if c.obj != OBJ_DOOR || c.state != 2 {
+                continue;
+            }
+            let has_key = mem
+                .nearest_where(&|k| k.obj == OBJ_KEY && k.color == c.color)
+                .is_some();
+            let d = (x - mem.pos().0).abs() + (y - mem.pos().1).abs()
+                + if has_key { 0 } else { 1000 };
+            if best.map(|(_, bd)| d < bd).unwrap_or(true) {
+                best = Some((c.color, d));
+            }
+        }
+    }
+    best.map(|(color, _)| color)
+}
+
+/// True when a door is one of the four neighbours of (x, y).
+fn adjacent_door(mem: &mosaic_env::spatial::SpatialMemory, x: isize, y: isize) -> bool {
+    use mosaic_env::spatial::OBJ_DOOR;
+    [(1, 0), (-1, 0), (0, 1), (0, -1)]
+        .iter()
+        .any(|(dx, dy)| mem.cell(x + dx, y + dy).is_some_and(|c| c.obj == OBJ_DOOR))
+}
+
 /// ASCII dump of the remembered map, cropped to the known region.
 fn render_map(mem: &mosaic_env::spatial::SpatialMemory) {
     use mosaic_env::spatial::{
-        OBJ_DOOR, OBJ_EMPTY, OBJ_FLOOR, OBJ_GOAL, OBJ_KEY, OBJ_LAVA, OBJ_UNSEEN, OBJ_WALL,
+        OBJ_BALL, OBJ_BOX, OBJ_DOOR, OBJ_EMPTY, OBJ_FLOOR, OBJ_GOAL, OBJ_KEY, OBJ_LAVA, OBJ_UNSEEN,
+        OBJ_WALL,
     };
     let (mut min, mut max) = ((isize::MAX, isize::MAX), (isize::MIN, isize::MIN));
     for x in 0..mem.width() as isize {
@@ -1081,8 +1182,10 @@ fn render_map(mem: &mosaic_env::spatial::SpatialMemory) {
                 match mem.cell(x, y).unwrap().obj {
                     OBJ_UNSEEN => ' ',
                     OBJ_WALL => '#',
-                    OBJ_DOOR => 'D',
+                    OBJ_DOOR => if mem.cell(x, y).unwrap().state == 0 { 'd' } else { 'D' },
                     OBJ_KEY => 'K',
+                    OBJ_BOX => 'B',
+                    OBJ_BALL => 'o',
                     OBJ_GOAL => 'G',
                     OBJ_LAVA => 'L',
                     OBJ_EMPTY | OBJ_FLOOR => '.',
