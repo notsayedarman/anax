@@ -1167,6 +1167,7 @@ fn learn_cmd(args: &[String]) {
         std::process::exit(1)
     });
     let mut q = QTable::new(alpha, gamma);
+    let desc_mode = flag(args, "--descriptor").unwrap_or("region").to_string();
     let linear = args.iter().any(|a| a == "--linear");
     let mut lq = LinearQ::new(29, alpha, gamma);
     let features = |state: &[u8]| -> Vec<f32> {
@@ -1189,7 +1190,7 @@ fn learn_cmd(args: &[String]) {
         });
         let mut ret = 0.0f32;
         for _ in 0..max_steps {
-            let state = region_descriptor(obs.direction, &obs.image, 7, 7, 3);
+            let state = describe(&desc_mode, obs.direction, &obs.image);
             let s = desc_hash(&state);
             let feats = features(&state);
             let explore = (rng.next_u64() as f64) / (u64::MAX as f64) < epsilon;
@@ -1205,7 +1206,7 @@ fn learn_cmd(args: &[String]) {
                 std::process::exit(1)
             });
             let next =
-                region_descriptor(step.observation.direction, &step.observation.image, 7, 7, 3);
+                describe(&desc_mode, step.observation.direction, &step.observation.image);
             let next_hash = desc_hash(&next);
             let next_state = if step.done { None } else { Some(next_hash) };
             let bonus = if curiosity > 0.0 {
@@ -1256,9 +1257,10 @@ fn learn_cmd(args: &[String]) {
 }
 
 fn describe(mode: &str, direction: u8, image: &[u8]) -> Vec<u8> {
-    use mosaic_env::world_model::{region_descriptor, slot_descriptor};
+    use mosaic_env::world_model::{object_descriptor, region_descriptor, slot_descriptor};
     match mode {
         "slot" => slot_descriptor(direction, image, 7, 7, 3),
+        "object" => object_descriptor(direction, image, 7, 7, 3),
         "full" => {
             let mut s = vec![direction];
             s.extend_from_slice(image);

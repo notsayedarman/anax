@@ -346,3 +346,9 @@ timing on a throttled laptop.
   failure): DoorKey-5x5, epsilon 0.2, 300 and 1000 episodes. All return windows 0.0; no
   successful episode. Another negative: approximation on this descriptor does not solve
   DoorKey.
+- Object-centric descriptor (`object_descriptor`: direction + nearest key/door/goal
+  offsets + door state, 10 bytes; 3 tests) and Q-learning with it on DoorKey-5x5:
+  300 episodes -> 356 Q entries, 0 successes; 1000 episodes -> all return windows 0.0.
+  Reading: representation was not the only bottleneck. Sparse-reward credit assignment
+  over a long key-door-goal chain and the unobservable inventory still block tabular Q.
+  The learner stays paused unless reward shaping or options are tried.

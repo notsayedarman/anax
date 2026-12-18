@@ -1196,3 +1196,84 @@ mod slot_tests {
         assert_eq!(a.len(), 1 + 9 * 3);
     }
 }
+
+/// Object-centric descriptor for MiniGrid views: direction plus, for the
+/// nearest key, door and goal, the relative offset from the agent (clipped to
+/// the view) and the door's state byte. 255 marks an absent object.
+pub fn object_descriptor(direction: u8, image: &[u8], width: usize, height: usize, channels: usize) -> Vec<u8> {
+    let (cx, cy) = (width / 2, height / 2);
+    let mut out = vec![direction];
+    // MiniGrid object ids: 4 door, 5 key, 8 goal.
+    for target in [5u8, 4u8, 8u8] {
+        let mut best: Option<(isize, isize, u8)> = None;
+        for y in 0..height {
+            for x in 0..width {
+                if image[(y * width + x) * channels] != target {
+                    continue;
+                }
+                let dx = x as isize - cx as isize;
+                let dy = y as isize - cy as isize;
+                let state = if channels > 2 { image[(y * width + x) * channels + 2] } else { 0 };
+                if best.map(|(bx, by, _)| dx * dx + dy * dy < bx * bx + by * by).unwrap_or(true) {
+                    best = Some((dx, dy, state));
+                }
+            }
+        }
+        match best {
+            Some((dx, dy, st)) => {
+                out.push((dx + 3).clamp(0, 6) as u8);
+                out.push((dy + 3).clamp(0, 6) as u8);
+                out.push(if target == 4 { st } else { 0 });
+            }
+            None => out.extend([255u8, 255u8, 0u8]),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod object_tests {
+    use super::*;
+
+    fn blank() -> Vec<u8> {
+        let mut img = vec![0u8; 7 * 7 * 3];
+        for i in 0..49 {
+            img[i * 3] = 1; // empty
+        }
+        img
+    }
+
+    fn put(img: &mut [u8], x: usize, y: usize, obj: u8, state: u8) {
+        let i = (y * 7 + x) * 3;
+        img[i] = obj;
+        img[i + 2] = state;
+    }
+
+    #[test]
+    fn offsets_are_relative_to_the_agent() {
+        let mut img = blank();
+        put(&mut img, 5, 3, 5, 0); // key two cells to the right
+        put(&mut img, 1, 1, 4, 2); // locked door up-left
+        let d = object_descriptor(0, &img, 7, 7, 3);
+        assert_eq!(d.len(), 10);
+        assert_eq!(&d[1..4], &[5, 3, 0], "key dx=+2 -> 5, dy=0 -> 3");
+        assert_eq!(&d[4..7], &[1, 1, 2], "door dx=-2 -> 1, dy=-2 -> 1, state 2");
+    }
+
+    #[test]
+    fn absent_objects_are_marked() {
+        let img = blank();
+        let d = object_descriptor(1, &img, 7, 7, 3);
+        assert_eq!(&d[1..4], &[255, 255, 0]);
+        assert_eq!(d[0], 1);
+    }
+
+    #[test]
+    fn nearest_instance_wins() {
+        let mut img = blank();
+        put(&mut img, 4, 3, 8, 0); // goal adjacent
+        put(&mut img, 0, 0, 8, 0); // goal far away
+        let d = object_descriptor(0, &img, 7, 7, 3);
+        assert_eq!(&d[7..9], &[4, 3], "nearest goal: dx=+1 -> 4, dy=0 -> 3");
+    }
+}

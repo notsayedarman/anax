@@ -19,7 +19,7 @@ on top of Compact Mosaic, not a replacement for it.
 | Layer | Purpose | Current state |
 |---|---|---|
 | Environment adapter | Any Gymnasium env behind one line protocol | MiniGrid adapter (`mosaic-env`) |
-| Perception | Observation -> stable state descriptor | Region descriptor (3x3) measured best |
+| Perception | Observation -> stable state descriptor | Object-centric descriptor added (nearest key/door/goal); still 0 DoorKey successes |
 | World model | (state, action) -> next state, reward, uncertainty | Count table + k-NN + hybrid |
 | Method memory | Compress transitions into executable rules | Mask induction: no gain yet |
 | Policy learner | Act from value estimates | Tabular Q-learning (Empty-5x5 learns) |
