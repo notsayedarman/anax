@@ -91,6 +91,10 @@ is proven, what is a probe, what is closed as a negative, and what is still open
 - Learned policy conditioned on the 2D map (`learn --descriptor memory`, tabular Q, 200
   episodes x 3 seeds on ObstructedMaze-1Dl): 0 successes, every return window 0.0. The object
   view descriptor gives the same zeros. No evidence the map helps a tabular learner.
+- A* planner over (cell, carried key) driving the subgoal choice: 0.000 on 2Dlhb-v1, 1Q-v1 and
+  Full-v1 (10 episodes x 3 seeds each), below the heuristic policy's 0.533 / 0.433 / 0.100.
+  Reverted. The optimistic plan (doors assumed to stay open, balls and boxes unmodelled)
+  leads the executor into routes it cannot follow.
 - SWE-bench Verified model patch: 0/1 resolved (gold harness: 1/1).
 
 ## Open
