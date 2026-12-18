@@ -17,6 +17,7 @@ Run from the repository root:
 
 import datetime
 import json
+import os
 import platform
 import re
 import subprocess
@@ -30,6 +31,8 @@ ENVS = sys.argv[1:] or [
     "MiniGrid-MultiRoom-N2-S4-v0",
 ]
 SEEDS = [1, 2, 3]
+# Descriptor modes for the ablation; override with DESCRIPTORS=object,memory5.
+DESCRIPTORS = os.environ.get("DESCRIPTORS", "object,memory").split(",")
 EPISODES = 10
 MAP_MAX_STEPS = 400
 K = 5
@@ -122,8 +125,8 @@ def main():
     for env in ENVS:
         for seed in SEEDS:
             runs.append(run_map(env, seed))
-            runs.append(run_discover(env, seed, "object"))
-            runs.append(run_discover(env, seed, "memory"))
+            for d in DESCRIPTORS:
+                runs.append(run_discover(env, seed, d))
             print(f"{env} seed={seed}: done", flush=True)
 
     with (out_dir / "runs.jsonl").open("w") as f:

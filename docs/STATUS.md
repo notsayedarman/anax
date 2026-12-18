@@ -63,8 +63,13 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   1.000 (remember the object one row from the start row, then head for its match at the far
   end; it was 0.033 and 0.133 before the matching mode). Memory vs object descriptor NN
   accuracy: MemoryS13 0.502 vs 0.494, MemoryS17Random 0.496 vs 0.580. Memory wins 3 of 7
-  envs in total: still no consistent gain. The descriptor's object vocabulary is
+  envs in total: still no consistent gain. The base descriptor's object vocabulary is
   key/door/goal only, so it cannot represent the remembered ball the task needs by design.
+- Extended descriptor (ball and box slots, 16 bytes), three seeds x ten episodes, six envs
+  (`reports/spatial-memory-20261218-194526`): on the five envs without balls or boxes the
+  extended descriptor is byte-identical to the base one; on MemoryS13 memory5 0.422 vs
+  object5 0.475 is worse. Memory wins 2 of 6 here vs 3 of 6 for the base pair: the extension
+  does not fix the negative.
 
 ## Closed as negatives (documented, not hidden)
 

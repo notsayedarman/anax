@@ -1244,10 +1244,16 @@ mod slot_tests {
 /// MiniGrid puts the agent at `(width / 2, height - 1)` of its rotated view,
 /// facing "up", so `dx` is right and `dy` is backwards (`dy < 0` is ahead).
 pub fn object_descriptor(direction: u8, image: &[u8], width: usize, height: usize, channels: usize) -> Vec<u8> {
+    // MiniGrid object ids: 4 door, 5 key, 8 goal.
+    object_descriptor_for(direction, image, width, height, channels, &[5, 4, 8])
+}
+
+/// Same as `object_descriptor`, for an explicit object list (for example
+/// adding ball 6 and box 7).
+pub fn object_descriptor_for(direction: u8, image: &[u8], width: usize, height: usize, channels: usize, targets: &[u8]) -> Vec<u8> {
     let (cx, cy) = ((width / 2) as isize, height as isize - 1);
     let mut out = vec![direction];
-    // MiniGrid object ids: 4 door, 5 key, 8 goal.
-    for target in [5u8, 4u8, 8u8] {
+    for target in targets.iter().copied() {
         let mut best: Option<(isize, isize, u8)> = None;
         for y in 0..height {
             for x in 0..width {

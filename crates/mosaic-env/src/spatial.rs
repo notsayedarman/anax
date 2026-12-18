@@ -352,15 +352,25 @@ impl SpatialMemory {
         Ok(mem)
     }
 
-    /// Descriptor from memory, same 10-byte layout as
-    /// `world_model::object_descriptor`: direction, then (right, backward,
-    /// state) for the nearest remembered key, door and goal. Unlike the view
-    /// descriptor it still reports objects that are out of sight.
+    /// Descriptor from memory, same layout as `world_model::object_descriptor`:
+    /// direction, then (right, backward, state) for the nearest remembered key,
+    /// door and goal. Unlike the view descriptor it still reports objects that
+    /// are out of sight. `descriptor_ext` adds ball and box.
     pub fn descriptor(&self, direction: u8) -> Vec<u8> {
+        self.descriptor_for(direction, &DESCRIPTOR_OBJECTS)
+    }
+
+    /// Like `descriptor`, but also reports the nearest remembered ball and
+    /// box: the objects a memory task can ask about beyond key/door/goal.
+    pub fn descriptor_ext(&self, direction: u8) -> Vec<u8> {
+        self.descriptor_for(direction, &DESCRIPTOR_OBJECTS_EXT)
+    }
+
+    fn descriptor_for(&self, direction: u8, targets: &[u8]) -> Vec<u8> {
         let (fx, fy) = forward(direction);
         let (rx, ry) = (-fy, fx);
         let mut out = vec![direction];
-        for target in [OBJ_KEY, OBJ_DOOR, OBJ_GOAL] {
+        for target in targets.iter().copied() {
             let mut best: Option<(isize, isize, u8)> = None;
             for x in 0..self.width as isize {
                 for y in 0..self.height as isize {
@@ -392,6 +402,11 @@ impl SpatialMemory {
         out
     }
 }
+
+/// Objects the base memory descriptor reports, in slot order.
+pub const DESCRIPTOR_OBJECTS: [u8; 3] = [OBJ_KEY, OBJ_DOOR, OBJ_GOAL];
+/// Objects the extended memory descriptor reports, in slot order.
+pub const DESCRIPTOR_OBJECTS_EXT: [u8; 5] = [OBJ_KEY, OBJ_DOOR, OBJ_GOAL, OBJ_BALL, OBJ_BOX];
 
 /// Unit forward vector. MiniGrid directions: 0 right, 1 down, 2 left, 3 up.
 pub fn forward(direction: u8) -> (isize, isize) {
@@ -628,6 +643,23 @@ mod tests {
         // Facing up: the same remembered goal is now 2 right, 2 behind.
         let d = m.descriptor(3);
         assert_eq!(&d[7..10], &[5, 5, 0]);
+    }
+
+    #[test]
+    fn extended_descriptor_reports_ball_and_box() {
+        let mut m = SpatialMemory::new(16, 16);
+        let mut img = open_view();
+        put(&mut img, 5, 4, OBJ_GOAL, 0); // global (3, 3)
+        put(&mut img, 5, 5, OBJ_BALL, 0); // global (2, 3)
+        put(&mut img, 6, 6, OBJ_BOX, 0); // global (1, 4)
+        m.observe(0, (1, 1), &img, 7, 7, 3);
+        let base = m.descriptor(0);
+        assert_eq!(base.len(), 10, "base layout unchanged");
+        let ext = m.descriptor_ext(0);
+        assert_eq!(ext.len(), 16);
+        assert_eq!(&ext[..10], &base[..], "first slots identical");
+        assert_eq!(&ext[10..13], &[5, 2, 0], "ball: right 2, ahead 1");
+        assert_eq!(&ext[13..16], &[6, 3, 0], "box: right 3, ahead 0");
     }
 
     #[test]

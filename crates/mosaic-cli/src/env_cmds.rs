@@ -156,13 +156,18 @@ fn descriptor_state(
     pos: (u8, u8),
     image: &[u8],
 ) -> Vec<u8> {
-    use mosaic_env::world_model::{object_descriptor, region_descriptor};
+    use mosaic_env::world_model::{object_descriptor, object_descriptor_for, region_descriptor};
     match mode {
         "memory" => {
             mem.observe(direction, pos, image, 7, 7, 3);
             mem.descriptor(direction)
         }
+        "memory5" => {
+            mem.observe(direction, pos, image, 7, 7, 3);
+            mem.descriptor_ext(direction)
+        }
         "object" => object_descriptor(direction, image, 7, 7, 3),
+        "object5" => object_descriptor_for(direction, image, 7, 7, 3, &[5, 4, 8, 6, 7]),
         "region" => region_descriptor(direction, image, 7, 7, 3),
         _ => {
             let mut s = vec![direction];
