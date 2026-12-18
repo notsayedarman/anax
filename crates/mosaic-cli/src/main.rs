@@ -1842,6 +1842,15 @@ table{border-collapse:collapse;margin-top:1rem}td{padding:.15rem .8rem .15rem 0}
 <tr><td class="k">ETA</td><td id="eta">-</td></tr>
 <tr><td class="k">updated</td><td id="updated">-</td></tr>
 </table>
+<h3>latest benchmark</h3>
+<table>
+<tr><td class="k">benchmark</td><td id="b_name">-</td></tr>
+<tr><td class="k">items</td><td id="b_items">-</td></tr>
+<tr><td class="k">accuracy so far</td><td id="b_acc">-</td></tr>
+<tr><td class="k">mean latency</td><td id="b_lat">-</td></tr>
+<tr><td class="k">ETA</td><td id="b_eta">-</td></tr>
+<tr><td class="k">last item</td><td id="b_last">-</td></tr>
+</table>
 <script>
 async function tick(){
   try{
@@ -1858,10 +1867,79 @@ async function tick(){
     document.getElementById('eta').textContent = s.eta_s+' s';
     document.getElementById('updated').textContent = new Date(s.updated_epoch*1000).toLocaleTimeString();
   }catch(e){ document.getElementById('updated').textContent = 'waiting for feed...'; }
+  try{
+    const b = await (await fetch('/bench',{cache:'no-store'})).json();
+    if(b.benchmark){
+      document.getElementById('b_name').textContent = b.benchmark;
+      document.getElementById('b_items').textContent = b.done + (b.total ? ' / '+b.total : '');
+      document.getElementById('b_acc').textContent = b.accuracy + ' (' + b.correct + ' correct)';
+      document.getElementById('b_lat').textContent = b.mean_s + ' s/item';
+      document.getElementById('b_eta').textContent = b.eta_s === null ? '?' : b.eta_s + ' s';
+      document.getElementById('b_last').textContent = 'gold '+b.last_gold+' / pred '+b.last_pred;
+    }
+  }catch(e){}
   setTimeout(tick, 1000);
 }
 tick();
 </script></body></html>"#;
+
+/// Live stats of the newest benchmark run found under reports/.
+fn latest_bench(reports: &std::path::Path) -> String {
+    let mut newest: Option<(std::time::SystemTime, std::path::PathBuf)> = None;
+    if let Ok(entries) = std::fs::read_dir(reports) {
+        for e in entries.flatten() {
+            let p = e.path();
+            let rows = p.join("rows.jsonl");
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if !name.starts_with("eval-") || !rows.exists() {
+                continue;
+            }
+            if let Ok(md) = std::fs::metadata(&rows).and_then(|m| m.modified()) {
+                if newest.as_ref().map(|(t, _)| md > *t).unwrap_or(true) {
+                    newest = Some((md, p));
+                }
+            }
+        }
+    }
+    let Some((_, dir)) = newest else { return "{}".into() };
+    let name = dir.file_name().unwrap().to_string_lossy().to_string();
+    let bench = name.trim_start_matches("eval-").split('-').next().unwrap_or("bench").to_string();
+    let text = std::fs::read_to_string(dir.join("rows.jsonl")).unwrap_or_default();
+    let (mut done, mut correct, mut ms) = (0u64, 0u64, 0u64);
+    let mut last = String::new();
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        done += 1;
+        if line.contains("\"correct\": true") {
+            correct += 1;
+        }
+        if let Some(i) = line.find("\"elapsed_ms\": ") {
+            let v: String = line[i + 14..].chars().take_while(|c| c.is_ascii_digit()).collect();
+            ms += v.parse::<u64>().unwrap_or(0);
+        }
+        last = line.to_string();
+    }
+    let acc = if done > 0 { correct as f64 / done as f64 } else { 0.0 };
+    let mean = if done > 0 { ms as f64 / done as f64 / 1000.0 } else { 0.0 };
+    let total: Option<u64> = std::fs::read_to_string(dir.join("summary.json")).ok().and_then(|t| {
+        let i = t.find("\"n\": ")?;
+        t[i + 5..].chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().ok()
+    });
+    let eta = total.map(|t| ((t.saturating_sub(done)) as f64 * mean) as u64);
+    let field = |key: &str| -> String {
+        let pat = format!("\"{key}\": ");
+        match last.find(&pat) {
+            Some(i) => last[i + pat.len()..].split([',', '}']).next().unwrap_or("").trim().trim_matches('"').to_string(),
+            None => String::new(),
+        }
+    };
+    format!(
+        "{{\"benchmark\":\"{bench}\",\"done\":{done},\"total\":{},\"correct\":{correct},\"accuracy\":{acc:.3},\"mean_s\":{mean:.1},\"eta_s\":{},\"last_gold\":\"{}\",\"last_pred\":\"{}\"}}",
+        total.map(|t| t.to_string()).unwrap_or("null".into()),
+        eta.map(|e| e.to_string()).unwrap_or("null".into()),
+        field("gold"),
+        field("pred")
+    )
+}
 
 fn progress_cmd(args: &[String]) {
     use std::io::{Read, Write};
@@ -1882,6 +1960,7 @@ fn progress_cmd(args: &[String]) {
             let path = req.split_whitespace().nth(1).unwrap_or("/");
             let (ctype, body) = match path {
                 "/state" => ("application/json", std::fs::read_to_string(&state).unwrap_or_else(|_| "{}".into())),
+                "/bench" => ("application/json", latest_bench(std::path::Path::new("reports"))),
                 _ => ("text/html; charset=utf-8", PROGRESS_HTML.to_string()),
             };
             let resp = format!(

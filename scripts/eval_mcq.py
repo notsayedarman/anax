@@ -76,6 +76,13 @@ def load_items(benchmark, n):
             prompt = ex["input"] + "\nAnswer with True or False."
             items.append({"id": str(i), "prompt": prompt, "gold": ex["target"].strip().lower(), "kind": "bool", "max_new": 16})
         return items
+    if benchmark == "svamp":
+        ds = load_dataset("ChilleD/SVAMP", split="test")
+        items = []
+        for i, ex in enumerate(ds.select(range(min(n, len(ds))))):
+            prompt = f"{ex['Body']} {ex['Question']}\nSolve step by step. End with '#### <number>'."
+            items.append({"id": str(i), "prompt": prompt, "gold": str(ex["Answer"]).strip(), "kind": "gen", "max_new": 256})
+        return items
     if benchmark == "gsm8k":
         ds = load_dataset("openai/gsm8k", "main", split="test")
         items = []
