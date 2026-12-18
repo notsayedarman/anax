@@ -54,8 +54,10 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   learned, still 0 successes in 300 episodes (1000 episodes: all windows 0.0).
 - Potential-based reward shaping: 1 success in 500 episodes at both shaping 0.5 and 2.0
   (0.002); no sustained learning.
-- Options learner (go-to-key/door/goal macro-actions): 0 successes in 300 DoorKey episodes;
-  needs real navigation before options can help.
+- Options learner (go-to-key/door/goal macro-actions): 0 successes in 300 DoorKey episodes.
+  A ground-truth check found the view is egocentric and rotated and that images are indexed
+  [x][y] (both fixed); options still need a decoded view transform and real-grid navigation.
+  The learner line is stopped.
 - SWE-bench Verified model patch: 0/1 resolved (gold harness: 1/1).
 
 ## Open
