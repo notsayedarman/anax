@@ -688,9 +688,10 @@ pub(crate) fn learn_options_cmd(args: &[String]) {
     let gamma: f32 = 0.95;
     let max_option_steps = 20usize;
     let trace = args.iter().any(|a| a == "--trace");
-    // Navigate around walls and closed doors using the view.
+    // Navigate around walls and closed doors using the view. Object offsets
+    // are agent-relative: dx right, dy backwards (the agent is at (3, 6)).
     let nav = |image: &[u8], dir: u8, target: Option<(i32, i32)>| -> u8 {
-        let step = target.and_then(|t| bfs_first_step(image, 7, 7, 3, (3 + t.0, 3 + t.1)));
+        let step = target.and_then(|t| bfs_first_step(image, 7, 7, 3, (3 + t.0, 6 + t.1)));
         if trace {
             eprintln!("nav target={target:?} step={step:?}");
         }

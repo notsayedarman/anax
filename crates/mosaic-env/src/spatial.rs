@@ -350,7 +350,7 @@ impl SpatialMemory {
     }
 
     /// Descriptor from memory, same 10-byte layout as
-    /// `world_model::object_descriptor`: direction, then (right, forward,
+    /// `world_model::object_descriptor`: direction, then (right, backward,
     /// state) for the nearest remembered key, door and goal. Unlike the view
     /// descriptor it still reports objects that are out of sight.
     pub fn descriptor(&self, direction: u8) -> Vec<u8> {
@@ -380,7 +380,7 @@ impl SpatialMemory {
                     let right = dx * rx + dy * ry;
                     let ahead = dx * fx + dy * fy;
                     out.push((right + 3).clamp(0, 6) as u8);
-                    out.push((ahead + 3).clamp(0, 6) as u8);
+                    out.push((-ahead + 3).clamp(0, 6) as u8);
                     out.push(if target == OBJ_DOOR { st } else { 0 });
                 }
                 None => out.extend([255u8, 255u8, 0u8]),
@@ -620,11 +620,11 @@ mod tests {
         // Facing right: goal is 2 right and 2 ahead of the agent.
         let d = m.descriptor(0);
         assert_eq!(d.len(), 10);
-        assert_eq!(&d[7..10], &[5, 5, 0]);
+        assert_eq!(&d[7..10], &[5, 1, 0]);
         assert_eq!(&d[1..4], &[255, 255, 0], "no key remembered");
         // Facing up: the same remembered goal is now 2 right, 2 behind.
         let d = m.descriptor(3);
-        assert_eq!(&d[7..10], &[5, 1, 0]);
+        assert_eq!(&d[7..10], &[5, 5, 0]);
     }
 
     #[test]

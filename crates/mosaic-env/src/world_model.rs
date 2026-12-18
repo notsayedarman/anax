@@ -1238,10 +1238,13 @@ mod slot_tests {
 }
 
 /// Object-centric descriptor for MiniGrid views: direction plus, for the
-/// nearest key, door and goal, the relative offset from the agent (clipped to
-/// the view) and the door's state byte. 255 marks an absent object.
+/// nearest key, door and goal, the offset from the agent (clipped to the
+/// view) and the door's state byte. 255 marks an absent object.
+///
+/// MiniGrid puts the agent at `(width / 2, height - 1)` of its rotated view,
+/// facing "up", so `dx` is right and `dy` is backwards (`dy < 0` is ahead).
 pub fn object_descriptor(direction: u8, image: &[u8], width: usize, height: usize, channels: usize) -> Vec<u8> {
-    let (cx, cy) = (width / 2, height / 2);
+    let (cx, cy) = ((width / 2) as isize, height as isize - 1);
     let mut out = vec![direction];
     // MiniGrid object ids: 4 door, 5 key, 8 goal.
     for target in [5u8, 4u8, 8u8] {
@@ -1252,8 +1255,8 @@ pub fn object_descriptor(direction: u8, image: &[u8], width: usize, height: usiz
                 if image[(x * height + y) * channels] != target {
                     continue;
                 }
-                let dx = x as isize - cx as isize;
-                let dy = y as isize - cy as isize;
+                let dx = x as isize - cx;
+                let dy = y as isize - cy;
                 let state = if channels > 2 { image[(x * height + y) * channels + 2] } else { 0 };
                 if best.map(|(bx, by, _)| dx * dx + dy * dy < bx * bx + by * by).unwrap_or(true) {
                     best = Some((dx, dy, state));
@@ -1297,8 +1300,8 @@ mod object_tests {
         put(&mut img, 1, 1, 4, 2); // locked door up-left
         let d = object_descriptor(0, &img, 7, 7, 3);
         assert_eq!(d.len(), 10);
-        assert_eq!(&d[1..4], &[5, 3, 0], "key dx=+2 -> 5, dy=0 -> 3");
-        assert_eq!(&d[4..7], &[1, 1, 2], "door dx=-2 -> 1, dy=-2 -> 1, state 2");
+        assert_eq!(&d[1..4], &[5, 0, 0], "key dx=+2 -> 5, dy=-3 (ahead) -> 0");
+        assert_eq!(&d[4..7], &[1, 0, 2], "door dx=-2 -> 1, dy=-5 clamped -> 0, state 2");
     }
 
     #[test]
@@ -1315,6 +1318,6 @@ mod object_tests {
         put(&mut img, 4, 3, 8, 0); // goal adjacent
         put(&mut img, 0, 0, 8, 0); // goal far away
         let d = object_descriptor(0, &img, 7, 7, 3);
-        assert_eq!(&d[7..9], &[4, 3], "nearest goal: dx=+1 -> 4, dy=0 -> 3");
+        assert_eq!(&d[7..9], &[4, 0], "nearest goal: dx=+1 -> 4, dy=-3 -> 0");
     }
 }

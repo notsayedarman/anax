@@ -113,12 +113,13 @@ mod tests {
     }
 }
 
-/// First step of a shortest 4-connected path from the agent (view centre) to
-/// any cell adjacent to `target`. Walls block; closed doors block. Returns the
-/// step offset, or none when unreachable.
+/// First step of a shortest 4-connected path from the agent to any cell
+/// adjacent to `target`. The agent sits at `(width / 2, height - 1)` of the
+/// MiniGrid view. Walls block; closed doors block. Returns the step offset,
+/// or none when unreachable.
 pub fn bfs_first_step(image: &[u8], width: usize, height: usize, channels: usize, target: (i32, i32)) -> Option<(i32, i32)> {
     use std::collections::{BTreeMap, BTreeSet, VecDeque};
-    let (cx, cy) = ((width / 2) as i32, (height / 2) as i32);
+    let (cx, cy) = ((width / 2) as i32, height as i32 - 1);
     let passable = |x: i32, y: i32| -> bool {
         if x < 0 || y < 0 || x >= width as i32 || y >= height as i32 {
             return false;
@@ -181,42 +182,43 @@ mod bfs_tests {
     #[test]
     fn straight_line_first_step() {
         let img = open();
-        assert_eq!(bfs_first_step(&img, 7, 7, 3, (5, 3)), Some((1, 0)));
-        assert_eq!(bfs_first_step(&img, 7, 7, 3, (3, 1)), Some((0, -1)));
+        // Agent at (3, 6): targets to the right and ahead.
+        assert_eq!(bfs_first_step(&img, 7, 7, 3, (5, 6)), Some((1, 0)));
+        assert_eq!(bfs_first_step(&img, 7, 7, 3, (3, 4)), Some((0, -1)));
     }
 
     #[test]
     fn adjacent_target_still_returns_a_step() {
         let img = open();
-        // Agent at (3,3): a target next to it has no path to rebuild.
-        assert_eq!(bfs_first_step(&img, 7, 7, 3, (4, 3)), Some((1, 0)));
-        assert_eq!(bfs_first_step(&img, 7, 7, 3, (3, 2)), Some((0, -1)));
+        // Adjacent targets have no path to rebuild; step toward them.
+        assert_eq!(bfs_first_step(&img, 7, 7, 3, (4, 6)), Some((1, 0)));
+        assert_eq!(bfs_first_step(&img, 7, 7, 3, (3, 5)), Some((0, -1)));
     }
 
     #[test]
     fn wall_forces_a_detour() {
         let mut img = open();
-        for y in 0..6 {
-            img[(4 * 7 + y) * 3] = 2; // vertical wall at x=4, open at the bottom row
+        for y in 1..7 {
+            img[(4 * 7 + y) * 3] = 2; // vertical wall at x=4, open only at the top row
         }
-        let first = bfs_first_step(&img, 7, 7, 3, (6, 3)).unwrap();
+        let first = bfs_first_step(&img, 7, 7, 3, (6, 6)).unwrap();
         assert_ne!(first, (1, 0), "must not walk into the wall");
-        assert!(first == (0, 1) || first == (0, -1), "detour goes around: {first:?}");
+        assert!(first == (0, -1) || first == (-1, 0), "detour goes up and around: {first:?}");
     }
 
     #[test]
     fn closed_door_blocks_but_open_door_passes() {
         let mut img = open();
         for y in 0..7 {
-            img[(5 * 7 + y) * 3] = 2; // wall at x=5 separates target (6,3)
+            img[(5 * 7 + y) * 3] = 2; // wall at x=5 separates target (6,6)
         }
-        let door = (5 * 7 + 3) * 3; // x=5, y=3: on the agent row, between it and the target
+        let door = (5 * 7 + 6) * 3; // x=5, y=6: on the agent row, between it and the target
         img[door] = 4;
         img[door + 1] = 1;
         img[door + 2] = 1; // closed
-        assert_eq!(bfs_first_step(&img, 7, 7, 3, (6, 3)), None);
+        assert_eq!(bfs_first_step(&img, 7, 7, 3, (6, 6)), None);
         img[door + 2] = 0; // open
-        assert_eq!(bfs_first_step(&img, 7, 7, 3, (6, 3)), Some((1, 0)));
+        assert_eq!(bfs_first_step(&img, 7, 7, 3, (6, 6)), Some((1, 0)));
     }
 }
 

@@ -46,17 +46,13 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   HumanEval 0.60, BBH 0.55 (one subtask), IFEval 0.167 strict, LoCoMo F1 0.0, ARC-AGI 0.0,
   LongBench F1 0.0049.
 - Timing ratios of the hierarchy ablation.
-- 2D spatial memory, three seeds x ten episodes per cell (`reports/spatial-memory-20261218-183811`):
-  map-driven navigation 1.000 success on Empty-5x5, DoorKey-5x5 and MultiRoom-N2-S4 (saturated:
-  short episodes, easy rewards). Descriptor ablation at equal 10 bytes, NN accuracy, mean of
-  three seeds, memory vs object view: Empty 0.573 vs 0.625, DoorKey 0.590 vs 0.525,
-  MultiRoom 0.434 vs 0.478. No consistent gain; the view descriptor is centre-relative while
-  the memory one is agent-relative.
-- 2D spatial memory on harder envs, three seeds x ten episodes (`reports/spatial-memory-20261218-184309`):
-  map navigation 1.000 on DoorKey-8x8 and LockedRoom. LockedRoom needed color-matched key
-  targeting (0/5 before, 5/5 after). Descriptor ablation, NN accuracy, mean of three seeds,
-  memory vs object view: DoorKey-8x8 0.364 vs 0.554, LockedRoom 0.548 vs 0.372. Across all
-  five envs memory wins two and loses three: no consistent gain.
+- 2D spatial memory, three seeds x ten episodes per env (`reports/spatial-memory-20261218-185556`,
+  after fixing the view descriptor to be agent-relative): map navigation 1.000 success on
+  Empty-5x5, DoorKey-5x5, MultiRoom-N2-S4, DoorKey-8x8 and LockedRoom (saturated: short
+  episodes, easy rewards). Descriptor ablation at equal 10 bytes, NN accuracy, mean of three
+  seeds, memory vs object view: Empty 0.575 vs 0.625, DoorKey-5x5 0.591 vs 0.525, MultiRoom
+  0.430 vs 0.478, DoorKey-8x8 0.369 vs 0.478, LockedRoom 0.551 vs 0.403. Memory wins 2 of 5:
+  no consistent gain.
 
 ## Closed as negatives (documented, not hidden)
 
@@ -65,13 +61,14 @@ is proven, what is a probe, what is closed as a negative, and what is still open
 - DoorKey Q-learning: 4 successes in 2000 episodes; L3 closed.
 - Linear function approximation on DoorKey: no successes in 300 or 1000 episodes.
 - Object-centric descriptor (nearest key/door/goal offsets) with tabular Q: 356 states
-  learned, still 0 successes in 300 episodes (1000 episodes: all windows 0.0).
+  learned, still 0 successes in 300 episodes (1000 episodes: all windows 0.0). Measured with
+  the old centre-relative descriptor; the geometry is fixed now, the result is not rerun.
 - Potential-based reward shaping: 1 success in 500 episodes at both shaping 0.5 and 2.0
   (0.002); no sustained learning.
 - Options learner (go-to-key/door/goal macro-actions): 0 successes in 300 DoorKey episodes.
   A ground-truth check found the view is egocentric and rotated and that images are indexed
-  [x][y] (both fixed); options still need a decoded view transform and real-grid navigation.
-  The learner line is stopped.
+  [x][y] (both fixed); the descriptor and BFS origin are now agent-relative too. The learner
+  line is stopped.
 - SWE-bench Verified model patch: 0/1 resolved (gold harness: 1/1).
 
 ## Open
