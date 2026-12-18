@@ -14,6 +14,7 @@ fn main() {
         Some("image") => image(&args[1..]),
         Some("assimilate") => assimilate_cmd(&args[1..]),
         Some("assimilate-text") => assimilate_text_cmd(&args[1..]),
+        Some("apply-text") => apply_text_cmd(&args[1..]),
         Some("ask") => ask(&args[1..]),
         Some("draw") => draw_cmd(&args[1..]),
         Some("ablate") => ablate(&args[1..]),
@@ -1498,4 +1499,32 @@ fn ablate_image_cmd(args: &[String]) {
     println!("hierarchical: evals={} median_ns={}", c.hierarchical_evals, c.hierarchical_median_ns);
     println!("eval_ratio_flat_over_hier={:.3}", c.flat_evals as f64 / c.hierarchical_evals.max(1) as f64);
     println!("time_ratio_flat_over_hier={:.3}", c.flat_median_ns as f64 / c.hierarchical_median_ns.max(1) as f64);
+}
+
+fn apply_text_cmd(args: &[String]) {
+    use mosaic_core::image::FacetKind;
+    use mosaic_core::text::TextMethod;
+
+    let image_path = flag(args, "--image").unwrap_or(".mosaic");
+    let input = flag(args, "--input").unwrap_or_else(|| {
+        eprintln!("--input required");
+        std::process::exit(2)
+    });
+    let image = MindImage::load(Path::new(image_path)).unwrap_or_else(|e| {
+        eprintln!("load {image_path}: {e}");
+        std::process::exit(1)
+    });
+    let method = image
+        .compartments
+        .get("methods/text")
+        .and_then(|facets| {
+            facets.iter().find(|f| f.verified && f.kind == FacetKind::Skill).and_then(|f| TextMethod::parse(&f.content))
+        });
+    match method {
+        Some(m) => println!("{}", m.apply(input)),
+        None => {
+            eprintln!("no verified text method in {image_path}");
+            std::process::exit(1);
+        }
+    }
 }

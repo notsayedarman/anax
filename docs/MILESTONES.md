@@ -338,3 +338,6 @@ timing on a throttled laptop.
   irrelevant (llama-embedding rank pooling was degenerate). Peak VRAM 1967 MiB, all nine
   processes exit 0, PASS (~81 MiB headroom). RAM peak 10269 MiB is an upper bound because a
   repeat chain ran concurrently. The full selected organ slate is now in one pool.
+- Text method lifecycle: after assimilating `item-N -> N!` into an image, the source TSV was
+  moved away and `apply-text --input item-42` returned `42!` from the verified Skill facet
+  (`strip_prefix[item-] | add_suffix[!]`). This is the source-removal proof for text methods.
