@@ -66,13 +66,18 @@ pub(crate) fn discover_cmd(args: &[String]) {
     let memory: u8 = flag(args, "--memory")
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
+    let seed: u64 = flag(args, "--seed")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0xC0FFEE);
+    let descriptor = flag(args, "--descriptor").unwrap_or("full");
     if flag(args, "--model") == Some("nn") {
         discover_nn(
             env_id,
             episodes,
             max_steps,
             flag(args, "--k").and_then(|v| v.parse().ok()).unwrap_or(5),
-            flag(args, "--descriptor") == Some("memory"),
+            seed,
+            descriptor,
         );
         return;
     }
@@ -82,8 +87,8 @@ pub(crate) fn discover_cmd(args: &[String]) {
             episodes,
             max_steps,
             flag(args, "--k").and_then(|v| v.parse().ok()).unwrap_or(5),
-            flag(args, "--descriptor") == Some("region"),
-            flag(args, "--descriptor") == Some("memory"),
+            seed,
+            descriptor,
         );
         return;
     }
@@ -91,12 +96,12 @@ pub(crate) fn discover_cmd(args: &[String]) {
         eprintln!("launch {env_id}: {e}");
         std::process::exit(1)
     });
-    let mut disc = Discovery::new(0xC0FFEE);
+    let mut disc = Discovery::new(seed);
     const ACTIONS: usize = 7;
     let mut recent: Vec<bool> = Vec::new();
     let mut windows: Vec<f32> = Vec::new();
     for ep in 0..episodes {
-        let mut obs = env.reset(ep as u64).unwrap_or_else(|e| {
+        let mut obs = env.reset(seed.wrapping_add(ep as u64)).unwrap_or_else(|e| {
             eprintln!("reset: {e}");
             std::process::exit(1)
         });
@@ -141,50 +146,63 @@ pub(crate) fn discover_cmd(args: &[String]) {
     );
 }
 
-fn discover_nn(env_id: &str, episodes: usize, max_steps: usize, k: usize, memory: bool) {
+/// State descriptor for the discovery loops: `memory` reads the 2D map,
+/// `object` is the 10-byte view descriptor (same layout as memory), `region`
+/// the 3x3 neighbourhood, `full` the whole frame.
+fn descriptor_state(
+    mode: &str,
+    mem: &mut mosaic_env::spatial::SpatialMemory,
+    direction: u8,
+    pos: (u8, u8),
+    image: &[u8],
+) -> Vec<u8> {
+    use mosaic_env::world_model::{object_descriptor, region_descriptor};
+    match mode {
+        "memory" => {
+            mem.observe(direction, pos, image, 7, 7, 3);
+            mem.descriptor(direction)
+        }
+        "object" => object_descriptor(direction, image, 7, 7, 3),
+        "region" => region_descriptor(direction, image, 7, 7, 3),
+        _ => {
+            let mut s = vec![direction];
+            s.extend_from_slice(image);
+            s
+        }
+    }
+}
+
+fn discover_nn(env_id: &str, episodes: usize, max_steps: usize, k: usize, seed: u64, descriptor: &str) {
     use mosaic_env::MiniGrid;
     use mosaic_env::spatial::SpatialMemory;
-    use mosaic_env::world_model::{NnDiscovery, region_descriptor};
+    use mosaic_env::world_model::NnDiscovery;
 
     let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
         eprintln!("launch {env_id}: {e}");
         std::process::exit(1)
     });
-    let mut disc = NnDiscovery::new(0xC0FFEE, k);
+    let mut disc = NnDiscovery::new(seed, k);
     const ACTIONS: usize = 7;
-    let region = false;
     for ep in 0..episodes {
-        let mut obs = env.reset(ep as u64).unwrap_or_else(|e| {
+        let mut obs = env.reset(seed.wrapping_add(ep as u64)).unwrap_or_else(|e| {
             eprintln!("reset: {e}");
             std::process::exit(1)
         });
         let mut mem = SpatialMemory::new(32, 32);
         for _ in 0..max_steps {
-            let state = if memory {
-                mem.observe(obs.direction, obs.pos, &obs.image, 7, 7, 3);
-                mem.descriptor(obs.direction)
-            } else if region {
-                region_descriptor(obs.direction, &obs.image, 7, 7, 3)
-            } else {
-                let mut s = vec![obs.direction];
-                s.extend_from_slice(&obs.image);
-                s
-            };
+            let state = descriptor_state(descriptor, &mut mem, obs.direction, obs.pos, &obs.image);
             let a = disc.choose(&state, ACTIONS);
             let step = env.step(a).unwrap_or_else(|e| {
                 eprintln!("step: {e}");
                 std::process::exit(1)
             });
-            let next = if memory {
-                mem.observe(step.observation.direction, step.observation.pos, &step.observation.image, 7, 7, 3);
-                mem.descriptor(step.observation.direction)
-            } else if region {
-                region_descriptor(step.observation.direction, &step.observation.image, 7, 7, 3)
-            } else {
-                let mut s = vec![step.observation.direction];
-                s.extend_from_slice(&step.observation.image);
-                s
-            };
+            let next = descriptor_state(
+                descriptor,
+                &mut mem,
+                step.observation.direction,
+                step.observation.pos,
+                &step.observation.image,
+            );
             disc.observe(&state, a, &next, step.reward);
             obs = step.observation;
             if step.done {
@@ -194,7 +212,7 @@ fn discover_nn(env_id: &str, episodes: usize, max_steps: usize, k: usize, memory
     }
     env.close().ok();
     println!(
-        "model=nn k={k} entries={} predicted={} accuracy={:?} coverage={:.3}",
+        "model=nn seed={seed} descriptor={descriptor} k={k} entries={} predicted={} accuracy={:?} coverage={:.3}",
         disc.model.len(),
         disc.predicted(),
         disc.accuracy(),
@@ -202,49 +220,37 @@ fn discover_nn(env_id: &str, episodes: usize, max_steps: usize, k: usize, memory
     );
 }
 
-fn discover_hybrid(env_id: &str, episodes: usize, max_steps: usize, k: usize, region: bool, memory: bool) {
+fn discover_hybrid(env_id: &str, episodes: usize, max_steps: usize, k: usize, seed: u64, descriptor: &str) {
     use mosaic_env::MiniGrid;
     use mosaic_env::spatial::SpatialMemory;
-    use mosaic_env::world_model::{HybridDiscovery, region_descriptor};
+    use mosaic_env::world_model::HybridDiscovery;
 
     let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
         eprintln!("launch {env_id}: {e}");
         std::process::exit(1)
     });
-    let mut disc = HybridDiscovery::new(0xC0FFEE, k);
+    let mut disc = HybridDiscovery::new(seed, k);
     const ACTIONS: usize = 7;
     for ep in 0..episodes {
-        let mut obs = env.reset(ep as u64).unwrap_or_else(|e| {
+        let mut obs = env.reset(seed.wrapping_add(ep as u64)).unwrap_or_else(|e| {
             eprintln!("reset: {e}");
             std::process::exit(1)
         });
         let mut mem = SpatialMemory::new(32, 32);
         for _ in 0..max_steps {
-            let state = if memory {
-                mem.observe(obs.direction, obs.pos, &obs.image, 7, 7, 3);
-                mem.descriptor(obs.direction)
-            } else if region {
-                region_descriptor(obs.direction, &obs.image, 7, 7, 3)
-            } else {
-                let mut s = vec![obs.direction];
-                s.extend_from_slice(&obs.image);
-                s
-            };
+            let state = descriptor_state(descriptor, &mut mem, obs.direction, obs.pos, &obs.image);
             let a = disc.choose(&state, ACTIONS);
             let step = env.step(a).unwrap_or_else(|e| {
                 eprintln!("step: {e}");
                 std::process::exit(1)
             });
-            let next = if memory {
-                mem.observe(step.observation.direction, step.observation.pos, &step.observation.image, 7, 7, 3);
-                mem.descriptor(step.observation.direction)
-            } else if region {
-                region_descriptor(step.observation.direction, &step.observation.image, 7, 7, 3)
-            } else {
-                let mut s = vec![step.observation.direction];
-                s.extend_from_slice(&step.observation.image);
-                s
-            };
+            let next = descriptor_state(
+                descriptor,
+                &mut mem,
+                step.observation.direction,
+                step.observation.pos,
+                &step.observation.image,
+            );
             disc.observe(&state, a, &next, step.reward);
             obs = step.observation;
             if step.done {
@@ -254,7 +260,7 @@ fn discover_hybrid(env_id: &str, episodes: usize, max_steps: usize, k: usize, re
     }
     env.close().ok();
     println!(
-        "model=hybrid k={k} predicted={} accuracy={:?} exact_n={} exact_acc={:?} nn_n={} nn_acc={:?}",
+        "model=hybrid seed={seed} descriptor={descriptor} k={k} predicted={} accuracy={:?} exact_n={} exact_acc={:?} nn_n={} nn_acc={:?}",
         disc.predicted(),
         disc.accuracy(),
         disc.exact_predictions(),
@@ -816,17 +822,20 @@ pub(crate) fn map_cmd(args: &[String]) {
     let size: usize = flag(args, "--map-size")
         .and_then(|v| v.parse().ok())
         .unwrap_or(32);
+    let seed: u64 = flag(args, "--seed")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0xC0FFEE);
     let show = args.iter().any(|a| a == "--show");
 
     let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
         eprintln!("launch {env_id}: {e}");
         std::process::exit(1)
     });
-    let mut rng = Rng::new(0xC0FFEE);
+    let mut rng = Rng::new(seed);
     let mut successes = 0usize;
     let mut total_steps = 0usize;
     for ep in 0..episodes {
-        let mut obs = env.reset(ep as u64).unwrap_or_else(|e| {
+        let mut obs = env.reset(seed.wrapping_add(ep as u64)).unwrap_or_else(|e| {
             eprintln!("reset: {e}");
             std::process::exit(1)
         });

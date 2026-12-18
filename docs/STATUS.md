@@ -7,7 +7,7 @@ is proven, what is a probe, what is closed as a negative, and what is still open
 
 ## Test state
 
-`cargo test --workspace`: 96 core + 43 env + 2 KV adapter tests pass.
+`cargo test --workspace`: 105 core + 72 env + 2 KV adapter tests pass.
 
 ## Acceptance criteria
 
@@ -43,6 +43,12 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   HumanEval 0.60, BBH 0.55 (one subtask), IFEval 0.167 strict, LoCoMo F1 0.0, ARC-AGI 0.0,
   LongBench F1 0.0049.
 - Timing ratios of the hierarchy ablation.
+- 2D spatial memory, three seeds x ten episodes per cell (`reports/spatial-memory-20261218-183811`):
+  map-driven navigation 1.000 success on Empty-5x5, DoorKey-5x5 and MultiRoom-N2-S4 (saturated:
+  short episodes, easy rewards). Descriptor ablation at equal 10 bytes, NN accuracy, mean of
+  three seeds, memory vs object view: Empty 0.573 vs 0.625, DoorKey 0.590 vs 0.525,
+  MultiRoom 0.434 vs 0.478. No consistent gain; DoorKey is the only win, and the view
+  descriptor is centre-relative while the memory one is agent-relative.
 
 ## Closed as negatives (documented, not hidden)
 
