@@ -871,7 +871,6 @@ pub(crate) fn learn_options_cmd(args: &[String]) {
 /// Memory-driven exploration and navigation: build a 2D map from views, plan
 /// on it, and follow the path. No learning, no weights: the map is the policy.
 pub(crate) fn map_cmd(args: &[String]) {
-    use mosaic_env::spatial::OBJ_GOAL;
     use mosaic_env::{MiniGrid, Rng};
 
     let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-Empty-5x5-v0");
@@ -898,16 +897,15 @@ pub(crate) fn map_cmd(args: &[String]) {
     let mut successes = 0usize;
     let mut total_steps = 0usize;
     for ep in 0..episodes {
-        let (mem, success, steps) =
+        let (mem, success, steps, saw_target) =
             map_episode(&mut env, seed.wrapping_add(ep as u64), size, &mut rng, max_steps, trace, None);
         if success {
             successes += 1;
         }
         total_steps += steps;
         println!(
-            "episode {ep}: success={success} steps={steps} known_cells={} goal_remembered={}",
-            mem.known(),
-            mem.path_to_object(OBJ_GOAL).is_some()
+            "episode {ep}: success={success} steps={steps} known_cells={} target_seen={saw_target}",
+            mem.known()
         );
         if show && ep == 0 {
             render_map(&mem);
@@ -931,7 +929,7 @@ fn map_episode(
     max_steps: usize,
     trace: bool,
     start: Option<mosaic_env::spatial::SpatialMemory>,
-) -> (mosaic_env::spatial::SpatialMemory, bool, usize) {
+) -> (mosaic_env::spatial::SpatialMemory, bool, usize, bool) {
     use mosaic_env::spatial::{
         MapCell, OBJ_BALL, OBJ_DOOR, OBJ_EMPTY, OBJ_FLOOR, OBJ_GOAL, OBJ_KEY, SpatialMemory,
     };
@@ -944,6 +942,9 @@ fn map_episode(
     let mut steps = 0usize;
     let mut success = false;
     let mut drop_pending = false;
+    // Was the mission target ever seen? Separates exploration failures from
+    // execution failures.
+    let mut saw_target = false;
     // A ball that blocked a forward move: pick it up, then drop it away from
     // doors so it does not block the same way again.
     let mut relocate: Option<(isize, isize)> = None;
@@ -1001,6 +1002,12 @@ fn map_episode(
         } else {
             pickup
         };
+        saw_target |= mem
+            .nearest_where(&|c| match target {
+                Some((o, col)) => c.obj == o && c.color == col,
+                None => c.obj == OBJ_GOAL,
+            })
+            .is_some();
         let is_target = |c: MapCell| match target {
             Some((obj, color)) => c.obj == obj && c.color == color,
             None => c.obj == OBJ_GOAL,
@@ -1200,7 +1207,7 @@ fn map_episode(
             break;
         }
     }
-    (mem, success, steps)
+    (mem, success, steps, saw_target)
 }
 
 /// Frontier-directed exploration: follow the path to the edge of the known
@@ -1529,7 +1536,8 @@ pub(crate) fn map_image_cmd(args: &[String]) {
                 std::process::exit(1)
             });
             let mut rng = Rng::new(seed);
-            let (mem, success, steps) = map_episode(&mut env, seed, size, &mut rng, max_steps, false, None);
+            let (mem, success, steps, _) =
+                map_episode(&mut env, seed, size, &mut rng, max_steps, false, None);
             env.close().ok();
             let mut img = if image.exists() {
                 MindImage::load(&image).unwrap_or_else(|e| {
@@ -1580,7 +1588,7 @@ pub(crate) fn map_image_cmd(args: &[String]) {
                 std::process::exit(1)
             });
             let mut rng = Rng::new(seed);
-            let (mem, success, steps) =
+            let (mem, success, steps, _) =
                 map_episode(&mut env, seed, size, &mut rng, max_steps, false, Some(start));
             env.close().ok();
             println!(

@@ -61,7 +61,13 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   (seed ranges 0.267-0.333, 0.300-0.333, 0.067-0.100). The earlier ten-episode means (0.533,
   0.433, 0.100) were optimistic for 2Dlhb and 1Q. Inventory is read from the view (the
   carried object is drawn in the agent's own cell) instead of inferred from intended
-  pickups. Memory vs object descriptor on these five: still no consistent gain.
+  pickups. The map command now reports target_seen instead of the (absent) goal. Memory vs
+  object descriptor on these five: still no consistent gain.
+- Failure classification for the same 90 episodes per env (`reports/spatial-failure-modes-20261218-210607`):
+  every failed multi-room episode is an exploration gap (the mission target was never seen);
+  execution gaps are zero (2Dlhb 27 successes, 1Q 28, Full 8). Least-visited frontier
+  weighting to address it changed nothing (0.300 / 0.300 / 0.089 vs 0.300 / 0.311 / 0.089,
+  `reports/spatial-fresh-frontier-20261218-211019`) and was reverted.
 - Partial-observability check, three seeds x ten episodes (`reports/spatial-memory-20261218-194230`):
   on MiniGrid-MemoryS13 and MemoryS17Random the map policy solves the matching task at
   1.000 (remember the object one row from the start row, then head for its match at the far
