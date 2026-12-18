@@ -76,6 +76,8 @@ contradictions side by side.
 ## Honest position
 
 The learner is a prototype. It learns on easy tasks (Empty-5x5), fails on harder ones
-(DoorKey), and its method-memory schemes have not beaten exact matching. Negative results
+(DoorKey), and its method-memory schemes have not beaten exact matching. Linear function approximation also produced zero
+successes on DoorKey, so the learner line is paused pending an object-centric representation
+rather than continued by more variants of the same idea. Negative results
 are recorded in `docs/MILESTONES.md`. The next claim must be earned by an experiment, not
 asserted.
