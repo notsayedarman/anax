@@ -57,12 +57,12 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   0.430 vs 0.478, DoorKey-8x8 0.369 vs 0.478, LockedRoom 0.551 vs 0.403. Memory wins 2 of 5:
   no consistent gain.
 - ObstructedMaze, three seeds x thirty episodes at the environment's own step budget (latest:
-  `reports/spatial-carry-check-20261218-213811`): map navigation 1.000 on 1Dl and 1Dlh;
-  0.344 on 2Dlhb-v1, 0.400 on 1Q-v1, 0.500 on Full-v1 (seed ranges 0.300-0.400, 0.300-0.467,
-  0.467-0.533). Two traced churn bugs fixed: re-targeting dropped keys, and pressing pickup
-  while carrying another object (3563 failing pickups in one episode). Full rose from 0.122
-  to 0.500 across the fixes; 2Dlhb and 1Q gains are smaller. The earlier 400-step cap cut
-  episodes short, and the ten-episode means (0.533, 0.433, 0.100) were optimistic.
+  `reports/spatial-drop-loop-20261218-214421`): map navigation 1.000 on 1Dl and 1Dlh; 0.367 on 2Dlhb-v1, 0.400 on 1Q-v1,
+  0.578 on Full-v1 (seed ranges 0.333-0.400, 0.333-0.467, 0.533-0.633). Three traced churn
+  bugs fixed: re-targeting dropped keys, pressing pickup while carrying another object
+  (3563 failing pickups), and retrying a drop with nothing to drop (3480 blocked forward
+  moves). Full rose from 0.122 to 0.578 across the fixes; 2Dlhb and 1Q gains are smaller.
+  The earlier 400-step cap cut episodes short, and the ten-episode means were optimistic.
   Inventory is read from the view (the carried object is drawn in the agent's own cell)
   instead of inferred from intended pickups. The map command reports target_seen instead of
   the (absent) goal. Memory vs object descriptor on these five: still no consistent gain.

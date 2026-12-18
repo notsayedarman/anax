@@ -1090,25 +1090,37 @@ fn map_episode(
             }
         } else if drop_pending {
             why = "drop";
-            let a = if drop_avoid {
+            let spot = if carrying.is_none() {
+                None
+            } else if drop_avoid {
                 drop_action_where(&mem, &|x, y, c| {
                     matches!(c.obj, OBJ_EMPTY | OBJ_FLOOR) && !adjacent_door(&mem, x, y)
                 })
             } else {
                 drop_action(&mem)
             };
-            if a == 4 {
-                if carrying == Some(OBJ_KEY) {
-                    let (fx, fy) = mosaic_env::spatial::forward(mem.dir());
-                    if moved_keys.len() >= 16 {
-                        moved_keys.remove(0);
+            match spot {
+                Some(4) => {
+                    if carrying == Some(OBJ_KEY) {
+                        let (fx, fy) = mosaic_env::spatial::forward(mem.dir());
+                        if moved_keys.len() >= 16 {
+                            moved_keys.remove(0);
+                        }
+                        moved_keys.push((mem.pos().0 + fx, mem.pos().1 + fy));
                     }
-                    moved_keys.push((mem.pos().0 + fx, mem.pos().1 + fy));
+                    drop_pending = false;
+                    drop_avoid = false;
+                    4
                 }
-                drop_pending = false;
-                drop_avoid = false;
+                Some(a) => a,
+                // Nothing to drop or nowhere to put it: stop trying and let
+                // the policy move on (it was pressing forward forever).
+                None => {
+                    drop_pending = false;
+                    drop_avoid = false;
+                    explore(&mem, rng)
+                }
             }
-            a
         } else if let Some(a) = go_adjacent(&mem, &|_, _, c| is_target(c), on_arrival) {
             why = "target";
             if a == 3 {
@@ -1119,7 +1131,7 @@ fn map_episode(
             why = "relocate";
             if carrying.is_some() {
                 drop_pending = true;
-                drop_action(&mem)
+                drop_action(&mem).unwrap_or(2)
             } else {
                 match go_adjacent(
                     &mem,
@@ -1171,7 +1183,7 @@ fn map_episode(
         if want.is_some() && action == 3 {
             if carrying.is_some() {
                 drop_pending = true;
-                action = drop_action(&mem);
+                action = drop_action(&mem).unwrap_or(action);
             } else {
                 if want == Some(OBJ_BALL) {
                     if let Some(p) = relocate {
@@ -1319,26 +1331,26 @@ fn door_explore(mem: &mosaic_env::spatial::SpatialMemory, rng: &mut mosaic_env::
 }
 
 /// Face a neighbour accepted by `ok` and drop the carried object there (4).
+/// None when no neighbour is acceptable: the caller must not keep retrying.
 fn drop_action_where(
     mem: &mosaic_env::spatial::SpatialMemory,
     ok: &dyn Fn(isize, isize, mosaic_env::spatial::MapCell) -> bool,
-) -> u8 {
+) -> Option<u8> {
     let (x, y) = mem.pos();
-    let spot = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+    let t = [(1, 0), (-1, 0), (0, 1), (0, -1)]
         .iter()
         .map(|(dx, dy)| (x + dx, y + dy))
-        .find(|(nx, ny)| mem.cell(*nx, *ny).is_some_and(|c| ok(*nx, *ny, c)));
-    let Some(t) = spot else { return 2 };
+        .find(|(nx, ny)| mem.cell(*nx, *ny).is_some_and(|c| ok(*nx, *ny, c)))?;
     let (fx, fy) = mosaic_env::spatial::forward(mem.dir());
-    if (x + fx, y + fy) == t {
+    Some(if (x + fx, y + fy) == t {
         4
     } else {
         mem.next_action(Some(t))
-    }
+    })
 }
 
 /// Face an empty neighbour and drop the carried object there (action 4).
-fn drop_action(mem: &mosaic_env::spatial::SpatialMemory) -> u8 {
+fn drop_action(mem: &mosaic_env::spatial::SpatialMemory) -> Option<u8> {
     use mosaic_env::spatial::{OBJ_EMPTY, OBJ_FLOOR};
     drop_action_where(mem, &|_, _, c| matches!(c.obj, OBJ_EMPTY | OBJ_FLOOR))
 }
