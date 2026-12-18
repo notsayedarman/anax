@@ -34,10 +34,11 @@ fn main() {
         Some("learn-options") => env_cmds::learn_options_cmd(&args[1..]),
         Some("learn-multi") => env_cmds::learn_multi_cmd(&args[1..]),
         Some("map") => env_cmds::map_cmd(&args[1..]),
+        Some("map-image") => env_cmds::map_image_cmd(&args[1..]),
         Some("measure") => model_cmds::measure_cmd(&args[1..]),
         _ => {
             eprintln!(
-                "usage: mosaic-cli doctor | budget [--required-mib N] [--reserve-mib N] | image init|show|verify PATH | assimilate --dataset CSV --image PATH [--max-nodes N] | ask --image PATH --inputs 1,2 | draw --image PATH --out FILE.svg | ablate [--methods N] [--queries N] [--repeats N] | sense --kind text|vision|hearing|speech --input INPUT [--output FILE] | plan --task TEXT [--dry-run] [--confirm] [--n N] [--base DIR] | map [--env-id ID] [--episodes N] [--max-steps N] [--map-size N] [--seed N] [--show]"
+                "usage: mosaic-cli doctor | budget [--required-mib N] [--reserve-mib N] | image init|show|verify PATH | assimilate --dataset CSV --image PATH [--max-nodes N] | ask --image PATH --inputs 1,2 | draw --image PATH --out FILE.svg | ablate [--methods N] [--queries N] [--repeats N] | sense --kind text|vision|hearing|speech --input INPUT [--output FILE] | plan --task TEXT [--dry-run] [--confirm] [--n N] [--base DIR] | map [--env-id ID] [--episodes N] [--max-steps N] [--map-size N] [--seed N] [--show] | map-image save|load --image PATH [--compartment C]"
             );
             std::process::exit(2);
         }

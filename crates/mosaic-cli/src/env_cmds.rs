@@ -805,11 +805,10 @@ pub(crate) fn learn_options_cmd(args: &[String]) {
     println!("success_windows(50)={:?}", progress.windows());
 }
 
-
 /// Memory-driven exploration and navigation: build a 2D map from views, plan
 /// on it, and follow the path. No learning, no weights: the map is the policy.
 pub(crate) fn map_cmd(args: &[String]) {
-    use mosaic_env::spatial::{MapCell, OBJ_DOOR, OBJ_GOAL, OBJ_KEY, SpatialMemory};
+    use mosaic_env::spatial::OBJ_GOAL;
     use mosaic_env::{MiniGrid, Rng};
 
     let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-Empty-5x5-v0");
@@ -835,89 +834,8 @@ pub(crate) fn map_cmd(args: &[String]) {
     let mut successes = 0usize;
     let mut total_steps = 0usize;
     for ep in 0..episodes {
-        let mut obs = env.reset(seed.wrapping_add(ep as u64)).unwrap_or_else(|e| {
-            eprintln!("reset: {e}");
-            std::process::exit(1)
-        });
-        let mut mem = SpatialMemory::new(size, size);
-        let mut steps = 0usize;
-        let mut success = false;
-        let mut key_color: Option<u8> = None;
-        loop {
-            mem.observe(obs.direction, obs.pos, &obs.image, 7, 7, 3);
-            // Navigate to a cell next to a cell matching `pred`; on arrival
-            // face it and act. Closed doors on the path are toggled by
-            // next_action; only locked doors are ever targeted here.
-            let go_adjacent =
-                |mem: &SpatialMemory, pred: &dyn Fn(MapCell) -> bool, on_arrival: u8| -> Option<u8> {
-                    let path = mem.path_to_adjacent_where(pred)?;
-                    Some(match path.first() {
-                        Some(&step) => mem.next_action(Some(step)),
-                        None => {
-                            let (x, y) = mem.pos();
-                            let target = [(1, 0), (-1, 0), (0, 1), (0, -1)]
-                                .iter()
-                                .map(|(dx, dy)| (x + dx, y + dy))
-                                .find(|(nx, ny)| mem.cell(*nx, *ny).is_some_and(pred));
-                            match target {
-                                Some(t) => {
-                                    let (fx, fy) = mosaic_env::spatial::forward(mem.dir());
-                                    if (x + fx, y + fy) == t {
-                                        on_arrival
-                                    } else {
-                                        mem.next_action(Some(t))
-                                    }
-                                }
-                                None => 2,
-                            }
-                        }
-                    })
-                };
-            let action = if let Some(path) = mem.path_to_object(OBJ_GOAL) {
-                mem.next_action(path.first().copied())
-            } else if let Some((dx, dy)) = mem
-                .nearest_where(&|c| c.obj == OBJ_DOOR && c.state == 2)
-            {
-                let color = mem.cell(dx, dy).unwrap().color;
-                if key_color == Some(color) {
-                    match go_adjacent(
-                        &mem,
-                        &|c| c.obj == OBJ_DOOR && c.state == 2 && c.color == color,
-                        5,
-                    ) {
-                        Some(a) => a,
-                        None => explore(&mem, &mut rng),
-                    }
-                } else {
-                    // One carried key at a time: a wrong key blocks pickup
-                    // (shortcut: drop it before switching, when needed).
-                    match go_adjacent(&mem, &|c| c.obj == OBJ_KEY && c.color == color, 3) {
-                        Some(a) => {
-                            if a == 3 {
-                                key_color = Some(color);
-                            }
-                            a
-                        }
-                        None => explore(&mem, &mut rng),
-                    }
-                }
-            } else {
-                explore(&mem, &mut rng)
-            };
-            let step = env.step(action).unwrap_or_else(|e| {
-                eprintln!("step: {e}");
-                std::process::exit(1)
-            });
-            steps += 1;
-            obs = step.observation;
-            if step.done {
-                success = step.reward > 0.0;
-                break;
-            }
-            if steps >= max_steps {
-                break;
-            }
-        }
+        let (mem, success, steps) =
+            map_episode(&mut env, seed.wrapping_add(ep as u64), size, &mut rng, max_steps);
         if success {
             successes += 1;
         }
@@ -937,6 +855,103 @@ pub(crate) fn map_cmd(args: &[String]) {
         successes as f32 / episodes as f32,
         total_steps as f32 / episodes.max(1) as f32
     );
+}
+
+/// One episode of the map policy: frontier exploration, goal planning and
+/// key/door unblocking on the remembered 2D map. Returns the final map.
+fn map_episode(
+    env: &mut mosaic_env::MiniGrid,
+    ep_seed: u64,
+    size: usize,
+    rng: &mut mosaic_env::Rng,
+    max_steps: usize,
+) -> (mosaic_env::spatial::SpatialMemory, bool, usize) {
+    use mosaic_env::spatial::{MapCell, OBJ_DOOR, OBJ_GOAL, OBJ_KEY, SpatialMemory};
+
+    let mut obs = env.reset(ep_seed).unwrap_or_else(|e| {
+        eprintln!("reset: {e}");
+        std::process::exit(1)
+    });
+    let mut mem = SpatialMemory::new(size, size);
+    let mut steps = 0usize;
+    let mut success = false;
+    let mut key_color: Option<u8> = None;
+    loop {
+        mem.observe(obs.direction, obs.pos, &obs.image, 7, 7, 3);
+        // Navigate to a cell next to a cell matching `pred`; on arrival
+        // face it and act. Closed doors on the path are toggled by
+        // next_action; only locked doors are ever targeted here.
+        let go_adjacent =
+            |mem: &SpatialMemory, pred: &dyn Fn(MapCell) -> bool, on_arrival: u8| -> Option<u8> {
+                let path = mem.path_to_adjacent_where(pred)?;
+                Some(match path.first() {
+                    Some(&step) => mem.next_action(Some(step)),
+                    None => {
+                        let (x, y) = mem.pos();
+                        let target = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                            .iter()
+                            .map(|(dx, dy)| (x + dx, y + dy))
+                            .find(|(nx, ny)| mem.cell(*nx, *ny).is_some_and(pred));
+                        match target {
+                            Some(t) => {
+                                let (fx, fy) = mosaic_env::spatial::forward(mem.dir());
+                                if (x + fx, y + fy) == t {
+                                    on_arrival
+                                } else {
+                                    mem.next_action(Some(t))
+                                }
+                            }
+                            None => 2,
+                        }
+                    }
+                })
+            };
+        let action = if let Some(path) = mem.path_to_object(OBJ_GOAL) {
+            mem.next_action(path.first().copied())
+        } else if let Some((dx, dy)) = mem.nearest_where(&|c| c.obj == OBJ_DOOR && c.state == 2) {
+            let color = mem.cell(dx, dy).unwrap().color;
+            if key_color == Some(color) {
+                match go_adjacent(
+                    &mem,
+                    &|c| c.obj == OBJ_DOOR && c.state == 2 && c.color == color,
+                    5,
+                ) {
+                    Some(a) => a,
+                    None => explore(&mem, rng),
+                }
+            } else {
+                // One carried key at a time: a wrong key blocks pickup
+                // (shortcut: drop it before switching, when needed).
+                match go_adjacent(&mem, &|c| c.obj == OBJ_KEY && c.color == color, 3) {
+                    Some(a) => {
+                        if a == 3 {
+                            key_color = Some(color);
+                        }
+                        a
+                    }
+                    None => explore(&mem, rng),
+                }
+            }
+        } else {
+            explore(&mem, rng)
+        };
+        let step = env.step(action).unwrap_or_else(|e| {
+            eprintln!("step: {e}");
+            std::process::exit(1)
+        });
+        steps += 1;
+        obs = step.observation;
+        if step.done {
+            // The terminal frame is part of the episode: remember it too.
+            mem.observe(obs.direction, obs.pos, &obs.image, 7, 7, 3);
+            success = step.reward > 0.0;
+            break;
+        }
+        if steps >= max_steps {
+            break;
+        }
+    }
+    (mem, success, steps)
 }
 
 /// Frontier-directed exploration: follow the path to the edge of the known
@@ -1000,5 +1015,111 @@ fn render_map(mem: &mosaic_env::spatial::SpatialMemory) {
             })
             .collect();
         println!("{row}");
+    }
+}
+
+/// One comparable line for save/load equality checks.
+fn map_signature(mem: &mosaic_env::spatial::SpatialMemory) -> String {
+    use mosaic_env::spatial::OBJ_GOAL;
+    format!(
+        "map known_cells={} views={} dropped={} pos=({},{}) dir={} goal_path={:?} descriptor={:02x?}",
+        mem.known(),
+        mem.views(),
+        mem.dropped(),
+        mem.pos().0,
+        mem.pos().1,
+        mem.dir(),
+        mem.path_to_object(OBJ_GOAL),
+        mem.descriptor(mem.dir())
+    )
+}
+
+/// Spatial compartment round trip: run one map episode, store the map as a
+/// Mind Image facet, then reload it and print the same signature. The load
+/// side needs no environment: the map alone is enough to plan again.
+pub(crate) fn map_image_cmd(args: &[String]) {
+    use mosaic_core::image::{Facet, FacetKind, MindImage};
+    use mosaic_env::spatial::SpatialMemory;
+    use mosaic_env::{MiniGrid, Rng};
+    use std::path::Path;
+
+    let image = match flag(args, "--image") {
+        Some(p) => Path::new(p).to_path_buf(),
+        None => {
+            eprintln!("usage: map-image save|load --image PATH [--compartment C] [--env-id ID] [--seed N] [--map-size N] [--max-steps N]");
+            std::process::exit(2);
+        }
+    };
+    let compartment = flag(args, "--compartment").unwrap_or("spatial");
+    match args.first().map(String::as_str) {
+        Some("save") => {
+            let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-Empty-5x5-v0");
+            let seed: u64 = flag(args, "--seed").and_then(|v| v.parse().ok()).unwrap_or(0xC0FFEE);
+            let size: usize = flag(args, "--map-size").and_then(|v| v.parse().ok()).unwrap_or(32);
+            let max_steps: usize = flag(args, "--max-steps").and_then(|v| v.parse().ok()).unwrap_or(300);
+            let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
+                eprintln!("launch {env_id}: {e}");
+                std::process::exit(1)
+            });
+            let mut rng = Rng::new(seed);
+            let (mem, success, steps) = map_episode(&mut env, seed, size, &mut rng, max_steps);
+            env.close().ok();
+            let mut img = if image.exists() {
+                MindImage::load(&image).unwrap_or_else(|e| {
+                    eprintln!("load {}: {e}", image.display());
+                    std::process::exit(1)
+                })
+            } else {
+                MindImage::new("compact-mosaic", 1)
+            };
+            let id = img.ledger.len() as u64 + 1;
+            img.add_facet(
+                compartment,
+                Facet {
+                    id,
+                    kind: FacetKind::Belief,
+                    name: "minigrid/map".into(),
+                    content: mem.encode(),
+                    verified: false,
+                },
+            );
+            img.append_ledger(
+                "spatial.save",
+                format!("env={env_id} seed={seed} success={success} steps={steps} {}", map_signature(&mem)),
+            );
+            img.save_atomic(&image).unwrap_or_else(|e| {
+                eprintln!("save {}: {e}", image.display());
+                std::process::exit(1)
+            });
+            println!("saved minigrid/map to {} compartment={compartment}", image.display());
+            println!("{}", map_signature(&mem));
+        }
+        Some("load") => {
+            let img = MindImage::load(&image).unwrap_or_else(|e| {
+                eprintln!("load {}: {e}", image.display());
+                std::process::exit(1)
+            });
+            let facet = img
+                .compartments
+                .get(compartment)
+                .and_then(|fs| fs.iter().filter(|f| f.name == "minigrid/map").max_by_key(|f| f.id));
+            let facet = match facet {
+                Some(f) => f,
+                None => {
+                    eprintln!("no minigrid/map facet in compartment {compartment}");
+                    std::process::exit(1)
+                }
+            };
+            let mem = SpatialMemory::decode(&facet.content).unwrap_or_else(|e| {
+                eprintln!("decode map: {e}");
+                std::process::exit(1)
+            });
+            println!("loaded minigrid/map #{} from {} compartment={compartment}", facet.id, image.display());
+            println!("{}", map_signature(&mem));
+        }
+        _ => {
+            eprintln!("usage: map-image save|load --image PATH [--compartment C] [--env-id ID] [--seed N] [--map-size N] [--max-steps N]");
+            std::process::exit(2);
+        }
     }
 }

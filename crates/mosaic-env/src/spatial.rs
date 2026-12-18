@@ -273,7 +273,83 @@ impl SpatialMemory {
         2
     }
 
-    /// Compact descriptor from memory, same 10-byte layout as
+    /// Compact text form for storage in a Mind Image facet. Round-trips with
+    /// `decode`.
+    pub fn encode(&self) -> String {
+        let mut s = format!(
+            "spatial v1\nsize {} {}\npose {} {} {}\nmeta {} {}\n",
+            self.width, self.height, self.pos.0, self.pos.1, self.dir, self.views, self.dropped
+        );
+        for x in 0..self.width {
+            for y in 0..self.height {
+                let c = self.cells[x * self.height + y];
+                if c.obj != OBJ_UNSEEN {
+                    s.push_str(&format!(
+                        "cell {x} {y} {} {} {} {}\n",
+                        c.obj, c.color, c.state, c.seen
+                    ));
+                }
+            }
+        }
+        s
+    }
+
+    /// Parse the text form written by `encode`.
+    pub fn decode(text: &str) -> Result<Self, String> {
+        let mut lines = text.lines();
+        if lines.next() != Some("spatial v1") {
+            return Err("bad header".into());
+        }
+        let mut mem: Option<SpatialMemory> = None;
+        let mut pose: Option<(isize, isize, u8)> = None;
+        let mut meta = (0u64, 0u64);
+        let mut cells: Vec<(usize, usize, MapCell)> = Vec::new();
+        for line in lines {
+            let p: Vec<&str> = line.split_whitespace().collect();
+            let num = |s: &str| s.parse::<u64>().map_err(|_| format!("bad number: {line}"));
+            match p.first().copied() {
+                Some("size") if p.len() == 3 => {
+                    let w = num(p[1])? as usize;
+                    let h = num(p[2])? as usize;
+                    mem = Some(SpatialMemory::new(w, h));
+                }
+                Some("pose") if p.len() == 4 => {
+                    let x = p[1].parse().map_err(|_| format!("bad pose: {line}"))?;
+                    let y = p[2].parse().map_err(|_| format!("bad pose: {line}"))?;
+                    let d = p[3].parse().map_err(|_| format!("bad pose: {line}"))?;
+                    pose = Some((x, y, d));
+                }
+                Some("meta") if p.len() == 3 => meta = (num(p[1])?, num(p[2])?),
+                Some("cell") if p.len() == 7 => cells.push((
+                    num(p[1])? as usize,
+                    num(p[2])? as usize,
+                    MapCell {
+                        obj: p[3].parse().map_err(|_| format!("bad cell: {line}"))?,
+                        color: p[4].parse().map_err(|_| format!("bad cell: {line}"))?,
+                        state: p[5].parse().map_err(|_| format!("bad cell: {line}"))?,
+                        seen: p[6].parse().map_err(|_| format!("bad cell: {line}"))?,
+                    },
+                )),
+                Some(_) => return Err(format!("unknown line: {line}")),
+                None => {}
+            }
+        }
+        let mut mem = mem.ok_or("missing size")?;
+        let (x, y, d) = pose.ok_or("missing pose")?;
+        mem.pos = (x, y);
+        mem.dir = d;
+        mem.views = meta.0;
+        mem.dropped = meta.1;
+        for (cx, cy, cell) in cells {
+            if cx >= mem.width || cy >= mem.height {
+                return Err(format!("cell out of bounds: {cx},{cy}"));
+            }
+            mem.cells[cx * mem.height + cy] = cell;
+        }
+        Ok(mem)
+    }
+
+    /// Descriptor from memory, same 10-byte layout as
     /// `world_model::object_descriptor`: direction, then (right, forward,
     /// state) for the nearest remembered key, door and goal. Unlike the view
     /// descriptor it still reports objects that are out of sight.
@@ -549,6 +625,40 @@ mod tests {
         // Facing up: the same remembered goal is now 2 right, 2 behind.
         let d = m.descriptor(3);
         assert_eq!(&d[7..10], &[5, 1, 0]);
+    }
+
+    #[test]
+    fn encode_decode_round_trips_the_map() {
+        let mut m = SpatialMemory::new(16, 16);
+        let mut img = open_view();
+        put(&mut img, 5, 4, OBJ_GOAL, 0);
+        put(&mut img, 3, 5, OBJ_WALL, 0);
+        m.observe(0, (5, 5), &img, 7, 7, 3);
+        let text = m.encode();
+        let r = SpatialMemory::decode(&text).unwrap();
+        assert_eq!(r.width(), m.width());
+        assert_eq!(r.height(), m.height());
+        assert_eq!(r.pos(), m.pos());
+        assert_eq!(r.dir(), m.dir());
+        assert_eq!(r.views(), m.views());
+        assert_eq!(r.known(), m.known());
+        assert_eq!(r.path_to_object(OBJ_GOAL), m.path_to_object(OBJ_GOAL));
+        assert_eq!(r.descriptor(0), m.descriptor(0));
+        for x in 0..16 {
+            for y in 0..16 {
+                assert_eq!(r.cell(x, y), m.cell(x, y));
+            }
+        }
+        // Reload is idempotent.
+        assert_eq!(r.encode(), text);
+    }
+
+    #[test]
+    fn decode_rejects_bad_input() {
+        assert!(SpatialMemory::decode("nope").is_err());
+        assert!(SpatialMemory::decode("spatial v1\npose 0 0 0\n").is_err());
+        let bad_cell = "spatial v1\nsize 2 2\npose 0 0 0\nmeta 0 0\ncell 9 9 1 0 0 1\n";
+        assert!(SpatialMemory::decode(bad_cell).is_err());
     }
 
     #[test]

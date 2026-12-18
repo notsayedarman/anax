@@ -7,7 +7,7 @@ is proven, what is a probe, what is closed as a negative, and what is still open
 
 ## Test state
 
-`cargo test --workspace`: 105 core + 72 env + 2 KV adapter tests pass.
+`cargo test --workspace`: 105 core + 76 env + 2 KV adapter tests pass.
 
 ## Acceptance criteria
 
@@ -36,6 +36,9 @@ is proven, what is a probe, what is closed as a negative, and what is still open
 - Eight-organ pool under 2 GiB VRAM (1967 MiB), all processes exit 0.
 - Hierarchy vs flat: 2.55x fewer evaluations at equal bytes, identical across runs, scaling
   to 4.53x with eight compartments.
+- Spatial compartment: a MiniGrid 2D map saved as a Belief facet in the Mind Image and
+  reloaded with identical cells, pose, descriptor and goal path (`map-image save|load`),
+  ledger OK, `image verify` PASS.
 
 ## Probes (one run, small sample, no final claim)
 
