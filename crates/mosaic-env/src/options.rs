@@ -153,6 +153,10 @@ pub fn bfs_first_step(image: &[u8], width: usize, height: usize, channels: usize
         }
     }
     let mut cur = found?;
+    if cur == (cx, cy) {
+        // Already next to the target: there is no path to rebuild, step toward it.
+        return Some((target.0 - cx, target.1 - cy));
+    }
     while let Some(&p) = prev.get(&cur) {
         if p == (cx, cy) {
             return Some((cur.0 - cx, cur.1 - cy));
@@ -179,6 +183,14 @@ mod bfs_tests {
         let img = open();
         assert_eq!(bfs_first_step(&img, 7, 7, 3, (5, 3)), Some((1, 0)));
         assert_eq!(bfs_first_step(&img, 7, 7, 3, (3, 1)), Some((0, -1)));
+    }
+
+    #[test]
+    fn adjacent_target_still_returns_a_step() {
+        let img = open();
+        // Agent at (3,3): a target next to it has no path to rebuild.
+        assert_eq!(bfs_first_step(&img, 7, 7, 3, (4, 3)), Some((1, 0)));
+        assert_eq!(bfs_first_step(&img, 7, 7, 3, (3, 2)), Some((0, -1)));
     }
 
     #[test]

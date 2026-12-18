@@ -118,18 +118,33 @@ mod tests {
 pub struct LinearQ {
     w: Vec<f32>,
     n_features: usize,
+    n_actions: usize,
     pub alpha: f32,
     pub gamma: f32,
 }
 
 impl LinearQ {
-    pub fn new(n_features: usize, alpha: f32, gamma: f32) -> Self {
-        LinearQ { w: vec![0.0; n_features * 7], n_features, alpha, gamma }
+    pub fn new(n_features: usize, n_actions: usize, alpha: f32, gamma: f32) -> Self {
+        LinearQ {
+            w: vec![0.0; n_features * n_actions],
+            n_features,
+            n_actions,
+            alpha,
+            gamma,
+        }
     }
 
     pub fn value(&self, features: &[f32], action: u8) -> f32 {
+        if action as usize >= self.n_actions {
+            return 0.0;
+        }
         let base = action as usize * self.n_features;
-        features.iter().enumerate().map(|(i, f)| self.w[base + i] * f).sum()
+        features
+            .iter()
+            .take(self.n_features)
+            .enumerate()
+            .map(|(i, f)| self.w[base + i] * f)
+            .sum()
     }
 
     pub fn best_action(&self, features: &[f32], n_actions: usize) -> u8 {
@@ -147,12 +162,15 @@ impl LinearQ {
     }
 
     pub fn update(&mut self, features: &[f32], action: u8, reward: f32, next_features: Option<&[f32]>, n_actions: usize) {
+        if action as usize >= self.n_actions {
+            return;
+        }
         let q = self.value(features, action);
         let bootstrap = next_features.map(|f| self.max_value(f, n_actions)).unwrap_or(0.0);
         let target = reward + self.gamma * bootstrap;
         let delta = self.alpha * (target - q);
         let base = action as usize * self.n_features;
-        for (i, f) in features.iter().enumerate() {
+        for (i, f) in features.iter().take(self.n_features).enumerate() {
             self.w[base + i] += delta * f;
         }
     }
@@ -168,14 +186,14 @@ mod linear_tests {
 
     #[test]
     fn zero_weights_predict_zero() {
-        let q = LinearQ::new(3, 0.1, 0.9);
+        let q = LinearQ::new(3, 7, 0.1, 0.9);
         assert_eq!(q.value(&[1.0, 2.0, 3.0], 2), 0.0);
         assert_eq!(q.best_action(&[1.0, 2.0, 3.0], 7), 0);
     }
 
     #[test]
     fn update_moves_toward_reward() {
-        let mut q = LinearQ::new(2, 0.5, 0.9);
+        let mut q = LinearQ::new(2, 7, 0.5, 0.9);
         let f = [1.0, 0.0];
         q.update(&f, 1, 1.0, None, 7);
         assert!((q.value(&f, 1) - 0.5).abs() < 1e-6);
@@ -185,13 +203,22 @@ mod linear_tests {
 
     #[test]
     fn generalizes_across_similar_features() {
-        let mut q = LinearQ::new(2, 0.5, 0.9);
+        let mut q = LinearQ::new(2, 7, 0.5, 0.9);
         for _ in 0..20 {
             q.update(&[1.0, 0.0], 0, 1.0, None, 7);
         }
         // Similar feature vector shares most of the learned value.
         assert!(q.value(&[0.9, 0.0], 0) > 0.5);
         assert!(q.value(&[1.0, 0.0], 0) > q.value(&[0.0, 1.0], 0));
+    }
+
+    #[test]
+    fn supports_more_actions_and_features_than_the_minigrid_default() {
+        let mut q = LinearQ::new(3, 9, 0.5, 0.9);
+        let f = [1.0, 0.0, 2.0];
+        assert_eq!(q.value(&f, 8), 0.0);
+        q.update(&f, 8, 1.0, None, 9);
+        assert!(q.value(&f, 8) > 0.0);
     }
 }
 

@@ -6,7 +6,7 @@
 //! already known, so the curve shows learning, not first-sight luck.
 
 use crate::Rng;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 /// Stable hash of an observation's latent state: direction + image bytes.
 pub fn state_key(direction: u8, image: &[u8]) -> u64 {
@@ -357,16 +357,28 @@ pub struct NnPrediction {
     pub expected_reward: f32,
 }
 
+/// kNN keeps only this many recent transitions. The exact table is the
+/// long-term memory; this model is the generalizer.
+pub const MAX_NN_ENTRIES: usize = 100_000;
+
+/// `position_weights` scores at most this many recent transitions, so its
+/// pairwise statistic stays bounded (shortcut: a sample, not every entry;
+/// upgrade to an exact streaming estimator if weight precision matters).
+pub const WEIGHT_SAMPLE: usize = 1_000;
+
 /// k-nearest-neighbour transition model over state descriptors. Generalizes
 /// across distinct-but-similar states, which exact-match counting cannot.
 #[derive(Debug, Clone, Default)]
 pub struct NnModel {
-    entries: Vec<NnEntry>,
+    entries: VecDeque<NnEntry>,
 }
 
 impl NnModel {
     pub fn observe(&mut self, state: &[u8], action: u8, next: &[u8], reward: f32) {
-        self.entries.push(NnEntry {
+        if self.entries.len() >= MAX_NN_ENTRIES {
+            self.entries.pop_front();
+        }
+        self.entries.push_back(NnEntry {
             state: state.to_vec(),
             action,
             next: next.to_vec(),
@@ -533,6 +545,15 @@ mod nn_tests {
         assert_eq!(d.observe(&[0], 0, &[1], 0.0), Some(true));
         assert_eq!(d.accuracy(), Some(1.0));
         assert_eq!(d.coverage(), 0.5);
+    }
+
+    #[test]
+    fn nn_memory_is_bounded_to_the_recent_entries() {
+        let mut m = NnModel::default();
+        for i in 0..(MAX_NN_ENTRIES + 10) {
+            m.observe(&[(i % 251) as u8], 0, &[1], 0.0);
+        }
+        assert_eq!(m.len(), MAX_NN_ENTRIES, "memory must not grow without bound");
     }
 }
 
@@ -1003,13 +1024,15 @@ mod structural_tests {
 /// next state agree more often than disagreeing at p does, p gets weight.
 /// Raw Hamming treats every byte as equally important; this measures it.
 pub fn position_weights(model: &NnModel) -> Vec<f32> {
-    let n = model.entries.first().map(|e| e.state.len()).unwrap_or(0);
+    // Bounded recent sample: the pairwise statistic is O(sample^2 * positions).
+    let recent: Vec<&NnEntry> = model.entries.iter().rev().take(WEIGHT_SAMPLE).collect();
+    let n = recent.first().map(|e| e.state.len()).unwrap_or(0);
     let mut weights = vec![0.0f32; n];
     if n == 0 {
         return weights;
     }
     let mut by_action: BTreeMap<u8, Vec<&NnEntry>> = BTreeMap::new();
-    for e in &model.entries {
+    for e in recent {
         by_action.entry(e.action).or_default().push(e);
     }
     let mut groups = 0.0f32;
@@ -1144,6 +1167,23 @@ mod metric_tests {
         let w = position_weights(&m);
         let p = m.predict_weighted(&[0, 99], 0, 1, &w);
         assert_eq!(p.next, Some(vec![1]));
+    }
+
+    #[test]
+    fn position_weights_use_a_bounded_recent_sample() {
+        let mut m = NnModel::default();
+        for i in 0..(WEIGHT_SAMPLE + 100) {
+            m.observe(
+                &[(i % 7) as u8, (i % 13) as u8],
+                (i % 2) as u8,
+                &[(i % 3) as u8],
+                0.0,
+            );
+        }
+        let mut edited = m.clone();
+        // Change only the oldest entry: it is outside the sample window.
+        edited.entries[0].next = vec![9];
+        assert_eq!(position_weights(&m), position_weights(&edited));
     }
 }
 
