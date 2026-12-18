@@ -994,3 +994,47 @@ mod metric_tests {
         assert_eq!(p.next, Some(vec![1]));
     }
 }
+
+/// Order-invariant slot descriptor: the multiset of 3-byte cell tuples in the
+/// 3x3 neighbourhood, sorted. Same cells in any arrangement give the same key,
+/// so it tests whether spatial arrangement matters for prediction.
+pub fn slot_descriptor(direction: u8, image: &[u8], width: usize, height: usize, channels: usize) -> Vec<u8> {
+    let (cx, cy) = (width / 2, height / 2);
+    let mut cells: Vec<[u8; 3]> = Vec::new();
+    for y in cy.saturating_sub(1)..=(cy + 1).min(height.saturating_sub(1)) {
+        for x in cx.saturating_sub(1)..=(cx + 1).min(width.saturating_sub(1)) {
+            let mut cell = [0u8; 3];
+            for c in 0..channels.min(3) {
+                cell[c] = image[(y * width + x) * channels + c];
+            }
+            cells.push(cell);
+        }
+    }
+    cells.sort();
+    let mut out = vec![direction];
+    for cell in cells {
+        out.extend_from_slice(&cell);
+    }
+    out
+}
+
+#[cfg(test)]
+mod slot_tests {
+    use super::*;
+
+    #[test]
+    fn slot_descriptor_is_permutation_invariant() {
+        let mut img = vec![0u8; 7 * 7 * 3];
+        // two distinct cells inside the 3x3 region
+        img[((3 * 7) + 2) * 3] = 5;
+        img[((2 * 7) + 3) * 3] = 9;
+        let a = slot_descriptor(0, &img, 7, 7, 3);
+        // swap the two cells
+        let mut img2 = vec![0u8; 7 * 7 * 3];
+        img2[((3 * 7) + 2) * 3] = 9;
+        img2[((2 * 7) + 3) * 3] = 5;
+        let b = slot_descriptor(0, &img2, 7, 7, 3);
+        assert_eq!(a, b);
+        assert_eq!(a.len(), 1 + 9 * 3);
+    }
+}

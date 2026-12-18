@@ -766,6 +766,7 @@ fn methods_cmd(args: &[String]) {
     let eval: usize = flag(args, "--eval-episodes").and_then(|v| v.parse().ok()).unwrap_or(10);
     let max_steps: usize = flag(args, "--max-steps").and_then(|v| v.parse().ok()).unwrap_or(100);
     let min_support: u32 = flag(args, "--min-support").and_then(|v| v.parse().ok()).unwrap_or(3);
+    let desc_mode = flag(args, "--descriptor").unwrap_or("region").to_string();
     let eval_env_id = flag(args, "--eval-env-id").unwrap_or(env_id);
 
     let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
@@ -783,13 +784,13 @@ fn methods_cmd(args: &[String]) {
             std::process::exit(1)
         });
         for _ in 0..max_steps {
-            let state = region_descriptor(obs.direction, &obs.image, 7, 7, 3);
+            let state = describe(&desc_mode, obs.direction, &obs.image);
             let a = rng.below(ACTIONS) as u8;
             let step = env.step(a).unwrap_or_else(|e| {
                 eprintln!("step: {e}");
                 std::process::exit(1)
             });
-            let next = region_descriptor(step.observation.direction, &step.observation.image, 7, 7, 3);
+            let next = describe(&desc_mode, step.observation.direction, &step.observation.image);
             nn.observe(&state, a, &next, step.reward);
             exact.observe(desc_hash(&state), a, desc_hash(&next), step.reward);
             obs = step.observation;
@@ -835,7 +836,7 @@ fn methods_cmd(args: &[String]) {
             std::process::exit(1)
         });
         for _ in 0..max_steps {
-            let state = region_descriptor(obs.direction, &obs.image, 7, 7, 3);
+            let state = describe(&desc_mode, obs.direction, &obs.image);
             let a = rng.below(ACTIONS) as u8;
             let step = match eval_env.as_mut() {
                 Some(e) => e.step(a),
@@ -845,7 +846,7 @@ fn methods_cmd(args: &[String]) {
                 eprintln!("step: {e}");
                 std::process::exit(1)
             });
-            let next = region_descriptor(step.observation.direction, &step.observation.image, 7, 7, 3);
+            let next = describe(&desc_mode, step.observation.direction, &step.observation.image);
             steps += 1;
             let key = desc_hash(&state);
             let nkey = desc_hash(&next);
@@ -946,4 +947,17 @@ fn learn_cmd(args: &[String]) {
     println!("episodes={episodes} q_entries={} successes={successes} success_rate={:.3}", q.len(), successes as f32 / episodes as f32);
     println!("return_windows(25)={:?}", progress.windows());
     println!("first={:?} last={:?} delta={:?}", progress.first(), progress.last(), progress.delta());
+}
+
+fn describe(mode: &str, direction: u8, image: &[u8]) -> Vec<u8> {
+    use mosaic_env::world_model::{region_descriptor, slot_descriptor};
+    match mode {
+        "slot" => slot_descriptor(direction, image, 7, 7, 3),
+        "full" => {
+            let mut s = vec![direction];
+            s.extend_from_slice(image);
+            s
+        }
+        _ => region_descriptor(direction, image, 7, 7, 3),
+    }
 }

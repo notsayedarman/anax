@@ -291,3 +291,7 @@ timing on a throttled laptop.
   Reading: the learned metric does not meaningfully improve NN, and NN still does not beat
   the exact table (0.874). Third negative on the method-memory question. 3 metric tests
   (37 env tests).
+- L5: order-invariant slot descriptor (sorted multiset of 3x3 cell tuples, permutation
+  invariant by test) vs region descriptor, DoorKey, 20 train / 10 eval episodes:
+  exact 0.874 both; methods 0.831 vs 0.832; NN k=1 0.844 vs 0.841. No meaningful
+  difference: spatial arrangement is not the missing information. 38 env tests.
