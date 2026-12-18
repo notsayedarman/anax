@@ -166,6 +166,10 @@ fn descriptor_state(
             mem.observe(direction, pos, image, 7, 7, 3);
             mem.descriptor_ext(direction)
         }
+        "memory-all" => {
+            mem.observe(direction, pos, image, 7, 7, 3);
+            mem.descriptor_all(direction)
+        }
         "object" => object_descriptor(direction, image, 7, 7, 3),
         "object5" => object_descriptor_for(direction, image, 7, 7, 3, &[5, 4, 8, 6, 7]),
         "region" => region_descriptor(direction, image, 7, 7, 3),

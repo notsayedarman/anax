@@ -366,6 +366,41 @@ impl SpatialMemory {
         self.descriptor_for(direction, &DESCRIPTOR_OBJECTS_EXT)
     }
 
+    /// Descriptor from memory listing every remembered object, not just the
+    /// nearest per type: direction, then (object, color, right, backward,
+    /// count) for each occupied agent-relative bucket, sorted so the order of
+    /// discovery does not matter. Offsets are clipped to the 7x7 window.
+    pub fn descriptor_all(&self, direction: u8) -> Vec<u8> {
+        use std::collections::BTreeMap;
+        let (fx, fy) = forward(direction);
+        let (rx, ry) = (-fy, fx);
+        let mut buckets: BTreeMap<[u8; 4], u32> = BTreeMap::new();
+        for x in 0..self.width as isize {
+            for y in 0..self.height as isize {
+                let c = self.cells[x as usize * self.height + y as usize];
+                if matches!(c.obj, OBJ_UNSEEN | OBJ_EMPTY | OBJ_FLOOR | OBJ_WALL) {
+                    continue;
+                }
+                let (dx, dy) = (x - self.pos.0, y - self.pos.1);
+                let right = dx * rx + dy * ry;
+                let ahead = dx * fx + dy * fy;
+                let key = [
+                    c.obj,
+                    c.color,
+                    (right + 3).clamp(0, 6) as u8,
+                    (-ahead + 3).clamp(0, 6) as u8,
+                ];
+                *buckets.entry(key).or_default() += 1;
+            }
+        }
+        let mut out = vec![direction];
+        for (k, count) in buckets {
+            out.extend_from_slice(&k);
+            out.push(count.min(255) as u8);
+        }
+        out
+    }
+
     fn descriptor_for(&self, direction: u8, targets: &[u8]) -> Vec<u8> {
         let (fx, fy) = forward(direction);
         let (rx, ry) = (-fy, fx);
@@ -660,6 +695,50 @@ mod tests {
         assert_eq!(&ext[..10], &base[..], "first slots identical");
         assert_eq!(&ext[10..13], &[5, 2, 0], "ball: right 2, ahead 1");
         assert_eq!(&ext[13..16], &[6, 3, 0], "box: right 3, ahead 0");
+    }
+
+    #[test]
+    fn descriptor_all_lists_every_remembered_object() {
+        let mut m = SpatialMemory::new(16, 16);
+        let mut img = open_view();
+        put(&mut img, 5, 4, OBJ_GOAL, 0); // global (3, 3)
+        put(&mut img, 5, 5, OBJ_BALL, 0); // global (2, 3)
+        put(&mut img, 6, 6, OBJ_BOX, 0); // global (1, 4)
+        m.observe(0, (1, 1), &img, 7, 7, 3);
+        // Facing right, sorted by (object, color, right, backward):
+        let d = m.descriptor_all(0);
+        assert_eq!(d[0], 0);
+        assert_eq!(
+            &d[1..],
+            &[
+                6, 0, 5, 2, 1, // ball at (2,3): right 2, backward -1
+                7, 0, 6, 3, 1, // box at (1,4): right 3, backward -3
+                8, 0, 5, 1, 1, // goal at (3,3): right 2, backward -2
+            ]
+        );
+        // Turning around keeps the same objects and count.
+        let d2 = m.descriptor_all(2);
+        assert_eq!(d2.len(), d.len());
+        // Walls and empty cells are never listed.
+        assert!(
+            !(1..d.len())
+                .step_by(5)
+                .any(|i| matches!(d[i], OBJ_WALL | OBJ_EMPTY | OBJ_FLOOR))
+        );
+    }
+
+    #[test]
+    fn descriptor_all_survives_the_object_leaving_the_view() {
+        let mut m = SpatialMemory::new(16, 16);
+        let mut img = open_view();
+        put(&mut img, 5, 4, OBJ_GOAL, 0);
+        m.observe(0, (1, 1), &img, 7, 7, 3);
+        m.observe(2, (1, 1), &open_view(), 7, 7, 3); // goal now behind
+        let d = m.descriptor_all(2);
+        assert!(
+            d.windows(5).any(|w| w[0] == OBJ_GOAL),
+            "goal still listed: {d:?}"
+        );
     }
 
     #[test]

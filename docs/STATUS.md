@@ -72,6 +72,12 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   extended descriptor is byte-identical to the base one; on MemoryS13 memory5 0.422 vs
   object5 0.475 is worse. Memory wins 2 of 6 here vs 3 of 6 for the base pair: the extension
   does not fix the negative.
+- All-object descriptor (`memory-all`: every remembered object in sorted agent-relative
+  buckets), three seeds x ten episodes, seven envs
+  (`reports/spatial-memory-20261218-203153`): wins against the view descriptor on 1 of 7
+  envs (the nearest-per-type memory wins 3 of 7) and falls to 0.171 on LockedRoom from
+  0.551. Listing every object hurts: the descriptor gets longer and more states fall
+  inside the same Hamming radius.
 
 ## Closed as negatives (documented, not hidden)
 
