@@ -1145,7 +1145,7 @@ fn methods_cmd(args: &[String]) {
 
 fn learn_cmd(args: &[String]) {
     use mosaic_env::qlearning::{LinearQ, QTable};
-    use mosaic_env::world_model::{desc_hash, region_descriptor};
+    use mosaic_env::world_model::desc_hash;
     use mosaic_env::{LearningProgress, MiniGrid, Rng};
 
     let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-DoorKey-5x5-v0");
@@ -1424,7 +1424,7 @@ fn assimilate_text_cmd(args: &[String]) {
 fn learn_multi_cmd(args: &[String]) {
     use mosaic_env::controller::Controller;
     use mosaic_env::qlearning::QTable;
-    use mosaic_env::world_model::{desc_hash, region_descriptor};
+    use mosaic_env::world_model::desc_hash;
     use mosaic_env::{MiniGrid, Rng};
 
     let ids: Vec<String> = flag(args, "--env-ids")
@@ -1567,7 +1567,7 @@ fn apply_text_cmd(args: &[String]) {
 }
 
 fn learn_options_cmd(args: &[String]) {
-    use mosaic_env::options::{bfs_first_step, parse_objects, primitive_toward, GO_DOOR, GO_GOAL, GO_KEY, OPTIONS};
+    use mosaic_env::options::{bfs_first_step, parse_objects, GO_DOOR, GO_GOAL, GO_KEY, OPTIONS};
     use mosaic_env::qlearning::QTable;
     use mosaic_env::world_model::{desc_hash, object_descriptor};
     use mosaic_env::{LearningProgress, MiniGrid, Rng};
