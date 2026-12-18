@@ -799,6 +799,7 @@ fn methods_cmd(args: &[String]) {
         }
     }
     let structural = args.iter().any(|a| a == "--structural");
+    let weights = mosaic_env::world_model::position_weights(&nn);
     let mem = if structural {
         // Region descriptor: 1 direction byte + 9 cells of 3 bytes.
         let mut groups: Vec<Vec<usize>> = vec![vec![0usize]];
@@ -813,6 +814,8 @@ fn methods_cmd(args: &[String]) {
     let (mut en, mut ec) = (0u64, 0u64);
     let (mut mn, mut mc) = (0u64, 0u64);
     let (mut kn, mut kc) = (0u64, 0u64);
+    let (mut wn, mut wc) = (0u64, 0u64);
+    let nn_k: usize = flag(args, "--nn-k").and_then(|v| v.parse().ok()).unwrap_or(1);
     let mut steps = 0u64;
     let mut eval_env = if eval_env_id == env_id {
         None
@@ -858,10 +861,16 @@ fn methods_cmd(args: &[String]) {
                     mc += 1;
                 }
             }
-            if let Some(p) = nn.predict(&state, a, 1).next {
+            if let Some(p) = nn.predict(&state, a, nn_k).next {
                 kn += 1;
                 if p == next {
                     kc += 1;
+                }
+            }
+            if let Some(p) = nn.predict_weighted(&state, a, nn_k, &weights).next {
+                wn += 1;
+                if p == next {
+                    wc += 1;
                 }
             }
             obs = step.observation;
@@ -875,6 +884,7 @@ fn methods_cmd(args: &[String]) {
     println!("exact:   n={en} acc={:?} coverage={:.3}", ratio(ec, en), en as f32 / steps as f32);
     println!("methods: n={mn} acc={:?} coverage={:.3}", ratio(mc, mn), mn as f32 / steps as f32);
     println!("nn(k=1): n={kn} acc={:?} coverage={:.3}", ratio(kc, kn), kn as f32 / steps as f32);
+    println!("nn_weighted(k=1): n={wn} acc={:?} coverage={:.3}", ratio(wc, wn), wn as f32 / steps as f32);
 }
 
 fn learn_cmd(args: &[String]) {

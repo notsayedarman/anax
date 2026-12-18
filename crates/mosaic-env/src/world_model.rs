@@ -870,3 +870,127 @@ mod structural_tests {
         assert_eq!(bytewise.predict(&[0, 7, 5], 0).unwrap().mask, vec![true, false, true]);
     }
 }
+
+/// Per-position informativeness weights learned from the transition table.
+///
+/// For every pair of same-action entries: if agreeing at position p makes the
+/// next state agree more often than disagreeing at p does, p gets weight.
+/// Raw Hamming treats every byte as equally important; this measures it.
+pub fn position_weights(model: &NnModel) -> Vec<f32> {
+    let n = model.entries.first().map(|e| e.state.len()).unwrap_or(0);
+    let mut weights = vec![0.0f32; n];
+    if n == 0 {
+        return weights;
+    }
+    let mut by_action: BTreeMap<u8, Vec<&NnEntry>> = BTreeMap::new();
+    for e in &model.entries {
+        by_action.entry(e.action).or_default().push(e);
+    }
+    let mut groups = 0.0f32;
+    for entries in by_action.values() {
+        if entries.len() < 2 {
+            continue;
+        }
+        groups += 1.0;
+        let mut same = vec![0u64; n];
+        let mut same_next = vec![0u64; n];
+        let mut diff = vec![0u64; n];
+        let mut diff_next = vec![0u64; n];
+        for i in 0..entries.len() {
+            for j in i + 1..entries.len() {
+                let next_same = entries[i].next == entries[j].next;
+                for p in 0..n {
+                    if entries[i].state[p] == entries[j].state[p] {
+                        same[p] += 1;
+                        if next_same {
+                            same_next[p] += 1;
+                        }
+                    } else {
+                        diff[p] += 1;
+                        if next_same {
+                            diff_next[p] += 1;
+                        }
+                    }
+                }
+            }
+        }
+        for p in 0..n {
+            let a = if same[p] > 0 { same_next[p] as f32 / same[p] as f32 } else { 0.0 };
+            let b = if diff[p] > 0 { diff_next[p] as f32 / diff[p] as f32 } else { 0.0 };
+            weights[p] += (a - b).max(0.0);
+        }
+    }
+    if groups > 0.0 {
+        for w in &mut weights {
+            *w /= groups;
+        }
+    }
+    weights
+}
+
+/// Hamming distance with per-position weights.
+pub fn weighted_hamming(a: &[u8], b: &[u8], w: &[f32]) -> f32 {
+    a.iter().zip(b).enumerate().map(|(i, (x, y))| if x != y { w.get(i).copied().unwrap_or(1.0) } else { 0.0 }).sum()
+}
+
+impl NnModel {
+    /// k-NN with a learned metric instead of unweighted Hamming.
+    pub fn predict_weighted(&self, state: &[u8], action: u8, k: usize, w: &[f32]) -> NnPrediction {
+        let mut candidates: Vec<(f32, &NnEntry)> = self
+            .entries
+            .iter()
+            .filter(|e| e.action == action)
+            .map(|e| (weighted_hamming(state, &e.state, w), e))
+            .collect();
+        if candidates.is_empty() {
+            return NnPrediction { next: None, confidence: 0.0, expected_reward: 0.0 };
+        }
+        candidates.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+        candidates.truncate(k.max(1));
+        let total = candidates.len() as f32;
+        let mut counts: BTreeMap<&[u8], usize> = BTreeMap::new();
+        let mut reward = 0.0;
+        for (_, e) in &candidates {
+            *counts.entry(e.next.as_slice()).or_default() += 1;
+            reward += e.reward;
+        }
+        let (next, count) = counts.into_iter().max_by_key(|(_, c)| *c).unwrap();
+        NnPrediction { next: Some(next.to_vec()), confidence: count as f32 / total, expected_reward: reward / total }
+    }
+}
+
+#[cfg(test)]
+mod metric_tests {
+    use super::*;
+
+    #[test]
+    fn weights_favor_predictive_positions() {
+        let mut m = NnModel::default();
+        // Position 0 determines the next state; position 1 is noise.
+        for i in 0..10u8 {
+            let next = if i % 2 == 0 { vec![1u8] } else { vec![2u8] };
+            m.observe(&[i % 2, i], 0, &next, 0.0);
+        }
+        let w = position_weights(&m);
+        assert!(w[0] > w[1], "position 0 must outweigh noise: {w:?}");
+    }
+
+    #[test]
+    fn weighted_hamming_respects_weights() {
+        let w = vec![10.0f32, 0.0];
+        assert_eq!(weighted_hamming(&[1, 1], &[2, 1], &w), 10.0);
+        assert_eq!(weighted_hamming(&[1, 1], &[1, 2], &w), 0.0);
+    }
+
+    #[test]
+    fn weighted_prediction_beats_noise() {
+        let mut m = NnModel::default();
+        for i in 0..10u8 {
+            let next = if i % 2 == 0 { vec![1u8] } else { vec![2u8] };
+            m.observe(&[i % 2, i], 0, &next, 0.0);
+        }
+        let w = position_weights(&m);
+        let p = m.predict_weighted(&[0, 99], 0, 1, &w);
+        assert_eq!(p.next, Some(vec![1]));
+    }
+}

@@ -282,3 +282,12 @@ timing on a throttled laptop.
   the one-heavy-hot rule is real.
 - GSM8K three runs folded: 0.65/0.65/0.65, spread 0.00. All five repeated benchmarks now
   have three runs, all deterministic at temp 0.
+- Learned position metric (`position_weights`: per-byte informativeness from same-action
+  entry pairs, weighted Hamming NN). DoorKey-5x5, train 20 episodes, eval 10 unseen:
+  - k=1: weighted 0.841 = plain 0.841
+  - k=3: 0.832 = 0.832
+  - k=5: 0.829 = 0.829
+  - k=10: 0.838 vs 0.835 (within noise)
+  Reading: the learned metric does not meaningfully improve NN, and NN still does not beat
+  the exact table (0.874). Third negative on the method-memory question. 3 metric tests
+  (37 env tests).
