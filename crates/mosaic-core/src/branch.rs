@@ -122,15 +122,24 @@ impl BranchStore {
         self.branches.get(id)
     }
 
-    /// Effective facets of a branch: base compartments with the overlay applied.
+    /// Effective facets of a branch: base compartments with the overlay applied,
+    /// then each ancestor's overlay from the root down.
     pub fn view(&self, id: &str) -> Result<BTreeMap<String, Vec<Facet>>, BranchError> {
-        let b = self
-            .branches
-            .get(id)
-            .ok_or_else(|| BranchError::Unknown(id.into()))?;
+        let mut chain: Vec<&Branch> = Vec::new();
+        let mut cur = Some(id.to_string());
+        while let Some(cid) = cur {
+            let b = self
+                .branches
+                .get(&cid)
+                .ok_or_else(|| BranchError::Unknown(cid.clone()))?;
+            cur = b.parent.clone();
+            chain.push(b);
+        }
         let mut view = self.base.compartments.clone();
-        for (name, facets) in &b.overlay {
-            view.entry(name.clone()).or_default().extend(facets.clone());
+        for b in chain.iter().rev() {
+            for (name, facets) in &b.overlay {
+                view.entry(name.clone()).or_default().extend(facets.clone());
+            }
         }
         Ok(view)
     }
@@ -214,6 +223,26 @@ mod tests {
         assert_eq!(
             s.fork("a", Some("nope".into())),
             Err(BranchError::Unknown("nope".into()))
+        );
+    }
+
+    #[test]
+    fn fork_inherits_parent_overlay() {
+        let mut s = BranchStore::new(base());
+        s.fork("a", None).unwrap();
+        s.write("a", "beliefs", facet(1, "x")).unwrap();
+        s.fork("b", Some("a".into())).unwrap();
+        assert_eq!(
+            s.view("b").unwrap()["beliefs"].len(),
+            1,
+            "a branch forked from a must see the parent's memory"
+        );
+        s.write("b", "beliefs", facet(2, "y")).unwrap();
+        assert_eq!(s.view("b").unwrap()["beliefs"].len(), 2);
+        assert_eq!(
+            s.view("a").unwrap()["beliefs"].len(),
+            1,
+            "the child's write stays in the child"
         );
     }
 }

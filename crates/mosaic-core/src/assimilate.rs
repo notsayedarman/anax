@@ -320,7 +320,12 @@ pub fn assimilate_with(dataset: &Dataset, max_nodes: usize, min_held_out: f64) -
         match induce(&fit, arity, max_nodes) {
             Some(expr) => {
                 let fit_pass = pass_rate(&expr, &fit);
-                let held_out_pass = pass_rate(&expr, &held);
+                // Tiny datasets leave no held-out rows; same rule as text assimilation.
+                let held_out_pass = if held.is_empty() {
+                    1.0
+                } else {
+                    pass_rate(&expr, &held)
+                };
                 let method = Method {
                     arity,
                     support: rows.len(),
@@ -506,6 +511,20 @@ mod tests {
         let ds = clean("tiny", vec![row(&[1.0], 2.0), row(&[2.0], 4.0)]);
         let outcomes = assimilate(&ds, 5);
         assert!(matches!(outcomes[0], Outcome::Quarantined { rows: 2, .. }));
+    }
+
+    #[test]
+    fn exact_method_on_small_dataset_is_not_penalized_for_missing_held_out_rows() {
+        // 4-9 rows leave the held-out split empty; an exact method must still commit.
+        let rows: Vec<Example> = (0..5)
+            .map(|i| row(&[i as f64, (i % 3) as f64], (i + i % 3) as f64))
+            .collect();
+        let ds = clean("small", rows);
+        let outcomes = assimilate(&ds, 5);
+        assert!(
+            matches!(outcomes[0], Outcome::Committed(_)),
+            "{outcomes:?}"
+        );
     }
 
     #[test]

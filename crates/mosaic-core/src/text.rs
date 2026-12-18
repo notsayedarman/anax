@@ -66,6 +66,10 @@ impl TextMethod {
     }
 
     pub fn parse(text: &str) -> Option<Self> {
+        // Strip the tag and exactly one closing bracket: the operand itself may end with ']'.
+        let inner = |p: &str, tag: &str| -> Option<String> {
+            p.strip_prefix(tag)?.strip_suffix(']').map(str::to_string)
+        };
         let mut ops = Vec::new();
         for part in text.split(" | ") {
             let op = match part {
@@ -74,19 +78,15 @@ impl TextMethod {
                 "trim" => TextOp::Trim,
                 "reverse" => TextOp::Reverse,
                 p if p.starts_with("strip_prefix[") => {
-                    TextOp::StripPrefix(p["strip_prefix[".len()..].trim_end_matches(']').into())
+                    TextOp::StripPrefix(inner(p, "strip_prefix[")?)
                 }
                 p if p.starts_with("strip_suffix[") => {
-                    TextOp::StripSuffix(p["strip_suffix[".len()..].trim_end_matches(']').into())
+                    TextOp::StripSuffix(inner(p, "strip_suffix[")?)
                 }
-                p if p.starts_with("add_prefix[") => {
-                    TextOp::AddPrefix(p["add_prefix[".len()..].trim_end_matches(']').into())
-                }
-                p if p.starts_with("add_suffix[") => {
-                    TextOp::AddSuffix(p["add_suffix[".len()..].trim_end_matches(']').into())
-                }
+                p if p.starts_with("add_prefix[") => TextOp::AddPrefix(inner(p, "add_prefix[")?),
+                p if p.starts_with("add_suffix[") => TextOp::AddSuffix(inner(p, "add_suffix[")?),
                 p if p.starts_with("replace[") => {
-                    let inner = p["replace[".len()..].trim_end_matches(']');
+                    let inner = p.strip_prefix("replace[")?.strip_suffix(']')?;
                     let (a, b) = inner.split_once("->")?;
                     TextOp::Replace(a.into(), b.into())
                 }
@@ -293,6 +293,20 @@ mod tests {
         ]);
         assert_eq!(TextMethod::parse(&m.to_text()).unwrap(), m);
         assert_eq!(TextMethod::parse("bogus").is_none(), true);
+    }
+
+    #[test]
+    fn operands_with_closing_brackets_roundtrip() {
+        for op in [
+            TextOp::AddSuffix("]".into()),
+            TextOp::StripPrefix("]x".into()),
+            TextOp::Replace("a".into(), "]".into()),
+        ] {
+            let m = TextMethod(vec![op]);
+            let parsed = TextMethod::parse(&m.to_text()).expect(&m.to_text());
+            assert_eq!(parsed, m, "{}", m.to_text());
+            assert_eq!(parsed.apply("x"), m.apply("x"));
+        }
     }
 
     #[test]

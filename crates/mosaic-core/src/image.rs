@@ -20,7 +20,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::io;
+use std::io::{self, Write};
 use std::path::Path;
 
 const MAGIC: &[u8; 8] = b"MOSAIC1\0";
@@ -36,6 +36,15 @@ fn fnv1a(bytes: &[u8]) -> u64 {
         h = h.wrapping_mul(0x100000001b3);
     }
     h
+}
+
+/// Path of the i-th most recent backup image (0 is `.mosaic.old`).
+fn backup_path(path: &Path, index: usize) -> std::path::PathBuf {
+    if index == 0 {
+        path.with_extension("mosaic.old")
+    } else {
+        path.with_extension(format!("mosaic.old.{index}"))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -395,21 +404,64 @@ impl MindImage {
         Ok(image)
     }
 
-    /// Write atomically: temp file, swap, previous image kept read-only as `.mosaic.old`.
+    /// Write atomically and durably: temp file, fsync, rotate the old image by
+    /// policy, then one rename over the path. The path always names a complete
+    /// image: a crash leaves either the old or the new version there.
     pub fn save_atomic(&self, path: &Path) -> io::Result<()> {
-        let tmp = path.with_extension("mosaic.tmp");
-        std::fs::write(&tmp, self.encode())?;
-        if path.exists() {
-            let old = path.with_extension("mosaic.old");
-            if old.exists() {
-                std::fs::remove_file(&old)?;
-            }
-            std::fs::rename(path, &old)?;
-            let mut perms = std::fs::metadata(&old)?.permissions();
-            perms.set_readonly(true);
-            std::fs::set_permissions(&old, perms)?;
+        let tmp = path.with_extension(format!("mosaic.tmp.{}", std::process::id()));
+        {
+            let mut f = std::fs::File::create(&tmp)?;
+            f.write_all(&self.encode())?;
+            f.sync_all()?;
         }
-        std::fs::rename(&tmp, path)
+        let sealed = if path.exists() {
+            self.rotate_old(path)?;
+            (self.policy.keep_old_images > 0).then(|| backup_path(path, 0))
+        } else {
+            None
+        };
+        std::fs::rename(&tmp, path)?;
+        if let Some(old) = sealed {
+            // Seal the backup only: the live path now points at the new file.
+            if let Ok(meta) = std::fs::metadata(&old) {
+                let mut perms = meta.permissions();
+                perms.set_readonly(true);
+                let _ = std::fs::set_permissions(&old, perms);
+            }
+        }
+        let dir = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        if let Ok(d) = std::fs::File::open(dir) {
+            let _ = d.sync_all();
+        }
+        Ok(())
+    }
+
+    /// Keep at most `policy.keep_old_images` previous images, newest at `.old`.
+    /// Work is bounded by the backups that exist on disk.
+    fn rotate_old(&self, path: &Path) -> io::Result<()> {
+        let keep = self.policy.keep_old_images as usize;
+        let mut n = 0usize;
+        while backup_path(path, n).exists() {
+            n += 1;
+        }
+        for i in (0..n).rev() {
+            if i + 1 < keep {
+                std::fs::rename(backup_path(path, i), backup_path(path, i + 1))?;
+            } else {
+                std::fs::remove_file(backup_path(path, i))?;
+            }
+        }
+        if keep == 0 {
+            return Ok(());
+        }
+        // Link, not move: the live path keeps existing until the final rename.
+        if std::fs::hard_link(path, backup_path(path, 0)).is_err() {
+            std::fs::copy(path, backup_path(path, 0))?;
+        }
+        Ok(())
     }
 
     pub fn load(path: &Path) -> Result<Self, ImageError> {
@@ -518,6 +570,48 @@ mod tests {
         assert!(std::fs::metadata(&old).unwrap().permissions().readonly());
         assert_eq!(MindImage::load(&path).unwrap().identity.version, 2);
         assert_eq!(MindImage::load(&old).unwrap().identity.version, 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn old_image_retention_follows_policy() {
+        let dir = std::env::temp_dir().join(format!("mosaic-policy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let path = dir.join("none.mosaic");
+        let mut img = demo();
+        img.policy.keep_old_images = 0;
+        img.save_atomic(&path).unwrap();
+        img.identity.version = 2;
+        img.append_ledger("resave", "v2");
+        img.save_atomic(&path).unwrap();
+        assert!(
+            !path.with_extension("mosaic.old").exists(),
+            "policy 0 must keep no old image"
+        );
+
+        let path = dir.join("two.mosaic");
+        let mut img = demo();
+        img.policy.keep_old_images = 2;
+        for v in 1..=3u64 {
+            img.identity.version = v;
+            img.append_ledger("v", v.to_string());
+            img.save_atomic(&path).unwrap();
+        }
+        assert_eq!(
+            MindImage::load(&path.with_extension("mosaic.old"))
+                .unwrap()
+                .identity
+                .version,
+            2
+        );
+        assert_eq!(
+            MindImage::load(&path.with_extension("mosaic.old.1"))
+                .unwrap()
+                .identity
+                .version,
+            1
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -45,9 +45,11 @@ pub struct Residency {
 
 impl Residency {
     fn uses_vram(&self) -> bool {
+        // A transfer keeps its source replica alive until it completes:
+        // a device copy still occupies VRAM while moving back to the host.
         matches!(
             self.replica,
-            Replica::Device | Replica::Mirrored | Replica::InTransfer { to_device: true }
+            Replica::Device | Replica::Mirrored | Replica::InTransfer { .. }
         )
     }
 }
@@ -359,6 +361,31 @@ mod tests {
         );
         t.drop_device_replica(&h).unwrap();
         assert_eq!(t.write(&h), Ok(()));
+    }
+
+    #[test]
+    fn host_transfer_keeps_vram_reserved() {
+        let mut t = table();
+        let a = t.admit("a", 1400).unwrap();
+        t.load_to_host(&a).unwrap();
+        t.begin_transfer_to_device(&a).unwrap();
+        t.complete_transfer(&a).unwrap();
+        t.drop_host_replica(&a).unwrap();
+        t.begin_transfer_to_host(&a).unwrap();
+        assert_eq!(
+            t.used_vram_mib(),
+            1400,
+            "the device copy still exists during the transfer"
+        );
+        let b = t.admit("b", 200).unwrap();
+        t.load_to_host(&b).unwrap();
+        assert_eq!(
+            t.begin_transfer_to_device(&b),
+            Err(ResidencyError::Budget(BudgetError::ExceedsBudget {
+                required_mib: 1600,
+                available_mib: 1536
+            }))
+        );
     }
 
     #[test]

@@ -59,8 +59,9 @@ pub struct TensorInfo {
 }
 
 impl TensorInfo {
-    pub fn elements(&self) -> u64 {
-        self.dims.iter().product()
+    /// Element count, or none when the dimensions overflow.
+    pub fn elements(&self) -> Option<u64> {
+        self.dims.iter().try_fold(1u64, |acc, d| acc.checked_mul(*d))
     }
     pub fn type_name(&self) -> &'static str {
         match self.ty {
@@ -264,11 +265,14 @@ impl Gguf {
         let info = self
             .tensor(name)
             .ok_or_else(|| GgufError::UnknownTensor(name.into()))?;
-        let n = info.elements() as usize;
-        let start = self.data_start + info.offset as usize;
+        let n = usize::try_from(info.elements().ok_or(GgufError::Truncated)?)
+            .map_err(|_| GgufError::Truncated)?;
+        let offset = usize::try_from(info.offset).map_err(|_| GgufError::Truncated)?;
+        let start = self.data_start.checked_add(offset).ok_or(GgufError::Truncated)?;
         match info.ty {
             0 => {
-                let end = start.checked_add(n * 4).ok_or(GgufError::Truncated)?;
+                let bytes = n.checked_mul(4).ok_or(GgufError::Truncated)?;
+                let end = start.checked_add(bytes).ok_or(GgufError::Truncated)?;
                 let raw = self.data.get(start..end).ok_or(GgufError::Truncated)?;
                 Ok(raw
                     .chunks_exact(4)
@@ -276,7 +280,8 @@ impl Gguf {
                     .collect())
             }
             1 => {
-                let end = start.checked_add(n * 2).ok_or(GgufError::Truncated)?;
+                let bytes = n.checked_mul(2).ok_or(GgufError::Truncated)?;
+                let end = start.checked_add(bytes).ok_or(GgufError::Truncated)?;
                 let raw = self.data.get(start..end).ok_or(GgufError::Truncated)?;
                 Ok(raw
                     .chunks_exact(2)
@@ -356,5 +361,41 @@ mod tests {
         assert_eq!(f16_to_f32(0x3c00), 1.0);
         assert_eq!(f16_to_f32(0xc000), -2.0);
         assert_eq!(f16_to_f32(0x7c00), f32::INFINITY);
+    }
+
+    /// One tensor `w` with the given dims, type and offset, then raw f32 data.
+    fn gguf_with_tensor(dims: &[u64], ty: u32, offset: u64, data: &[f32]) -> Vec<u8> {
+        let mut b = Vec::new();
+        b.extend_from_slice(MAGIC);
+        b.extend_from_slice(&3u32.to_le_bytes());
+        b.extend_from_slice(&1u64.to_le_bytes()); // tensors
+        b.extend_from_slice(&0u64.to_le_bytes()); // kvs
+        b.extend_from_slice(&(1u64).to_le_bytes());
+        b.extend_from_slice(b"w");
+        b.extend_from_slice(&(dims.len() as u32).to_le_bytes());
+        for d in dims {
+            b.extend_from_slice(&d.to_le_bytes());
+        }
+        b.extend_from_slice(&ty.to_le_bytes());
+        b.extend_from_slice(&offset.to_le_bytes());
+        while b.len() % 32 != 0 {
+            b.push(0);
+        }
+        for v in data {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        b
+    }
+
+    #[test]
+    fn oversized_dimensions_are_rejected_not_overflowed() {
+        let g = Gguf::parse(gguf_with_tensor(&[u64::MAX, 2], 0, 0, &[1.0])).unwrap();
+        assert_eq!(g.tensor_f32("w").unwrap_err(), GgufError::Truncated);
+    }
+
+    #[test]
+    fn oversized_offset_is_rejected_not_overflowed() {
+        let g = Gguf::parse(gguf_with_tensor(&[2], 0, u64::MAX, &[1.0, 2.0])).unwrap();
+        assert_eq!(g.tensor_f32("w").unwrap_err(), GgufError::Truncated);
     }
 }

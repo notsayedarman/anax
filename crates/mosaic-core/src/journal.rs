@@ -132,12 +132,19 @@ pub fn save_durable(image: &MindImage, path: &Path) -> std::io::Result<()> {
     journal.truncate()
 }
 
-/// Durable open: replay a pending journal record if present, else load the image.
+/// Durable open: replay a pending journal record if it is newer than the image.
 pub fn open_durable(path: &Path) -> Result<MindImage, ImageError> {
-    if let Some(img) = Journal::beside(path).latest()? {
-        return Ok(img);
+    let pending = Journal::beside(path).latest()?;
+    let image = MindImage::load(path);
+    match (pending, image) {
+        (Some(j), Ok(i)) => Ok(if j.identity.version > i.identity.version {
+            j
+        } else {
+            i
+        }),
+        (Some(j), Err(_)) => Ok(j),
+        (None, image) => image,
     }
-    MindImage::load(path)
 }
 
 #[cfg(test)]
@@ -197,6 +204,17 @@ mod tests {
         image(1).save_atomic(&path).unwrap();
         // Simulate a crash after step 1: journal has the newer state, image is old.
         Journal::beside(&path).append(&image(2)).unwrap();
+        assert_eq!(open_durable(&path).unwrap().identity.version, 2);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn newer_image_wins_over_a_stale_journal_record() {
+        let d = tmpdir();
+        let path = d.join("mind.mosaic");
+        image(2).save_atomic(&path).unwrap();
+        // A crash before truncation left an older record behind.
+        Journal::beside(&path).append(&image(1)).unwrap();
         assert_eq!(open_durable(&path).unwrap().identity.version, 2);
         std::fs::remove_dir_all(&d).unwrap();
     }
