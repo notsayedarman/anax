@@ -30,6 +30,13 @@ Model: granite-4.0-h-1b Q4_K_M, 856 MiB, 1.46B params (llama-bench).
 Trivial baseline per run: random choice 0.25 for the MCQ probes; GSM8K has no trivial
 baseline yet.
 
+## Supplementary benchmarks (beyond the contract's 15)
+
+| Benchmark | Status | Result | Command / artifact |
+|---|---|---|---|
+| SVAMP (maths word problems) | measured probe | 0.825 (33/40, 0-shot, 256 new tokens) | `scripts/eval_mcq.py --benchmark svamp --n 40 ...` -> `reports/eval-svamp-20261218-142529` |
+| Arithmetic battery through the Mind Image | measured | 300/300 exact: small ints, large ints, negatives, decimals (75 each) | `ask` on `mind-nemotron.mosaic`; method `(add v0 v1)` |
+
 ## Seeded repeats
 
 - MMLU: three runs, 0.40 / 0.40 / 0.40, spread 0.00 (`scripts/repeat_probe.sh 3`).
