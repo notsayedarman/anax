@@ -23,7 +23,7 @@ on top of Compact Mosaic, not a replacement for it.
 | World model | (state, action) -> next state, reward, uncertainty | Count table + k-NN + hybrid |
 | Method memory | Compress transitions into executable rules | Mask induction: no gain yet |
 | Policy learner | Act from value estimates | Tabular Q-learning (Empty-5x5 learns) |
-| Metacognitive controller | Choose what to learn next | Not implemented |
+| Metacognitive controller | Choose what to learn next | Implemented: windowed progress scheduler (L6) |
 | Experiment manager | Hypothesis -> authorized experiment -> outcome | Planner + gate exist; record schema below |
 | Consolidation | Promote verified experience, decay the rest | Image journal + chambers exist |
 | Evaluation | Learning curves, transfer, compression | `LearningProgress`, bucket accuracy |
