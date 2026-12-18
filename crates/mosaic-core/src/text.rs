@@ -211,21 +211,8 @@ pub fn assimilate_text(
 ) -> (bool, f64) {
     let (fit, held) = split_text(rows);
     let Some(method) = induce_text(&fit, max_ops) else {
-        let id = image.ledger.len() as u64 + 1;
-        image.add_facet(
-            "quarantine",
-            Facet {
-                id,
-                kind: FacetKind::Skill,
-                name: format!("{dataset}/text{id}"),
-                content: "no method within search bound".into(),
-                verified: false,
-            },
-        );
-        image.append_ledger(
-            "assimilate.quarantine",
-            format!("dataset={dataset} text reason=no method"),
-        );
+        // Nothing was learned: the ledger records the miss; the image stores no noise.
+        image.append_ledger("assimilate.no_method", format!("dataset={dataset} text reason=no method"));
         return (false, 0.0);
     };
     let pass = if held.is_empty() {
@@ -326,7 +313,8 @@ mod tests {
         let nonsense = rows(&[("a", "zzz"), ("b", "qqq"), ("c", "vvv"), ("d", "www")]);
         let (ok2, _) = assimilate_text(&mut img2, "noise", &nonsense, 1);
         assert!(!ok2);
-        assert_eq!(img2.compartments["quarantine"].len(), 1);
+        assert!(!img2.compartments.contains_key("quarantine"), "nothing learned must not become a facet");
+        assert_eq!(img2.ledger.len(), 1, "the miss is recorded in the ledger");
     }
 
     #[test]
