@@ -56,7 +56,7 @@ contradictions side by side.
 | L3 | Does Q-learning with curiosity solve DoorKey? | **Killed 2026-12-18**: 2000 episodes, 4 successes (0.002), return windows flat at 0.0 with isolated spikes - no rising trend |
 | L4 | Does a multi-task family (DoorKey 5x5/6x6/8x8) reward compositional methods? | No transfer gain over exact |
 | L5 | Does an object-centric slot descriptor beat raw region bytes for NN? | **Killed 2026-12-18**: no accuracy gain (0.844 vs 0.841) |
-| L6 | Does the metacognitive controller improve learning progress per step? | Not better than round-robin tasks |
+| L6 | Does the metacognitive controller improve learning progress per step? | Partial: runs, but improvement-greedy starves hard tasks (299/1 split) - needs a revisit term; round-robin comparison pending |
 
 ## Evaluation of "learning", not just accuracy
 

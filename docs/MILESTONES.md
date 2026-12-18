@@ -308,3 +308,7 @@ timing on a throttled laptop.
 - L3 killed: DoorKey with curiosity, 2000 episodes -> 4 successes (0.002), return windows
   flat at 0.0 with isolated spikes. No rising trend; per the design record's criterion the
   line is closed.
+- L6 controller in a real multi-task run (`learn-multi`, 300 episodes, Empty-5x5 and
+  DoorKey-5x5): chosen 299 / 1. Empty return window 0.0 -> 0.375; DoorKey 0.0 -> 0.0.
+  Reading: the improvement-greedy rule works as specified but starves the hard task
+  (never revisits it, so it never sees progress). Needs a revisit/decay or UCB term.

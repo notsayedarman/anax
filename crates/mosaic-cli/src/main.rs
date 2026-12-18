@@ -25,6 +25,7 @@ fn main() {
         Some("discover") => discover_cmd(&args[1..]),
         Some("methods") => methods_cmd(&args[1..]),
         Some("learn") => learn_cmd(&args[1..]),
+        Some("learn-multi") => learn_multi_cmd(&args[1..]),
         Some("measure") => measure_cmd(&args[1..]),
         _ => {
             eprintln!("usage: mosaic-cli doctor | budget [--required-mib N] [--reserve-mib N] | image init|show|verify PATH | assimilate --dataset CSV --image PATH [--max-nodes N] | ask --image PATH --inputs 1,2 | draw --image PATH --out FILE.svg | ablate [--methods N] [--queries N] [--repeats N] | sense --kind text|vision|hearing|speech --input INPUT [--output FILE] | plan --task TEXT [--dry-run] [--confirm] [--n N] [--base DIR]");
@@ -1069,4 +1070,72 @@ fn assimilate_text_cmd(args: &[String]) {
         std::process::exit(1);
     }
     println!("dataset={name} rows={} committed={committed} held_out_pass={pass:.2} image={image_path} v{}", rows.len(), image.identity.version);
+}
+
+fn learn_multi_cmd(args: &[String]) {
+    use mosaic_env::controller::Controller;
+    use mosaic_env::qlearning::QTable;
+    use mosaic_env::world_model::{desc_hash, region_descriptor};
+    use mosaic_env::{MiniGrid, Rng};
+
+    let ids: Vec<String> = flag(args, "--env-ids")
+        .unwrap_or("MiniGrid-Empty-5x5-v0,MiniGrid-DoorKey-5x5-v0")
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .collect();
+    let episodes: usize = flag(args, "--episodes").and_then(|v| v.parse().ok()).unwrap_or(300);
+    let max_steps: usize = flag(args, "--max-steps").and_then(|v| v.parse().ok()).unwrap_or(100);
+    let (alpha, gamma, epsilon) = (0.2f32, 0.95f32, 0.2f64);
+    const ACTIONS: usize = 7;
+
+    let mut ctrl = Controller::new(25);
+    let mut rng = Rng::new(42);
+    let mut agents: Vec<(String, MiniGrid, QTable, u64)> = Vec::new();
+    for id in &ids {
+        ctrl.register(id);
+        let env = MiniGrid::launch(id).unwrap_or_else(|e| {
+            eprintln!("launch {id}: {e}");
+            std::process::exit(1)
+        });
+        agents.push((id.clone(), env, QTable::new(alpha, gamma), 0));
+    }
+
+    for ep in 0..episodes {
+        let name = ctrl.next_task().unwrap().to_string();
+        let idx = agents.iter().position(|a| a.0 == name).unwrap();
+        let (_, env, q, chosen) = &mut agents[idx];
+        *chosen += 1;
+        let mut obs = env.reset(ep as u64).unwrap_or_else(|e| {
+            eprintln!("reset: {e}");
+            std::process::exit(1)
+        });
+        let mut ret = 0.0f32;
+        for _ in 0..max_steps {
+            let state = region_descriptor(obs.direction, &obs.image, 7, 7, 3);
+            let s = desc_hash(&state);
+            let explore = (rng.next_u64() as f64) / (u64::MAX as f64) < epsilon;
+            let a = if explore { rng.below(ACTIONS) as u8 } else { q.best_action(s, ACTIONS) };
+            let step = env.step(a).unwrap_or_else(|e| {
+                eprintln!("step: {e}");
+                std::process::exit(1)
+            });
+            let next = region_descriptor(step.observation.direction, &step.observation.image, 7, 7, 3);
+            let next_state = if step.done { None } else { Some(desc_hash(&next)) };
+            q.update(s, a, step.reward, next_state, ACTIONS);
+            ret += step.reward;
+            obs = step.observation;
+            if step.done {
+                break;
+            }
+        }
+        ctrl.record(&name, ret);
+    }
+
+    for (name, env, _, chosen) in agents {
+        env.close().ok();
+        println!("{name}: chosen={chosen}");
+    }
+    for (name, first, last) in ctrl.report() {
+        println!("{name}: first_window={first:?} last_window={last:?}");
+    }
 }
