@@ -46,6 +46,25 @@ pub fn primitive_toward(direction: u8, dx: i32, dy: i32) -> u8 {
     }
 }
 
+/// Primitive action toward a target in the egocentric view.
+///
+/// MiniGrid rotates the agent view so the agent is centred and faces "up":
+/// `dx` is right, `dy` is backward (dy < 0 is forward). Actions: 0 left,
+/// 1 right, 2 forward. The loop re-reads the view after every primitive step,
+/// so a wrong guess self-corrects.
+pub fn primitive_egocentric(dx: i32, dy: i32) -> u8 {
+    let (right, forward) = (dx, -dy);
+    if forward > 0 && forward >= right.abs() {
+        2 // forward
+    } else if right > 0 {
+        1 // turn right
+    } else if right < 0 {
+        0 // turn left
+    } else {
+        0 // target behind: turn
+    }
+}
+
 /// The option ids used by the learner.
 pub const OPTIONS: usize = 4;
 pub const GO_KEY: u8 = 0;
@@ -91,5 +110,115 @@ mod tests {
         assert_eq!(primitive_toward(3, 2, 0), 1);
         // Aligned on x, target below: turn toward down.
         assert_eq!(primitive_toward(0, 0, 3), 1);
+    }
+}
+
+/// First step of a shortest 4-connected path from the agent (view centre) to
+/// any cell adjacent to `target`. Walls block; closed doors block. Returns the
+/// step offset, or none when unreachable.
+pub fn bfs_first_step(image: &[u8], width: usize, height: usize, channels: usize, target: (i32, i32)) -> Option<(i32, i32)> {
+    use std::collections::{BTreeMap, BTreeSet, VecDeque};
+    let (cx, cy) = ((width / 2) as i32, (height / 2) as i32);
+    let passable = |x: i32, y: i32| -> bool {
+        if x < 0 || y < 0 || x >= width as i32 || y >= height as i32 {
+            return false;
+        }
+        let i = ((x as usize) * height + y as usize) * channels;
+        match image[i] {
+            2 => false,                              // wall
+            4 => image.get(i + 2) == Some(&0),        // door: only when open
+            _ => true,
+        }
+    };
+    let goal = |x: i32, y: i32| (x - target.0).abs() + (y - target.1).abs() <= 1;
+
+    let mut prev: BTreeMap<(i32, i32), (i32, i32)> = BTreeMap::new();
+    let mut seen: BTreeSet<(i32, i32)> = BTreeSet::new();
+    let mut queue: VecDeque<(i32, i32)> = VecDeque::new();
+    seen.insert((cx, cy));
+    queue.push_back((cx, cy));
+    let mut found = None;
+    while let Some((x, y)) = queue.pop_front() {
+        if goal(x, y) {
+            found = Some((x, y));
+            break;
+        }
+        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let (nx, ny) = (x + dx, y + dy);
+            if !seen.contains(&(nx, ny)) && passable(nx, ny) {
+                seen.insert((nx, ny));
+                prev.insert((nx, ny), (x, y));
+                queue.push_back((nx, ny));
+            }
+        }
+    }
+    let mut cur = found?;
+    while let Some(&p) = prev.get(&cur) {
+        if p == (cx, cy) {
+            return Some((cur.0 - cx, cur.1 - cy));
+        }
+        cur = p;
+    }
+    None
+}
+
+#[cfg(test)]
+mod bfs_tests {
+    use super::*;
+
+    fn open() -> Vec<u8> {
+        let mut img = vec![0u8; 7 * 7 * 3];
+        for i in 0..49 {
+            img[i * 3] = 1; // empty
+        }
+        img
+    }
+
+    #[test]
+    fn straight_line_first_step() {
+        let img = open();
+        assert_eq!(bfs_first_step(&img, 7, 7, 3, (5, 3)), Some((1, 0)));
+        assert_eq!(bfs_first_step(&img, 7, 7, 3, (3, 1)), Some((0, -1)));
+    }
+
+    #[test]
+    fn wall_forces_a_detour() {
+        let mut img = open();
+        for y in 0..6 {
+            img[(4 * 7 + y) * 3] = 2; // vertical wall at x=4, open at the bottom row
+        }
+        let first = bfs_first_step(&img, 7, 7, 3, (6, 3)).unwrap();
+        assert_ne!(first, (1, 0), "must not walk into the wall");
+        assert!(first == (0, 1) || first == (0, -1), "detour goes around: {first:?}");
+    }
+
+    #[test]
+    fn closed_door_blocks_but_open_door_passes() {
+        let mut img = open();
+        for y in 0..7 {
+            img[(5 * 7 + y) * 3] = 2; // wall at x=5 separates target (6,3)
+        }
+        let door = (5 * 7 + 3) * 3; // x=5, y=3: on the agent row, between it and the target
+        img[door] = 4;
+        img[door + 1] = 1;
+        img[door + 2] = 1; // closed
+        assert_eq!(bfs_first_step(&img, 7, 7, 3, (6, 3)), None);
+        img[door + 2] = 0; // open
+        assert_eq!(bfs_first_step(&img, 7, 7, 3, (6, 3)), Some((1, 0)));
+    }
+}
+
+#[cfg(test)]
+mod egocentric_tests {
+    use super::*;
+
+    #[test]
+    fn forward_right_left_and_behind() {
+        assert_eq!(primitive_egocentric(0, -2), 2);
+        assert_eq!(primitive_egocentric(0, -1), 2);
+        assert_eq!(primitive_egocentric(2, 0), 1);
+        assert_eq!(primitive_egocentric(-2, 0), 0);
+        assert_eq!(primitive_egocentric(0, 2), 0);
+        assert_eq!(primitive_egocentric(1, -2), 2, "mostly ahead wins");
     }
 }

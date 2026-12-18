@@ -724,7 +724,7 @@ pub fn region_descriptor(
     for y in cy.saturating_sub(1)..=(cy + 1).min(height.saturating_sub(1)) {
         for x in cx.saturating_sub(1)..=(cx + 1).min(width.saturating_sub(1)) {
             for c in 0..channels {
-                out.push(image[(y * width + x) * channels + c]);
+                out.push(image[(x * height + y) * channels + c]);
             }
         }
     }
@@ -1208,12 +1208,13 @@ pub fn object_descriptor(direction: u8, image: &[u8], width: usize, height: usiz
         let mut best: Option<(isize, isize, u8)> = None;
         for y in 0..height {
             for x in 0..width {
-                if image[(y * width + x) * channels] != target {
+                // MiniGrid encodes images as [x][y][channel].
+                if image[(x * height + y) * channels] != target {
                     continue;
                 }
                 let dx = x as isize - cx as isize;
                 let dy = y as isize - cy as isize;
-                let state = if channels > 2 { image[(y * width + x) * channels + 2] } else { 0 };
+                let state = if channels > 2 { image[(x * height + y) * channels + 2] } else { 0 };
                 if best.map(|(bx, by, _)| dx * dx + dy * dy < bx * bx + by * by).unwrap_or(true) {
                     best = Some((dx, dy, state));
                 }
@@ -1244,7 +1245,7 @@ mod object_tests {
     }
 
     fn put(img: &mut [u8], x: usize, y: usize, obj: u8, state: u8) {
-        let i = (y * 7 + x) * 3;
+        let i = (x * 7 + y) * 3;
         img[i] = obj;
         img[i + 2] = state;
     }

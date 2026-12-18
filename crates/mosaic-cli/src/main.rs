@@ -1565,7 +1565,7 @@ fn apply_text_cmd(args: &[String]) {
 }
 
 fn learn_options_cmd(args: &[String]) {
-    use mosaic_env::options::{parse_objects, primitive_toward, GO_DOOR, GO_GOAL, GO_KEY, OPTIONS};
+    use mosaic_env::options::{bfs_first_step, parse_objects, primitive_toward, GO_DOOR, GO_GOAL, GO_KEY, OPTIONS};
     use mosaic_env::qlearning::QTable;
     use mosaic_env::world_model::{desc_hash, object_descriptor};
     use mosaic_env::{LearningProgress, MiniGrid, Rng};
@@ -1575,6 +1575,19 @@ fn learn_options_cmd(args: &[String]) {
     let epsilon: f64 = flag(args, "--epsilon").and_then(|v| v.parse().ok()).unwrap_or(0.2);
     let gamma: f32 = 0.95;
     let max_option_steps = 20usize;
+    let trace = args.iter().any(|a| a == "--trace");
+    // Navigate around walls and closed doors using the view.
+    let nav = |image: &[u8], dir: u8, target: Option<(i32, i32)>| -> u8 {
+        let step = target.and_then(|t| bfs_first_step(image, 7, 7, 3, (3 + t.0, 3 + t.1)));
+        if trace {
+            eprintln!("nav target={target:?} step={step:?}");
+        }
+        let _ = dir;
+        match step {
+            Some((dx, dy)) => mosaic_env::options::primitive_egocentric(dx, dy),
+            None => 2,
+        }
+    };
     let max_episode_steps = 200usize;
 
     let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
@@ -1591,13 +1604,28 @@ fn learn_options_cmd(args: &[String]) {
             eprintln!("reset: {e}");
             std::process::exit(1)
         });
+        if trace && ep == 0 {
+            for y in 0..7 {
+                let row: String = (0..7).map(|x| format!("{:2} ", obs.image[(y * 7 + x) * 3])).collect();
+                eprintln!("grid {row}");
+            }
+        }
         let mut total_steps = 0usize;
         let mut success = false;
         loop {
             let desc = object_descriptor(obs.direction, &obs.image, 7, 7, 3);
             let s = desc_hash(&desc);
             let explore = (rng.next_u64() as f64) / (u64::MAX as f64) < epsilon;
-            let o = if explore { rng.below(OPTIONS) as u8 } else { q.best_action(s, OPTIONS) };
+            let o = if explore {
+                rng.below(OPTIONS) as u8
+            } else {
+                // Random tie-break: with all values zero, always picking option 0
+                // would starve the door and goal options.
+                let best = q.best_action(s, OPTIONS);
+                let bestv = q.value(s, best);
+                let tied: Vec<u8> = (0..OPTIONS as u8).filter(|a| (q.value(s, *a) - bestv).abs() < 1e-6).collect();
+                tied[rng.below(tied.len())]
+            };
             let mut disc_return = 0.0f32;
             let mut discount = 1.0f32;
             let mut done = false;
@@ -1606,22 +1634,20 @@ fn learn_options_cmd(args: &[String]) {
                 let a = match o {
                     GO_KEY => match view.key {
                         Some((dx, dy)) if dx.abs() + dy.abs() <= 1 => 3, // pickup
-                        Some((dx, dy)) => primitive_toward(view.direction, dx, dy),
-                        None => rng.below(3) as u8,
+                        other => nav(&obs.image, view.direction, other),
                     },
                     GO_DOOR => match view.door {
                         Some((dx, dy)) if dx.abs() + dy.abs() <= 1 => {
                             if view.door_state == 0 { 2 } else { 5 } // move in : toggle
                         }
-                        Some((dx, dy)) => primitive_toward(view.direction, dx, dy),
-                        None => rng.below(3) as u8,
+                        other => nav(&obs.image, view.direction, other),
                     },
-                    GO_GOAL => match view.goal {
-                        Some((dx, dy)) => primitive_toward(view.direction, dx, dy),
-                        None => rng.below(3) as u8,
-                    },
+                    GO_GOAL => nav(&obs.image, view.direction, view.goal),
                     _ => rng.below(3) as u8,
                 };
+                if trace && ep == 0 {
+                    eprintln!("opt={o} a={a} view={view:?}");
+                }
                 let step = env.step(a).unwrap_or_else(|e| {
                     eprintln!("step: {e}");
                     std::process::exit(1)
@@ -1636,8 +1662,8 @@ fn learn_options_cmd(args: &[String]) {
                 done = step.done;
                 let view2 = parse_objects(&object_descriptor(obs.direction, &obs.image, 7, 7, 3)).unwrap();
                 let terminated = match o {
-                    GO_KEY => view2.key.is_none() || view2.key.map(|(x, y)| x.abs() + y.abs() <= 1).unwrap_or(false),
-                    GO_DOOR => view2.door.map(|(x, y)| x.abs() + y.abs() <= 1).unwrap_or(true),
+                    GO_KEY => view2.key.is_none(), // end only when picked up (or lost)
+                    GO_DOOR => view2.door.map(|(x, y)| x.abs() + y.abs() <= 1 && view2.door_state == 0).unwrap_or(true),
                     GO_GOAL => view2.goal.map(|(x, y)| x.abs() + y.abs() <= 1).unwrap_or(true),
                     _ => true,
                 };

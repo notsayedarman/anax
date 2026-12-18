@@ -363,3 +363,10 @@ timing on a throttled laptop.
   0 successes. Reading: offset-following options lack pathfinding around walls and doors,
   and the go-to-door option terminates on adjacency before it toggles. Options need proper
   navigation (BFS over the view) before they can help.
+- MiniGrid view correctness: the image is indexed [x][y][channel] (verified against
+  `gen_obs_grid`), fixed in region/slot/object descriptors and BFS. Ground-truth check also
+  showed the view is egocentric and rotated (agent centred, facing up), so view offsets are
+  not world offsets. Offset-following options remain unreliable; after the fixes the options
+  learner is still 0/300 on DoorKey. The learner line is stopped: exact memory remains the
+  only working predictor, and a proper navigation stack would need the view transform decoded
+  from the MiniGrid source and BFS on the real grid, not the view.
