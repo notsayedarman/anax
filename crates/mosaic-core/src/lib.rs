@@ -6,6 +6,7 @@
 
 pub mod action;
 pub mod agent;
+pub mod agent_loop;
 pub mod assimilate;
 pub mod branch;
 pub mod budget;

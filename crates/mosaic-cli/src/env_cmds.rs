@@ -871,6 +871,7 @@ pub(crate) fn learn_options_cmd(args: &[String]) {
 /// Memory-driven exploration and navigation: build a 2D map from views, plan
 /// on it, and follow the path. No learning, no weights: the map is the policy.
 pub(crate) fn map_cmd(args: &[String]) {
+    use mosaic_core::agent_loop;
     use mosaic_env::{MiniGrid, Rng};
 
     let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-Empty-5x5-v0");
@@ -889,29 +890,21 @@ pub(crate) fn map_cmd(args: &[String]) {
     let show = args.iter().any(|a| a == "--show");
     let trace = args.iter().any(|a| a == "--trace");
 
-    let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
+    let mut env = MiniGridEnv(MiniGrid::launch(env_id).unwrap_or_else(|e| {
         eprintln!("launch {env_id}: {e}");
         std::process::exit(1)
-    });
-    let mut rng = Rng::new(seed);
-    let mut successes = 0usize;
-    let mut total_steps = 0usize;
-    for ep in 0..episodes {
-        let (mem, success, steps, saw_target) =
-            map_episode(&mut env, seed.wrapping_add(ep as u64), size, &mut rng, max_steps, trace, None);
-        if success {
-            successes += 1;
-        }
-        total_steps += steps;
-        println!(
-            "episode {ep}: success={success} steps={steps} known_cells={} target_seen={saw_target}",
-            mem.known()
-        );
-        if show && ep == 0 {
-            render_map(&mem);
-        }
+    }));
+    let mut policy = MapPolicy::new(size, trace, Rng::new(seed));
+    let outcome = agent_loop::run(&mut env, &mut policy, episodes, max_steps, seed);
+    env.0.close().ok();
+    for (ep, (success, steps, known, seen)) in policy.log.iter().enumerate() {
+        println!("episode {ep}: success={success} steps={steps} known_cells={known} target_seen={seen}");
     }
-    env.close().ok();
+    if show {
+        render_map(&policy.mem);
+    }
+    let successes = outcome.iter().filter(|e| e.success).count();
+    let total_steps: usize = outcome.iter().map(|e| e.steps).sum();
     println!(
         "episodes={episodes} successes={successes} success_rate={:.3} mean_steps={:.1}",
         successes as f32 / episodes as f32,
@@ -919,60 +912,135 @@ pub(crate) fn map_cmd(args: &[String]) {
     );
 }
 
-/// One episode of the map policy: frontier exploration, goal planning and
-/// key/door unblocking on the remembered 2D map. Returns the final map.
-fn map_episode(
-    env: &mut mosaic_env::MiniGrid,
-    ep_seed: u64,
-    size: usize,
-    rng: &mut mosaic_env::Rng,
-    max_steps: usize,
-    trace: bool,
-    start: Option<mosaic_env::spatial::SpatialMemory>,
-) -> (mosaic_env::spatial::SpatialMemory, bool, usize, bool) {
-    use mosaic_env::spatial::{
-        MapCell, OBJ_BALL, OBJ_DOOR, OBJ_EMPTY, OBJ_FLOOR, OBJ_GOAL, OBJ_KEY, SpatialMemory,
-    };
+/// The MiniGrid bridge as a core loop environment.
+struct MiniGridEnv(mosaic_env::MiniGrid);
 
-    let mut obs = env.reset(ep_seed).unwrap_or_else(|e| {
-        eprintln!("reset: {e}");
-        std::process::exit(1)
-    });
-    let mut mem = start.unwrap_or_else(|| SpatialMemory::new(size, size));
-    let mut steps = 0usize;
-    let mut success = false;
-    let mut drop_pending = false;
-    // Was the mission target ever seen? Separates exploration failures from
-    // execution failures.
-    let mut saw_target = false;
-    // A ball that blocked a forward move: pick it up, then drop it away from
-    // doors so it does not block the same way again.
-    let mut relocate: Option<(isize, isize)> = None;
-    let mut drop_avoid = false;
-    // Ball cells already moved once. The map keeps a ball at its old cell
-    // until that cell is seen again, which would re-target the same ball
-    // forever (pick, drop, pick).
-    let mut moved_balls: Vec<(isize, isize)> = Vec::new();
-    // Keys dropped on purpose: the nearest-key rule would pick them right
-    // back up (532 pickups of one key in a traced episode).
-    let mut moved_keys: Vec<(isize, isize)> = Vec::new();
-    // Committed subgoal: re-picking the nearest match every step oscillates.
-    let mut focus: Option<Focus> = None;
-    // A pickup mission names its object (used only while no goal cell is
-    // known); a known goal cell always wins.
-    let pickup = mosaic_env::options::mission_target(&obs.mission);
-    // Matching missions ("go to the matching object"): remember the object
-    // near the start row, then head for the other object of the same
-    // type/color at the far end. The start row is fixed for the episode.
-    let matching = obs.mission.contains("matching object");
-    let start_y = obs.pos.1 as isize;
-    let mut reference: Option<(u8, u8, (isize, isize))> = None;
-    let mut pre_steps = 0usize;
-    // Committed door cell: re-picking the nearest door every step flips
-    // between equidistant doors and wastes the budget.
-    let mut door_focus: Option<(isize, isize)> = None;
-    loop {
-        mem.observe(obs.direction, obs.pos, &obs.image, 7, 7, 3);
+impl mosaic_core::agent_loop::Environment for MiniGridEnv {
+    type Observation = mosaic_env::Observation;
+    type Action = u8;
+    fn reset(&mut self, seed: u64) -> mosaic_env::Observation {
+        self.0.reset(seed).unwrap_or_else(|e| {
+            eprintln!("reset: {e}");
+            std::process::exit(1)
+        })
+    }
+    fn step(&mut self, action: u8) -> mosaic_core::agent_loop::LoopStep<mosaic_env::Observation> {
+        let step = self.0.step(action).unwrap_or_else(|e| {
+            eprintln!("step: {e}");
+            std::process::exit(1)
+        });
+        mosaic_core::agent_loop::LoopStep {
+            observation: step.observation,
+            reward: step.reward,
+            done: step.done,
+        }
+    }
+}
+
+/// The 2D-map policy as a core loop policy: frontier exploration, goal
+/// planning and key/door unblocking on the remembered map.
+struct MapPolicy {
+    mem: mosaic_env::spatial::SpatialMemory,
+    rng: mosaic_env::Rng,
+    size: usize,
+    trace: bool,
+    /// Map to load at the next episode start (resume from the Mind Image).
+    pending_start: Option<mosaic_env::spatial::SpatialMemory>,
+    // Per-episode state, reset in `begin`.
+    started: bool,
+    matching: bool,
+    start_y: isize,
+    reference: Option<(u8, u8, (isize, isize))>,
+    pre_steps: usize,
+    idle: usize,
+    last_known: usize,
+    focus: Option<Focus>,
+    door_focus: Option<(isize, isize)>,
+    relocate: Option<(isize, isize)>,
+    moved_balls: Vec<(isize, isize)>,
+    moved_keys: Vec<(isize, isize)>,
+    drop_pending: bool,
+    drop_avoid: bool,
+    pickup: Option<(u8, u8)>,
+    saw_target: bool,
+    steps: usize,
+    /// (success, steps, known cells, target seen) per finished episode.
+    log: Vec<(bool, usize, usize, bool)>,
+}
+
+impl MapPolicy {
+    fn new(size: usize, trace: bool, rng: mosaic_env::Rng) -> Self {
+        MapPolicy {
+            mem: mosaic_env::spatial::SpatialMemory::new(size, size),
+            rng,
+            size,
+            trace,
+            pending_start: None,
+            started: false,
+            matching: false,
+            start_y: 0,
+            reference: None,
+            pre_steps: 0,
+            idle: 0,
+            last_known: 0,
+            focus: None,
+            door_focus: None,
+            relocate: None,
+            moved_balls: Vec::new(),
+            moved_keys: Vec::new(),
+            drop_pending: false,
+            drop_avoid: false,
+            pickup: None,
+            saw_target: false,
+            steps: 0,
+            log: Vec::new(),
+        }
+    }
+}
+
+impl mosaic_core::agent_loop::Policy<MiniGridEnv> for MapPolicy {
+    fn begin(&mut self, _seed: u64) {
+        use mosaic_env::spatial::SpatialMemory;
+        self.mem = self
+            .pending_start
+            .take()
+            .unwrap_or_else(|| SpatialMemory::new(self.size, self.size));
+        self.started = false;
+        self.matching = false;
+        self.start_y = 0;
+        self.reference = None;
+        self.pre_steps = 0;
+        self.idle = 0;
+        self.last_known = 0;
+        self.focus = None;
+        self.door_focus = None;
+        self.relocate = None;
+        self.moved_balls.clear();
+        self.moved_keys.clear();
+        self.drop_pending = false;
+        self.drop_avoid = false;
+        self.pickup = None;
+        self.saw_target = false;
+        self.steps = 0;
+    }
+
+    fn act(&mut self, obs: &mosaic_env::Observation, _env: &MiniGridEnv) -> u8 {
+        use mosaic_env::spatial::{
+            MapCell, OBJ_BALL, OBJ_DOOR, OBJ_EMPTY, OBJ_FLOOR, OBJ_GOAL, OBJ_KEY,
+        };
+        if !self.started {
+            self.started = true;
+            self.matching = obs.mission.contains("matching object");
+            self.start_y = obs.pos.1 as isize;
+            self.pickup = mosaic_env::options::mission_target(&obs.mission);
+        }
+        self.mem.observe(obs.direction, obs.pos, &obs.image, 7, 7, 3);
+        if self.mem.known() == self.last_known {
+            self.idle += 1;
+        } else {
+            self.idle = 0;
+            self.last_known = self.mem.known();
+        }
         // MiniGrid draws the carried object in the agent's own view cell:
         // the inventory is observed, not inferred from intended pickups.
         let carried = carried_from_view(&obs.image, 7, 7, 3);
@@ -981,15 +1049,15 @@ fn map_episode(
             Some((OBJ_KEY, c)) => Some(c),
             _ => None,
         };
-        if matching && reference.is_none() {
+        if self.matching && self.reference.is_none() {
             let mut best: Option<(u8, u8, (isize, isize), isize)> = None;
-            for x in 0..mem.width() as isize {
-                for y in 0..mem.height() as isize {
-                    let c = mem.cell(x, y).unwrap();
+            for x in 0..self.mem.width() as isize {
+                for y in 0..self.mem.height() as isize {
+                    let c = self.mem.cell(x, y).unwrap();
                     if !matches!(c.obj, OBJ_KEY | OBJ_BALL) {
                         continue;
                     }
-                    let d = (y - start_y).abs();
+                    let d = (y - self.start_y).abs();
                     // The reference object sits one row from the start row;
                     // the split objects sit two rows away. Ignore the latter
                     // until the start room has been looked at.
@@ -1001,14 +1069,15 @@ fn map_episode(
                     }
                 }
             }
-            reference = best.map(|(o, col, p, _)| (o, col, p));
+            self.reference = best.map(|(o, col, p, _)| (o, col, p));
         }
-        let target = if mem.nearest_where(&|c| c.obj == OBJ_GOAL).is_some() {
+        let target = if self.mem.nearest_where(&|c| c.obj == OBJ_GOAL).is_some() {
             None
         } else {
-            pickup
+            self.pickup
         };
-        saw_target |= mem
+        self.saw_target |= self
+            .mem
             .nearest_where(&|c| match target {
                 Some((o, col)) => c.obj == o && c.color == col,
                 None => c.obj == OBJ_GOAL,
@@ -1022,123 +1091,118 @@ fn map_episode(
         // Navigate to a cell next to a cell matching `pred`; on arrival
         // face it and act. Closed doors on the path are toggled by
         // next_action; only locked doors are ever targeted here.
-        let go_adjacent = |mem: &SpatialMemory,
+        let go_adjacent = |mem: &mosaic_env::spatial::SpatialMemory,
                            pred: &dyn Fn(isize, isize, MapCell) -> bool,
                            on_arrival: u8|
          -> Option<u8> {
-                let path = mem.path_to_adjacent_where(pred)?;
-                Some(match path.first() {
-                    Some(&step) => mem.next_action(Some(step)),
-                    None => {
-                        let (x, y) = mem.pos();
-                        let target = [(1, 0), (-1, 0), (0, 1), (0, -1)]
-                            .iter()
-                            .map(|(dx, dy)| (x + dx, y + dy))
-                            .find(|(nx, ny)| mem.cell(*nx, *ny).is_some_and(|c| pred(*nx, *ny, c)));
-                        match target {
-                            Some(t) => {
-                                let (fx, fy) = mosaic_env::spatial::forward(mem.dir());
-                                if (x + fx, y + fy) == t {
-                                    on_arrival
-                                } else {
-                                    mem.next_action(Some(t))
-                                }
+            let path = mem.path_to_adjacent_where(pred)?;
+            Some(match path.first() {
+                Some(&step) => mem.next_action(Some(step)),
+                None => {
+                    let (x, y) = mem.pos();
+                    let target = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                        .iter()
+                        .map(|(dx, dy)| (x + dx, y + dy))
+                        .find(|(nx, ny)| mem.cell(*nx, *ny).is_some_and(|c| pred(*nx, *ny, c)));
+                    match target {
+                        Some(t) => {
+                            let (fx, fy) = mosaic_env::spatial::forward(mem.dir());
+                            if (x + fx, y + fy) == t {
+                                on_arrival
+                            } else {
+                                mem.next_action(Some(t))
                             }
-                            None => 2,
                         }
+                        None => 2,
                     }
-                })
-            };
-        // Keep the committed subgoal fresh before acting, and clear a ball
-        // that sits next to the door, key or box we are heading for before we
-        // get there.
-        if focus.map(|f| !f.alive(&mem)).unwrap_or(true) {
-            focus = choose_focus(&mem, key_color, &moved_keys);
+                }
+            })
+        };
+        if self.focus.map(|f| !f.alive(&self.mem)).unwrap_or(true) {
+            self.focus = choose_focus(&self.mem, key_color, &self.moved_keys);
         }
-        if relocate.is_none()
-            && let Some(f) = focus
+        if self.relocate.is_none()
+            && let Some(f) = self.focus
         {
-            // A ball next to the door can block passage through it; next to a
-            // key or box it only matters when the way there is already blocked.
             let blocked = f.obj == OBJ_DOOR
-                || mem
+                || self
+                    .mem
                     .path_to_adjacent_where(&|x, y, c| f.matches(x, y, c))
                     .is_none();
             if blocked {
-                relocate = adjacent_ball(&mem, f.cell, &moved_balls);
+                self.relocate = adjacent_ball(&self.mem, f.cell, &self.moved_balls);
             }
         }
         // What the chosen action would pick up, if it is a pickup.
         let mut want: Option<u8> = None;
         let mut why = "explore";
-        let mut action = if matching && reference.is_none() && pre_steps < 150 {
-            // Look around the start room until the reference object shows up.
+        let mut action = if self.matching && self.reference.is_none() && self.pre_steps < 150 {
             why = "memory-pre";
-            pre_steps += 1;
-            explore(&mem, rng)
-        } else if matching {
-            match reference {
+            self.pre_steps += 1;
+            explore(&self.mem, &mut self.rng)
+        } else if self.matching {
+            match self.reference {
                 Some((o, col, rp)) => {
                     why = "match";
                     match go_adjacent(
-                        &mem,
+                        &self.mem,
                         &|x, y, c| c.obj == o && c.color == col && (x, y) != rp,
                         2,
                     ) {
                         Some(a) => a,
-                        None => explore(&mem, rng),
+                        None => explore(&self.mem, &mut self.rng),
                     }
                 }
-                None => explore(&mem, rng),
+                None => explore(&self.mem, &mut self.rng),
             }
-        } else if drop_pending {
+        } else if self.drop_pending {
             why = "drop";
             let spot = if carrying.is_none() {
                 None
-            } else if drop_avoid {
-                drop_action_where(&mem, &|x, y, c| {
-                    matches!(c.obj, OBJ_EMPTY | OBJ_FLOOR) && !adjacent_door(&mem, x, y)
+            } else if self.drop_avoid {
+                drop_action_where(&self.mem, &|x, y, c| {
+                    matches!(c.obj, OBJ_EMPTY | OBJ_FLOOR) && !adjacent_door(&self.mem, x, y)
                 })
             } else {
-                drop_action(&mem)
+                drop_action(&self.mem)
             };
             match spot {
                 Some(4) => {
                     if carrying == Some(OBJ_KEY) {
-                        let (fx, fy) = mosaic_env::spatial::forward(mem.dir());
-                        if moved_keys.len() >= 16 {
-                            moved_keys.remove(0);
+                        let (fx, fy) = mosaic_env::spatial::forward(self.mem.dir());
+                        if self.moved_keys.len() >= 16 {
+                            self.moved_keys.remove(0);
                         }
-                        moved_keys.push((mem.pos().0 + fx, mem.pos().1 + fy));
+                        self.moved_keys.push((self.mem.pos().0 + fx, self.mem.pos().1 + fy));
                     }
-                    drop_pending = false;
-                    drop_avoid = false;
+                    self.drop_pending = false;
+                    self.drop_avoid = false;
                     4
                 }
                 Some(a) => a,
                 // Nothing to drop or nowhere to put it: stop trying and let
                 // the policy move on (it was pressing forward forever).
                 None => {
-                    drop_pending = false;
-                    drop_avoid = false;
-                    explore(&mem, rng)
+                    self.drop_pending = false;
+                    self.drop_avoid = false;
+                    explore(&self.mem, &mut self.rng)
                 }
             }
-        } else if let Some(a) = go_adjacent(&mem, &|_, _, c| is_target(c), on_arrival) {
+        } else if let Some(a) = go_adjacent(&self.mem, &|_, _, c| is_target(c), on_arrival) {
             why = "target";
             if a == 3 {
                 want = target.map(|t| t.0);
             }
             a
-        } else if relocate.is_some() {
+        } else if self.relocate.is_some() {
             why = "relocate";
             if carrying.is_some() {
-                drop_pending = true;
-                drop_action(&mem).unwrap_or(2)
+                self.drop_pending = true;
+                drop_action(&self.mem).unwrap_or(2)
             } else {
                 match go_adjacent(
-                    &mem,
-                    &|x, y, c| c.obj == OBJ_BALL && !moved_balls.contains(&(x, y)),
+                    &self.mem,
+                    &|x, y, c| c.obj == OBJ_BALL && !self.moved_balls.contains(&(x, y)),
                     3,
                 ) {
                     Some(a) => {
@@ -1146,19 +1210,19 @@ fn map_episode(
                         a
                     }
                     None => {
-                        relocate = None;
-                        explore(&mem, rng)
+                        self.relocate = None;
+                        explore(&self.mem, &mut self.rng)
                     }
                 }
             }
         } else {
-            match focus {
+            match self.focus {
                 Some(f) => {
                     why = "focus";
-                    match go_adjacent(&mem, &|x, y, c| f.matches(x, y, c), f.on_arrival) {
+                    match go_adjacent(&self.mem, &|x, y, c| f.matches(x, y, c), f.on_arrival) {
                         Some(a) => {
                             if a == f.on_arrival {
-                                focus = None;
+                                self.focus = None;
                                 if f.obj == OBJ_KEY {
                                     // Let the pickup go through the carry check:
                                     // pressing pickup while carrying another
@@ -1169,76 +1233,79 @@ fn map_episode(
                             a
                         }
                         None => {
-                            focus = None;
-                            explore(&mem, rng)
+                            self.focus = None;
+                            explore(&self.mem, &mut self.rng)
                         }
                     }
                 }
-                None => match door_explore(&mem, rng, &mut door_focus) {
+                None => match door_explore(&self.mem, &mut self.rng, &mut self.door_focus) {
                     Some(a) => {
                         why = "door-explore";
                         a
                     }
-                    None => explore(&mem, rng),
+                    None => explore(&self.mem, &mut self.rng),
                 },
             }
         };
         if want.is_some() && action == 3 {
             if carrying.is_some() {
-                drop_pending = true;
-                action = drop_action(&mem).unwrap_or(action);
-            } else {
-                if want == Some(OBJ_BALL) {
-                    if let Some(p) = relocate {
-                        if moved_balls.len() >= 16 {
-                            moved_balls.remove(0);
-                        }
-                        moved_balls.push(p);
+                self.drop_pending = true;
+                action = drop_action(&self.mem).unwrap_or(action);
+            } else if want == Some(OBJ_BALL) {
+                if let Some(p) = self.relocate {
+                    if self.moved_balls.len() >= 16 {
+                        self.moved_balls.remove(0);
                     }
-                    relocate = None;
-                    drop_pending = true;
-                    drop_avoid = true;
+                    self.moved_balls.push(p);
                 }
+                self.relocate = None;
+                self.drop_pending = true;
+                self.drop_avoid = true;
             }
         }
-        if trace {
-            let tgt_step = mem.path_to_adjacent_where(&|_, _, c| is_target(c)).and_then(|p| p.first().copied());
-            let frontier = mem.path_to_frontier().and_then(|p| p.first().copied());
-            let (fx, fy) = mosaic_env::spatial::forward(mem.dir());
-            let front = mem.cell(mem.pos().0 + fx, mem.pos().1 + fy);
+        if self.trace {
+            let tgt_step = self
+                .mem
+                .path_to_adjacent_where(&|_, _, c| is_target(c))
+                .and_then(|p| p.first().copied());
+            let frontier = self.mem.path_to_frontier().and_then(|p| p.first().copied());
+            let (fx, fy) = mosaic_env::spatial::forward(self.mem.dir());
+            let front = self.mem.cell(self.mem.pos().0 + fx, self.mem.pos().1 + fy);
             eprintln!(
-                "step={steps} pos={:?} dir={} target={target:?} key={key_color:?} carry={carrying:?} drop={drop_pending} reloc={relocate:?} tgt_step={tgt_step:?} frontier={frontier:?} focus={focus:?} front={front:?} want={want:?} why={why} action={action}",
-                mem.pos(),
-                mem.dir()
+                "step={} pos={:?} dir={} target={target:?} key={key_color:?} carry={carrying:?} drop={} reloc={:?} tgt_step={tgt_step:?} frontier={frontier:?} focus={:?} front={front:?} want={want:?} why={why} action={action}",
+                self.steps,
+                self.mem.pos(),
+                self.mem.dir(),
+                self.drop_pending,
+                self.relocate,
+                self.focus,
             );
         }
-        let step = env.step(action).unwrap_or_else(|e| {
-            eprintln!("step: {e}");
-            std::process::exit(1)
-        });
-        steps += 1;
-        if action == 2 && (obs.pos.0 as isize, obs.pos.1 as isize) == mem.pos() {
-            // Forward failed: if a ball is in front, remember to move it.
+        action
+    }
+
+    fn record(&mut self, obs: &mosaic_env::Observation, action: u8, reward: f32, done: bool) {
+        use mosaic_env::spatial::{OBJ_BALL, SpatialMemory};
+        let _ = SpatialMemory::new(0, 0);
+        self.steps += 1;
+        if action == 2 {
+            // Same check as before the loop refactor: the map's front cell at
+            // the pre-step position. A ball there cannot be entered.
             let (fx, fy) = mosaic_env::spatial::forward(obs.direction);
-            let front = (mem.pos().0 + fx, mem.pos().1 + fy);
-            if mem.cell(front.0, front.1).is_some_and(|c| c.obj == OBJ_BALL)
-                && !moved_balls.contains(&front)
+            let front = (self.mem.pos().0 + fx, self.mem.pos().1 + fy);
+            if self.mem.cell(front.0, front.1).is_some_and(|c| c.obj == OBJ_BALL)
+                && !self.moved_balls.contains(&front)
             {
-                relocate = Some(front);
+                self.relocate = Some(front);
             }
         }
-        obs = step.observation;
-        if step.done {
+        if done {
             // The terminal frame is part of the episode: remember it too.
-            mem.observe(obs.direction, obs.pos, &obs.image, 7, 7, 3);
-            success = step.reward > 0.0;
-            break;
-        }
-        if steps >= max_steps {
-            break;
+            self.mem.observe(obs.direction, obs.pos, &obs.image, 7, 7, 3);
+            self.log
+                .push((reward > 0.0, self.steps, self.mem.known(), self.saw_target));
         }
     }
-    (mem, success, steps, saw_target)
 }
 
 /// Frontier-directed exploration: follow the path to the edge of the known
@@ -1585,14 +1652,15 @@ pub(crate) fn map_image_cmd(args: &[String]) {
             let seed: u64 = flag(args, "--seed").and_then(|v| v.parse().ok()).unwrap_or(0xC0FFEE);
             let size: usize = flag(args, "--map-size").and_then(|v| v.parse().ok()).unwrap_or(32);
             let max_steps: usize = flag(args, "--max-steps").and_then(|v| v.parse().ok()).unwrap_or(300);
-            let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
+            let mut env = MiniGridEnv(MiniGrid::launch(env_id).unwrap_or_else(|e| {
                 eprintln!("launch {env_id}: {e}");
                 std::process::exit(1)
-            });
-            let mut rng = Rng::new(seed);
-            let (mem, success, steps, _) =
-                map_episode(&mut env, seed, size, &mut rng, max_steps, false, None);
-            env.close().ok();
+            }));
+            let mut policy = MapPolicy::new(size, false, Rng::new(seed));
+            let outcome = mosaic_core::agent_loop::run(&mut env, &mut policy, 1, max_steps, seed);
+            env.0.close().ok();
+            let (success, steps) = (outcome[0].success, outcome[0].steps);
+            let mem = &policy.mem;
             let mut img = if image.exists() {
                 MindImage::load(&image).unwrap_or_else(|e| {
                     eprintln!("load {}: {e}", image.display());
@@ -1614,14 +1682,14 @@ pub(crate) fn map_image_cmd(args: &[String]) {
             );
             img.append_ledger(
                 "spatial.save",
-                format!("env={env_id} seed={seed} success={success} steps={steps} {}", map_signature(&mem)),
+                format!("env={env_id} seed={seed} success={success} steps={steps} {}", map_signature(mem)),
             );
             img.save_atomic(&image).unwrap_or_else(|e| {
                 eprintln!("save {}: {e}", image.display());
                 std::process::exit(1)
             });
             println!("saved minigrid/map to {} compartment={compartment}", image.display());
-            println!("{}", map_signature(&mem));
+            println!("{}", map_signature(mem));
         }
         Some("load") => {
             let mem = load_map(&image, compartment);
@@ -1637,17 +1705,19 @@ pub(crate) fn map_image_cmd(args: &[String]) {
             let max_steps: usize = flag(args, "--max-steps").and_then(|v| v.parse().ok()).unwrap_or(300);
             let start = load_map(&image, compartment);
             let known_before = start.known();
-            let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
+            let mut env = MiniGridEnv(MiniGrid::launch(env_id).unwrap_or_else(|e| {
                 eprintln!("launch {env_id}: {e}");
                 std::process::exit(1)
-            });
-            let mut rng = Rng::new(seed);
-            let (mem, success, steps, _) =
-                map_episode(&mut env, seed, size, &mut rng, max_steps, false, Some(start));
-            env.close().ok();
+            }));
+            let mut policy = MapPolicy::new(size, false, Rng::new(seed));
+            policy.pending_start = Some(start);
+            let outcome = mosaic_core::agent_loop::run(&mut env, &mut policy, 1, max_steps, seed);
+            env.0.close().ok();
             println!(
-                "resumed known_before={known_before} success={success} steps={steps} known_after={}",
-                mem.known()
+                "resumed known_before={known_before} success={} steps={} known_after={}",
+                outcome[0].success,
+                outcome[0].steps,
+                policy.mem.known()
             );
         }
         _ => {

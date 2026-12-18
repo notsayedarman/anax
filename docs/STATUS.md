@@ -42,6 +42,10 @@ is proven, what is a probe, what is closed as a negative, and what is still open
 - Spatial memory in a live loop: a fresh process loads the saved map and the agent resumes
   from it (`map-image resume`), reproducing the fresh outcome on every seed and saving 2-4
   steps on successful episodes (`reports/spatial-resume-20261218-203616`).
+- Agent loop in the core: `mosaic-core::agent_loop` drives any Environment + Policy pair
+  (observe, act, record); the MiniGrid bridge is an Environment and the 2D-map policy a
+  Policy, and the 30x3 multi-room sweep reproduces the pre-refactor numbers per seed
+  (`reports/spatial-core-loop-20261218-224712`).
 
 ## Probes (one run, small sample, no final claim)
 
