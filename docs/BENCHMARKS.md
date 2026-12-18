@@ -34,7 +34,7 @@ baseline yet.
 
 | Benchmark | Status | Result | Command / artifact |
 |---|---|---|---|
-| SVAMP (maths word problems) | measured probe | 0.825 (33/40, 0-shot, 256 new tokens) | `scripts/eval_mcq.py --benchmark svamp --n 40 ...` -> `reports/eval-svamp-20261218-142529` |
+| SVAMP (maths word problems) | measured probe, 3 runs | 0.825 (33/40, 0-shot, 256 new tokens); runs identical, spread 0.00 | `scripts/repeat_probe.sh 3 ... eval_mcq.py --benchmark svamp --n 40`; first artifact `reports/eval-svamp-20261218-142529` |
 | Arithmetic battery through the Mind Image | measured | 300/300 exact: small ints, large ints, negatives, decimals (75 each) | `ask` on `mind-nemotron.mosaic`; method `(add v0 v1)` |
 
 ## Seeded repeats
