@@ -19,7 +19,7 @@ is proven, what is a probe, what is closed as a negative, and what is still open
 | AC4 | Runs at 2 GiB VRAM, budget enforced, no OOM | met: eight-organ pool peak 1967 MiB | `reports/vram-pooled-20261218-115843`; reserve policy D11 |
 | AC5 | Experience changes methods and improves a metric | met | before 0.00 -> after 1.00 |
 | AC6 | Creative output from adopted knowledge | partial | drawing organ from stored methods; vision check weak |
-| AC7 | All 15 benchmarks reported with status | nearly met: LongBench three-run spread pending | `docs/BENCHMARKS.md` |
+| AC7 | All 15 benchmarks reported with status | met: all 15 reported; 10 rows have three-run spreads | `docs/BENCHMARKS.md` |
 | AC8 | No superpower regression | tests shown above | - |
 | AC9 | Paper has claim, ablation, limits | draft with probes | `paper/PAPER.md`, `paper/PAPER.pdf` |
 | AC10 | Apache-2.0, documented, working demo | met | LICENSE, NOTICE, docs, `scripts/demo.sh` |
@@ -53,7 +53,6 @@ is proven, what is a probe, what is closed as a negative, and what is still open
 
 ## Open
 
-- LongBench three-run spread (chain running).
 - Paper from probe-only draft to final.
 - Multi-seed coverage beyond the deterministic repeats.
 - The learner: no working alternative to exact memory yet.
