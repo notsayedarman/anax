@@ -64,9 +64,10 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   Inventory is read from the view (the carried object is drawn in the agent's own cell)
   instead of inferred from intended pickups. The map command reports target_seen instead of
   the (absent) goal. Memory vs object descriptor on these five: still no consistent gain.
-- Failure classification for the same 90 episodes per env (`reports/spatial-failure-modes-20261218-210607`):
-  every failed multi-room episode is an exploration gap (the mission target was never seen);
-  execution gaps are zero (2Dlhb 27 successes, 1Q 28, Full 8). Least-visited frontier
+- Failure classification at the environment step budget, 90 episodes per env
+  (`reports/spatial-failure-modes-budget-20261218-212154`): every failed multi-room episode
+  is an exploration gap (the mission target was never seen); execution gaps are zero
+  (2Dlhb 27 successes, 1Q 31, Full 11). Least-visited frontier
   weighting to address it changed nothing (0.300 / 0.300 / 0.089 vs 0.300 / 0.311 / 0.089,
   `reports/spatial-fresh-frontier-20261218-211019`) and was reverted. Finishing the current
   room before crossing a door did not help either (0.300 / 0.311 / 0.078,
