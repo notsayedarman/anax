@@ -314,9 +314,17 @@ fn json_escape(s: &str) -> String {
 
 /// Extract a JSON string field without a dependency. Handles escapes.
 fn json_extract_string(body: &str, key: &str) -> Option<String> {
-    let pat = format!("\"{key}\":\"");
-    let mut pos = body.find(&pat)? + pat.len();
+    let pat = format!("\"{key}\":");
     let bytes = body.as_bytes();
+    let mut pos = body.find(&pat)? + pat.len();
+    // Some servers pretty-print: skip whitespace, then the opening quote.
+    while bytes.get(pos).is_some_and(|b| b.is_ascii_whitespace()) {
+        pos += 1;
+    }
+    if bytes.get(pos) != Some(&b'"') {
+        return None;
+    }
+    pos += 1;
     let mut out: Vec<u8> = Vec::new();
     while pos < bytes.len() {
         match bytes[pos] {
@@ -503,5 +511,23 @@ mod tests {
         assert!(should_save(FEED_SAVE_EVERY, 100));
         assert!(should_save(100, 100), "the last batch always saves");
         assert!(should_save(1, 1));
+    }
+
+    #[test]
+    fn json_extract_accepts_a_space_after_the_colon() {
+        assert_eq!(
+            json_extract_string(r#"{"content":"x"}"#, "content").as_deref(),
+            Some("x")
+        );
+        assert_eq!(
+            json_extract_string(r#"{"content": "x"}"#, "content").as_deref(),
+            Some("x"),
+            "servers that pretty-print JSON put a space after the colon"
+        );
+        assert_eq!(
+            json_extract_string(r#"{"reasoning_content": "y"}"#, "content"),
+            None,
+            "a key suffix must not match"
+        );
     }
 }
