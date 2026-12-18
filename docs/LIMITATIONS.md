@@ -8,8 +8,16 @@ Status: M9/M10. Every item is known and recorded rather than hidden.
   string transformations and multi-step procedures are not implemented.
 - The generator is a 1.46B local organ (granite-4.0-h-1b Q4). It is English-centric and weak
   on reasoning: MMLU 0.40, PIQA 0.475, HellaSwag 0.50. It is not a frontier model.
-- Senses are small frozen models: SmolVLM-256M, Whisper base, Kokoro-82M, SigLIP2. The vision
-  check of the drawing organ is unreliable at 256M (it misread a formula sheet as a document).
+- Senses are small frozen models: SmolVLM-256M, Whisper base, Kokoro-82M, SigLIP2, Silero VAD.
+  The vision check of the drawing organ is unreliable at 256M (it misread a formula sheet
+  as a document).
+- The reranker organ (Qwen3-Reranker-0.6B) loads but returns degenerate rank scores through
+  llama-embedding, so it is not in the pool.
+- Method-memory line is closed: four schemes (byte masks, structural masks, learned metric,
+  slot descriptor) did not beat the exact transition table on DoorKey.
+- The learner is a prototype: Q-learning reaches 0.50 success on Empty-5x5 (return
+  0.02 -> 0.47) but solves DoorKey 4 times in 2000 episodes. L2, L3 and L5 are killed by
+  their own criteria; the controller starves hard tasks without a staleness term.
 - JEPA organs run through a Rust encoder CLI. They are not yet part of the pooled Runtime set.
 - Multilingual support is a selection constraint, not a demonstrated capability yet.
 
@@ -22,7 +30,9 @@ Status: M9/M10. Every item is known and recorded rather than hidden.
   HumanEval has 5 problems. LongBench truncates context to fit 4096 tokens.
 - The dev laptop is thermally throttled: throughput drifts 20-30% across a session. A/B runs
   are interleaved, medians reported.
-- No benchmark number is a final claim.
+- No benchmark number is a final claim. ARC-AGI and LongBench three-run spreads are
+  pending; the other repeated benchmarks are deterministic (spread 0.00).
+- The 2 GiB reserve policy was infeasible at 512 MiB; D11 sets 64 MiB from measurement.
 
 ## The 2 GiB envelope
 
