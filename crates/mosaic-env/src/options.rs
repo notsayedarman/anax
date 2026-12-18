@@ -26,6 +26,32 @@ pub fn parse_objects(desc: &[u8]) -> Option<ObjectView> {
     Some(ObjectView { direction: desc[0], key: pair(1), door: pair(4), door_state: desc[6], goal: pair(7) })
 }
 
+/// Target object of a pickup mission, as (object id, color id).
+///
+/// MiniGrid missions read like "pick up the blue ball"; the accepted words
+/// are the ones its object and color vocabularies use.
+pub fn mission_target(mission: &str) -> Option<(u8, u8)> {
+    let color = |w: &str| match w {
+        "red" => Some(0),
+        "green" => Some(1),
+        "blue" => Some(2),
+        "purple" => Some(3),
+        "yellow" => Some(4),
+        "grey" | "gray" => Some(5),
+        _ => None,
+    };
+    let object = |w: &str| match w {
+        "key" => Some(5),
+        "ball" => Some(6),
+        "box" => Some(7),
+        _ => None,
+    };
+    let words: Vec<&str> = mission.split_whitespace().collect();
+    words
+        .windows(2)
+        .find_map(|w| Some((object(w[1])?, color(w[0])?)))
+}
+
 /// One primitive action that reduces the offset (dx, dy) from the agent.
 pub fn primitive_toward(direction: u8, dx: i32, dy: i32) -> u8 {
     // MiniGrid directions: 0 right (+x), 1 down (+y), 2 left (-x), 3 up (-y).
@@ -97,6 +123,14 @@ mod tests {
         assert_eq!(v.door_state, 2);
         assert_eq!(v.goal, None);
         assert!(parse_objects(&[0u8; 3]).is_none());
+    }
+
+    #[test]
+    fn parses_pickup_missions() {
+        assert_eq!(mission_target("pick up the blue ball"), Some((6, 2)));
+        assert_eq!(mission_target("pick up a red key"), Some((5, 0)));
+        assert_eq!(mission_target("get the grey box"), Some((7, 5)));
+        assert_eq!(mission_target("open the door"), None);
     }
 
     #[test]

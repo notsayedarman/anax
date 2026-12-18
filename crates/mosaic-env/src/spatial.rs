@@ -18,6 +18,8 @@ pub const OBJ_WALL: u8 = 2;
 pub const OBJ_FLOOR: u8 = 3;
 pub const OBJ_DOOR: u8 = 4;
 pub const OBJ_KEY: u8 = 5;
+pub const OBJ_BALL: u8 = 6;
+pub const OBJ_BOX: u8 = 7;
 pub const OBJ_GOAL: u8 = 8;
 pub const OBJ_LAVA: u8 = 9;
 

@@ -826,6 +826,7 @@ pub(crate) fn map_cmd(args: &[String]) {
         .and_then(|v| v.parse().ok())
         .unwrap_or(0xC0FFEE);
     let show = args.iter().any(|a| a == "--show");
+    let trace = args.iter().any(|a| a == "--trace");
 
     let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
         eprintln!("launch {env_id}: {e}");
@@ -836,7 +837,7 @@ pub(crate) fn map_cmd(args: &[String]) {
     let mut total_steps = 0usize;
     for ep in 0..episodes {
         let (mem, success, steps) =
-            map_episode(&mut env, seed.wrapping_add(ep as u64), size, &mut rng, max_steps);
+            map_episode(&mut env, seed.wrapping_add(ep as u64), size, &mut rng, max_steps, trace);
         if success {
             successes += 1;
         }
@@ -866,8 +867,9 @@ fn map_episode(
     size: usize,
     rng: &mut mosaic_env::Rng,
     max_steps: usize,
+    trace: bool,
 ) -> (mosaic_env::spatial::SpatialMemory, bool, usize) {
-    use mosaic_env::spatial::{MapCell, OBJ_DOOR, OBJ_GOAL, OBJ_KEY, SpatialMemory};
+    use mosaic_env::spatial::{MapCell, OBJ_BOX, OBJ_DOOR, OBJ_GOAL, OBJ_KEY, SpatialMemory};
 
     let mut obs = env.reset(ep_seed).unwrap_or_else(|e| {
         eprintln!("reset: {e}");
@@ -877,8 +879,25 @@ fn map_episode(
     let mut steps = 0usize;
     let mut success = false;
     let mut key_color: Option<u8> = None;
+    // MiniGrid holds one carried object, so a pickup of anything else needs
+    // a drop first.
+    let mut carrying: Option<u8> = None;
+    let mut drop_pending = false;
+    // A pickup mission names its object (used only while no goal cell is
+    // known); a known goal cell always wins.
+    let pickup = mosaic_env::options::mission_target(&obs.mission);
     loop {
         mem.observe(obs.direction, obs.pos, &obs.image, 7, 7, 3);
+        let target = if mem.nearest_where(&|c| c.obj == OBJ_GOAL).is_some() {
+            None
+        } else {
+            pickup
+        };
+        let is_target = |c: MapCell| match target {
+            Some((obj, color)) => c.obj == obj && c.color == color,
+            None => c.obj == OBJ_GOAL,
+        };
+        let on_arrival = if target.is_some() { 3 } else { 2 };
         // Navigate to a cell next to a cell matching `pred`; on arrival
         // face it and act. Closed doors on the path are toggled by
         // next_action; only locked doors are ever targeted here.
@@ -907,8 +926,25 @@ fn map_episode(
                     }
                 })
             };
-        let action = if let Some(path) = mem.path_to_object(OBJ_GOAL) {
-            mem.next_action(path.first().copied())
+        // What the chosen action would pick up, if it is a pickup.
+        let mut want: Option<u8> = None;
+        let mut key_for: Option<u8> = None;
+        let mut action = if drop_pending {
+            let a = drop_action(&mem);
+            if a == 4 {
+                drop_pending = false;
+                if carrying == Some(OBJ_KEY) {
+                    key_color = None;
+                }
+                carrying = None;
+            }
+            a
+        } else if let Some(a) = go_adjacent(&mem, &is_target, on_arrival) {
+            if a == 3 {
+                want = target.map(|t| t.0);
+                key_for = target.map(|t| t.1);
+            }
+            a
         } else if let Some((dx, dy)) = mem.nearest_where(&|c| c.obj == OBJ_DOOR && c.state == 2) {
             let color = mem.cell(dx, dy).unwrap().color;
             if key_color == Some(color) {
@@ -921,21 +957,43 @@ fn map_episode(
                     None => explore(&mem, rng),
                 }
             } else {
-                // One carried key at a time: a wrong key blocks pickup
-                // (shortcut: drop it before switching, when needed).
                 match go_adjacent(&mem, &|c| c.obj == OBJ_KEY && c.color == color, 3) {
                     Some(a) => {
                         if a == 3 {
-                            key_color = Some(color);
+                            want = Some(OBJ_KEY);
+                            key_for = Some(color);
                         }
                         a
                     }
-                    None => explore(&mem, rng),
+                    // No matching key in memory: a box may hide it. Toggle
+                    // the box to replace it with its contents.
+                    None => match go_adjacent(&mem, &|c| c.obj == OBJ_BOX, 5) {
+                        Some(a) => a,
+                        None => explore(&mem, rng),
+                    },
                 }
             }
         } else {
             explore(&mem, rng)
         };
+        if want.is_some() && action == 3 {
+            if carrying.is_some() {
+                drop_pending = true;
+                action = drop_action(&mem);
+            } else {
+                carrying = want;
+                if want == Some(OBJ_KEY) {
+                    key_color = key_for;
+                }
+            }
+        }
+        if trace {
+            eprintln!(
+                "step={steps} pos={:?} dir={} target={target:?} key={key_color:?} action={action}",
+                mem.pos(),
+                mem.dir()
+            );
+        }
         let step = env.step(action).unwrap_or_else(|e| {
             eprintln!("step: {e}");
             std::process::exit(1)
@@ -977,6 +1035,23 @@ fn explore(mem: &mosaic_env::spatial::SpatialMemory, rng: &mut mosaic_env::Rng) 
             }
         },
         None => rng.below(7) as u8,
+    }
+}
+
+/// Face an empty neighbour and drop the carried object there (action 4).
+fn drop_action(mem: &mosaic_env::spatial::SpatialMemory) -> u8 {
+    use mosaic_env::spatial::{OBJ_EMPTY, OBJ_FLOOR};
+    let (x, y) = mem.pos();
+    let spot = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+        .iter()
+        .map(|(dx, dy)| (x + dx, y + dy))
+        .find(|(nx, ny)| mem.cell(*nx, *ny).is_some_and(|c| matches!(c.obj, OBJ_EMPTY | OBJ_FLOOR)));
+    let Some(t) = spot else { return 2 };
+    let (fx, fy) = mosaic_env::spatial::forward(mem.dir());
+    if (x + fx, y + fy) == t {
+        4
+    } else {
+        mem.next_action(Some(t))
     }
 }
 
@@ -1063,7 +1138,7 @@ pub(crate) fn map_image_cmd(args: &[String]) {
                 std::process::exit(1)
             });
             let mut rng = Rng::new(seed);
-            let (mem, success, steps) = map_episode(&mut env, seed, size, &mut rng, max_steps);
+            let (mem, success, steps) = map_episode(&mut env, seed, size, &mut rng, max_steps, false);
             env.close().ok();
             let mut img = if image.exists() {
                 MindImage::load(&image).unwrap_or_else(|e| {

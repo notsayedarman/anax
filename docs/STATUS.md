@@ -7,7 +7,7 @@ is proven, what is a probe, what is closed as a negative, and what is still open
 
 ## Test state
 
-`cargo test --workspace`: 105 core + 76 env + 2 KV adapter tests pass.
+`cargo test --workspace`: 105 core + 77 env + 2 KV adapter tests pass.
 
 ## Acceptance criteria
 
@@ -53,6 +53,12 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   seeds, memory vs object view: Empty 0.575 vs 0.625, DoorKey-5x5 0.591 vs 0.525, MultiRoom
   0.430 vs 0.478, DoorKey-8x8 0.369 vs 0.478, LockedRoom 0.551 vs 0.403. Memory wins 2 of 5:
   no consistent gain.
+- ObstructedMaze, three seeds x ten episodes (`reports/spatial-memory-20261218-191051`): map
+  navigation 1.000 on 1Dl and 1Dlh (mission-target pickup, box toggle, drop before pickup);
+  0.000 on 2Dlhb-v1, 1Q-v1 and Full-v1, where balls obstruct doors and rooms must be
+  sequenced. The policy solves every single-room variant tried and none of the multi-room
+  ones. Memory vs object descriptor accuracy on these five: memory wins only Full
+  (0.496 vs 0.403), so still no consistent gain.
 
 ## Closed as negatives (documented, not hidden)
 
