@@ -49,6 +49,7 @@ is proven, what is a probe, what is closed as a negative, and what is still open
 - Method memory never beat the exact transition table (four schemes: byte masks,
   structural masks, learned metric, slot descriptor).
 - DoorKey Q-learning: 4 successes in 2000 episodes; L3 closed.
+- Linear function approximation on DoorKey: no successes in 300 or 1000 episodes.
 - SWE-bench Verified model patch: 0/1 resolved (gold harness: 1/1).
 
 ## Open

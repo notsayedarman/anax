@@ -1141,7 +1141,7 @@ fn methods_cmd(args: &[String]) {
 }
 
 fn learn_cmd(args: &[String]) {
-    use mosaic_env::qlearning::QTable;
+    use mosaic_env::qlearning::{LinearQ, QTable};
     use mosaic_env::world_model::{desc_hash, region_descriptor};
     use mosaic_env::{LearningProgress, MiniGrid, Rng};
 
@@ -1167,6 +1167,13 @@ fn learn_cmd(args: &[String]) {
         std::process::exit(1)
     });
     let mut q = QTable::new(alpha, gamma);
+    let linear = args.iter().any(|a| a == "--linear");
+    let mut lq = LinearQ::new(29, alpha, gamma);
+    let features = |state: &[u8]| -> Vec<f32> {
+        let mut f: Vec<f32> = state.iter().map(|b| *b as f32 / 255.0).collect();
+        f.push(1.0);
+        f
+    };
     let mut rng = Rng::new(0xBEEF);
     let curiosity: f32 = flag(args, "--curiosity")
         .and_then(|v| v.parse().ok())
@@ -1184,9 +1191,12 @@ fn learn_cmd(args: &[String]) {
         for _ in 0..max_steps {
             let state = region_descriptor(obs.direction, &obs.image, 7, 7, 3);
             let s = desc_hash(&state);
+            let feats = features(&state);
             let explore = (rng.next_u64() as f64) / (u64::MAX as f64) < epsilon;
             let a = if explore {
                 rng.below(ACTIONS) as u8
+            } else if linear {
+                lq.best_action(&feats, ACTIONS)
             } else {
                 q.best_action(s, ACTIONS)
             };
@@ -1203,7 +1213,12 @@ fn learn_cmd(args: &[String]) {
             } else {
                 0.0
             };
-            q.update(s, a, step.reward + bonus, next_state, ACTIONS);
+            if linear {
+                let next_feats = features(&next);
+                lq.update(&feats, a, step.reward + bonus, next_state.map(|_| next_feats.as_slice()), ACTIONS);
+            } else {
+                q.update(s, a, step.reward + bonus, next_state, ACTIONS);
+            }
             wm.observe(s, a, next_hash, step.reward);
             ret += step.reward;
             obs = step.observation;

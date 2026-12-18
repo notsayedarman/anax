@@ -341,3 +341,8 @@ timing on a throttled laptop.
 - Text method lifecycle: after assimilating `item-N -> N!` into an image, the source TSV was
   moved away and `apply-text --input item-42` returned `42!` from the verified Skill facet
   (`strip_prefix[item-] | add_suffix[!]`). This is the source-removal proof for text methods.
+- Linear function approximation (`LinearQ`: per-action weight row over the region
+  descriptor /255 plus bias, TD updates - a local learning rule, justified by the tabular
+  failure): DoorKey-5x5, epsilon 0.2, 300 and 1000 episodes. All return windows 0.0; no
+  successful episode. Another negative: approximation on this descriptor does not solve
+  DoorKey.
