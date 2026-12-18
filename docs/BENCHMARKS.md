@@ -15,8 +15,8 @@ Model: granite-4.0-h-1b Q4_K_M, 856 MiB, 1.46B params (llama-bench).
 | 2 | Perplexity | measured probe | 13.2300 +/- 0.56720 | `llama-perplexity -m ... -f data/wikitext-103-test.txt -c 512 --chunks 20 -t 4` -> `reports/ppl-wikitext103-20261217-153725` |
 | 3 | WikiText-103 | measured probe | same run as #2 (test split, 20 of ~500 chunks) | same artifact |
 | 4 | HellaSwag | measured probe | 0.50 (40 items, 0-shot, random 0.25) | `uv run --with datasets python scripts/eval_mcq.py --benchmark hellaswag --n 40 ...` -> `reports/eval-hellaswag-20261217-154128` |
-| 5 | PIQA | measured probe | 0.475 (19/40, 0-shot, random 0.25) | `scripts/eval_mcq.py --benchmark piqa --n 40 ...` -> `reports/eval-piqa-20261217-190800` |
-| 6 | ARC-Challenge | measured probe | 0.725 (29/40, 0-shot, random 0.25) | `scripts/eval_mcq.py --benchmark arc --n 40 ...` -> `reports/eval-arc-20261217-184637` |
+| 5 | PIQA | measured probe, 3 runs | 0.475 (19/40, 0-shot, random 0.25); runs 0.475/0.475/0.475, spread 0.00 | `scripts/eval_mcq.py --benchmark piqa --n 40 ...`; first artifact `reports/eval-piqa-20261217-190800` |
+| 6 | ARC-Challenge | measured probe, 3 runs | 0.725 (29/40, 0-shot, random 0.25); runs 0.725/0.725/0.725, spread 0.00 | `scripts/eval_mcq.py --benchmark arc --n 40 ...`; first artifact `reports/eval-arc-20261217-184637` |
 | 7 | GSM8K | measured probe | 0.65 (13/20, 0-shot, 256 new tokens) | `scripts/eval_mcq.py --benchmark gsm8k --n 20 ...` -> `reports/eval-gsm8k-20261217-180954` |
 | 8 | MMLU | measured probe, 3 runs | 0.40 (40 items, 0-shot, random 0.25); runs 0.40/0.40/0.40, spread 0.00 | `scripts/repeat_probe.sh 3 ... eval_mcq.py --benchmark mmlu --n 40`; first artifact `reports/eval-mmlu-20261217-154752` |
 | 9 | BIG-Bench Hard | measured probe (one subtask) | 0.55 (22/40, `boolean_expressions`, 0-shot, random 0.25) | `scripts/eval_mcq.py --benchmark bbh --n 40 ...` -> `reports/eval-bbh-20261217-193504`. Only 1 of 27 subtasks; not full BBH. |
@@ -33,8 +33,10 @@ baseline yet.
 ## Seeded repeats
 
 - MMLU: three runs, 0.40 / 0.40 / 0.40, spread 0.00 (`scripts/repeat_probe.sh 3`).
-- HellaSwag, PIQA, ARC-Challenge and GSM8K repeats were stopped by user decision on
-  2026-12-17 to finish the project. Their single-run probes stand as reported above.
+- PIQA: 0.475 / 0.475 / 0.475, spread 0.00.
+- ARC-Challenge: 0.725 / 0.725 / 0.725, spread 0.00.
+- HellaSwag: 0.50 / 0.50 (third run in progress).
+- GSM8K: 0.65 / 0.65 (third run in progress).
 
 ## Dev metrics (105-metric harness)
 
