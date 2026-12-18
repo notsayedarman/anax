@@ -17,6 +17,7 @@ fn main() {
         Some("ask") => ask(&args[1..]),
         Some("draw") => draw_cmd(&args[1..]),
         Some("ablate") => ablate(&args[1..]),
+        Some("ablate-image") => ablate_image_cmd(&args[1..]),
         Some("sense") => sense_cmd(&args[1..]),
         Some("plan") => plan_cmd(&args[1..]),
         Some("gguf") => gguf_cmd(&args[1..]),
@@ -1464,4 +1465,40 @@ fn learn_multi_cmd(args: &[String]) {
     for (name, first, last) in ctrl.report() {
         println!("{name}: first_window={first:?} last_window={last:?}");
     }
+}
+
+fn ablate_image_cmd(args: &[String]) {
+    use mosaic_core::retrieval::{compare, MethodSet};
+
+    let image_path = flag(args, "--image").unwrap_or(".mosaic");
+    let nq: usize = flag(args, "--queries").and_then(|v| v.parse().ok()).unwrap_or(100);
+    let repeats: usize = flag(args, "--repeats").and_then(|v| v.parse().ok()).unwrap_or(20);
+    let image = MindImage::load(Path::new(image_path)).unwrap_or_else(|e| {
+        eprintln!("load {image_path}: {e}");
+        std::process::exit(1)
+    });
+    let set = MethodSet::from_image(&image);
+    if set.methods.is_empty() {
+        eprintln!("no verified methods in {image_path}");
+        std::process::exit(1);
+    }
+    let arities: Vec<usize> = set.methods.iter().map(|(a, _)| *a).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+    let mut seed = 0x2545F4914F6CDD1Du64;
+    let next = |s: &mut u64| {
+        *s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        *s
+    };
+    let queries: Vec<Vec<f64>> = (0..nq)
+        .map(|i| {
+            let arity = arities[i % arities.len()];
+            (0..arity).map(|_| ((next(&mut seed) >> 40) % 1000) as f64 / 100.0).collect()
+        })
+        .collect();
+    let c = compare(&set, &queries, repeats);
+    println!("protocol: real methods from {image_path}, arities={arities:?}, queries={nq}, repeats={repeats}, interleaved A/B, medians");
+    println!("methods={} queries={} agree={}", c.methods, c.queries, c.agree);
+    println!("flat:         evals={} median_ns={}", c.flat_evals, c.flat_median_ns);
+    println!("hierarchical: evals={} median_ns={}", c.hierarchical_evals, c.hierarchical_median_ns);
+    println!("eval_ratio_flat_over_hier={:.3}", c.flat_evals as f64 / c.hierarchical_evals.max(1) as f64);
+    println!("time_ratio_flat_over_hier={:.3}", c.flat_median_ns as f64 / c.hierarchical_median_ns.max(1) as f64);
 }

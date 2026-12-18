@@ -317,3 +317,11 @@ timing on a throttled laptop.
   Empty chosen 294 (was 299), DoorKey 6 (was 1) - one revisit per stale window as designed.
   DoorKey still returns 0.0 in those episodes. The starvation is bounded now; the hard task
   remains unsolved.
+- Real-image hierarchy ablation (`ablate-image`): one image with three verified
+  methods, arities 1-3, assimilated from three CSV datasets (2x+1, x+y, x+y+z).
+  Queries 300, repeats 20: flat 12000 evaluations vs hierarchical 6000 (2.00x),
+  median 205 vs 206 ns (no timing win at this scale). agree=true.
+- Synthesis bug found by that experiment and fixed: probe equivalence used strict-arity
+  `eval`, so every constant was pruned at arity >= 1 and rules with constants were
+  unreachable. It now uses the raw expression semantics. Regression test added
+  (`induces_affine_rule_with_constants`).

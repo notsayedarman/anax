@@ -271,18 +271,20 @@ pub fn induce(rows: &[Example], arity: usize, max_nodes: usize) -> Option<Expr> 
                 }
             }
         }
+        // Fit check on the full level first: pruning is a heuristic and must
+        // never hide an expression that fits the data.
+        if let Some(found) = level.iter().find(|e| pass_rate(e, rows) == 1.0) {
+            return Some(found.clone());
+        }
         // Observational equivalence: keep one expression per probe signature.
         let mut seen = std::collections::BTreeMap::new();
         level.retain(|e| {
             let sig: Vec<String> = probe_inputs
                 .iter()
-                .map(|p| format!("{:?}", e.eval(p)))
+                .map(|p| format!("{:?}", e.eval_unchecked(p)))
                 .collect();
             seen.insert(sig, ()).is_none()
         });
-        if let Some(found) = level.iter().find(|e| pass_rate(e, rows) == 1.0) {
-            return Some(found.clone());
-        }
         prev.push(level);
     }
     None
@@ -468,6 +470,16 @@ mod tests {
     }
 
     #[test]
+    fn induces_affine_rule_with_constants() {
+        // Regression: probe equivalence once used strict-arity eval, pruning every
+        // constant at higher arity, so rules like 2x+1 became unreachable.
+        let rows: Vec<Example> = (0..20).map(|x| row(&[x as f64], 2.0 * x as f64 + 1.0)).collect();
+        let m = induce(&rows, 1, 7).expect("affine method");
+        assert_eq!(pass_rate(&m, &rows), 1.0);
+        assert_eq!(m.eval(&[5.0]), Some(11.0));
+    }
+
+    #[test]
     fn noisy_group_is_quarantined() {
         let mut rows: Vec<Example> = (0..20).map(|i| row(&[i as f64], i as f64 * 2.0)).collect();
         rows[3].output += 0.5;
@@ -537,3 +549,4 @@ mod tests {
         assert_eq!(answer_from_image(&reloaded, &[10.0, 4.0]), Some(14.0));
     }
 }
+
