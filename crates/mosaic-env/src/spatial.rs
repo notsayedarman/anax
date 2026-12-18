@@ -185,11 +185,19 @@ impl SpatialMemory {
 
     /// Nearest known cell matching `pred`, by Manhattan distance.
     pub fn nearest_where(&self, pred: &dyn Fn(MapCell) -> bool) -> Option<(isize, isize)> {
+        self.nearest_where_xy(&|_, _, c| pred(c))
+    }
+
+    /// Nearest known cell matching `pred`, which also sees the coordinates.
+    pub fn nearest_where_xy(
+        &self,
+        pred: &dyn Fn(isize, isize, MapCell) -> bool,
+    ) -> Option<(isize, isize)> {
         let mut best: Option<((isize, isize), isize)> = None;
         for x in 0..self.width as isize {
             for y in 0..self.height as isize {
                 let c = self.cells[x as usize * self.height + y as usize];
-                if !pred(c) {
+                if !pred(x, y, c) {
                     continue;
                 }
                 let d = (x - self.pos.0).abs() + (y - self.pos.1).abs();
@@ -633,6 +641,20 @@ mod tests {
             1,
             "ends next to the key"
         );
+    }
+
+    #[test]
+    fn nearest_where_xy_filters_by_coordinate() {
+        let mut m = SpatialMemory::new(16, 16);
+        let mut img = open_view();
+        put(&mut img, 5, 5, OBJ_KEY, 0); // global (2, 3)
+        put(&mut img, 4, 4, OBJ_KEY, 0); // global (3, 2)
+        m.observe(0, (1, 1), &img, 7, 7, 3);
+        assert_eq!(
+            m.nearest_where_xy(&|x, y, c| c.obj == OBJ_KEY && (x, y) != (2, 3)),
+            Some((3, 2))
+        );
+        assert_eq!(m.nearest_where_xy(&|_, _, _| false), None);
     }
 
     #[test]

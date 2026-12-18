@@ -953,6 +953,9 @@ fn map_episode(
     // until that cell is seen again, which would re-target the same ball
     // forever (pick, drop, pick).
     let mut moved_balls: Vec<(isize, isize)> = Vec::new();
+    // Keys dropped on purpose: the nearest-key rule would pick them right
+    // back up (532 pickups of one key in a traced episode).
+    let mut moved_keys: Vec<(isize, isize)> = Vec::new();
     // Committed subgoal: re-picking the nearest match every step oscillates.
     let mut focus: Option<Focus> = None;
     // A pickup mission names its object (used only while no goal cell is
@@ -1047,7 +1050,7 @@ fn map_episode(
         // that sits next to the door, key or box we are heading for before we
         // get there.
         if focus.map(|f| !f.alive(&mem)).unwrap_or(true) {
-            focus = choose_focus(&mem, key_color);
+            focus = choose_focus(&mem, key_color, &moved_keys);
         }
         if relocate.is_none()
             && let Some(f) = focus
@@ -1095,6 +1098,13 @@ fn map_episode(
                 drop_action(&mem)
             };
             if a == 4 {
+                if carrying == Some(OBJ_KEY) {
+                    let (fx, fy) = mosaic_env::spatial::forward(mem.dir());
+                    if moved_keys.len() >= 16 {
+                        moved_keys.remove(0);
+                    }
+                    moved_keys.push((mem.pos().0 + fx, mem.pos().1 + fy));
+                }
                 drop_pending = false;
                 drop_avoid = false;
             }
@@ -1354,7 +1364,11 @@ impl Focus {
 
 /// Next committed subgoal: the locked-door chain. Open the door when its key
 /// is carried, else fetch that key, else open a box that may hide it.
-fn choose_focus(mem: &mosaic_env::spatial::SpatialMemory, key_color: Option<u8>) -> Option<Focus> {
+fn choose_focus(
+    mem: &mosaic_env::spatial::SpatialMemory,
+    key_color: Option<u8>,
+    moved_keys: &[(isize, isize)],
+) -> Option<Focus> {
     use mosaic_env::spatial::{OBJ_BOX, OBJ_DOOR, OBJ_KEY};
     let color = locked_door(mem, key_color)?;
     if key_color == Some(color) {
@@ -1366,7 +1380,9 @@ fn choose_focus(mem: &mosaic_env::spatial::SpatialMemory, key_color: Option<u8>)
             on_arrival: 5,
         });
     }
-    if let Some(cell) = mem.nearest_where(&|c| c.obj == OBJ_KEY && c.color == color) {
+    if let Some(cell) = mem.nearest_where_xy(&|x, y, c| {
+        c.obj == OBJ_KEY && c.color == color && !moved_keys.contains(&(x, y))
+    }) {
         return Some(Focus {
             obj: OBJ_KEY,
             color,
