@@ -1,0 +1,59 @@
+# Status
+
+Date: 2026-12-18. Repository: https://github.com/notsayedarman/compact-mosaic (private).
+
+**The whole goal is not claimed as met.** This page is the single place that says what
+is proven, what is a probe, what is closed as a negative, and what is still open.
+
+## Test state
+
+`cargo test --workspace`: 96 core + 43 env + 2 KV adapter tests pass.
+
+## Acceptance criteria
+
+| AC | Criterion | State | Evidence |
+|---|---|---|---|
+| AC1 | Named dataset yields verified methods | met for numeric and text datasets | `assimilate` / `assimilate-text` + Ledger entries |
+| AC2 | Answer with source removed | met | `ask` -> 12 and `apply-text` -> 42! after sources moved away |
+| AC3 | Reload gives identical identity and routing | met at fingerprint level | `image verify` PASS with routing fingerprint |
+| AC4 | Runs at 2 GiB VRAM, budget enforced, no OOM | met: eight-organ pool peak 1967 MiB | `reports/vram-pooled-20261218-115843`; reserve policy D11 |
+| AC5 | Experience changes methods and improves a metric | met | before 0.00 -> after 1.00 |
+| AC6 | Creative output from adopted knowledge | partial | drawing organ from stored methods; vision check weak |
+| AC7 | All 15 benchmarks reported with status | nearly met: LongBench three-run spread pending | `docs/BENCHMARKS.md` |
+| AC8 | No superpower regression | tests shown above | - |
+| AC9 | Paper has claim, ablation, limits | draft with probes | `paper/PAPER.md`, `paper/PAPER.pdf` |
+| AC10 | Apache-2.0, documented, working demo | met | LICENSE, NOTICE, docs, `scripts/demo.sh` |
+
+## What is proven
+
+- Mind Image: binary, checksummed, journaled, chained ledger, chambers, claims with evidence.
+- Assimilation with held-out verification, commit or quarantine, for numeric expressions and
+  text transforms; answers after source removal.
+- One canonical identity across memory branches; deterministic routing with a reload
+  fingerprint.
+- KV branching exactness: block store plus a Rust adapter over llama.cpp state restore,
+  bit-exact logits across clone, fresh context and file reload; forks diverge independently.
+- Eight-organ pool under 2 GiB VRAM (1967 MiB), all processes exit 0.
+- Hierarchy vs flat: 2.55x fewer evaluations at equal bytes, identical across runs, scaling
+  to 4.53x with eight compartments.
+
+## Probes (one run, small sample, no final claim)
+
+- Capability numbers: MMLU 0.40, HellaSwag 0.50, PIQA 0.475, ARC 0.725, GSM8K 0.65,
+  HumanEval 0.60, BBH 0.55 (one subtask), IFEval 0.167 strict, LoCoMo F1 0.0, ARC-AGI 0.0,
+  LongBench F1 0.0049.
+- Timing ratios of the hierarchy ablation.
+
+## Closed as negatives (documented, not hidden)
+
+- Method memory never beat the exact transition table (four schemes: byte masks,
+  structural masks, learned metric, slot descriptor).
+- DoorKey Q-learning: 4 successes in 2000 episodes; L3 closed.
+- SWE-bench Verified model patch: 0/1 resolved (gold harness: 1/1).
+
+## Open
+
+- LongBench three-run spread (chain running).
+- Paper from probe-only draft to final.
+- Multi-seed coverage beyond the deterministic repeats.
+- The learner: no working alternative to exact memory yet.
