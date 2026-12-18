@@ -53,12 +53,11 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   seeds, memory vs object view: Empty 0.575 vs 0.625, DoorKey-5x5 0.591 vs 0.525, MultiRoom
   0.430 vs 0.478, DoorKey-8x8 0.369 vs 0.478, LockedRoom 0.551 vs 0.403. Memory wins 2 of 5:
   no consistent gain.
-- ObstructedMaze, three seeds x ten episodes (`reports/spatial-memory-20261218-192106`): map
-  navigation 1.000 on 1Dl and 1Dlh; 0.033 on 2Dlhb-v1, 0.200 on 1Q-v1, 0.133 on Full-v1. The
-  policy now clears blocking balls, toggles boxes, sequences locked doors by key color and
-  drops before pickup, so multi-room variants are no longer at zero but are far from solved.
-  Memory vs object descriptor on these five: memory wins only Full (0.496 vs 0.403), so
-  still no consistent gain.
+- ObstructedMaze, three seeds x ten episodes (`reports/spatial-memory-20261218-192651`): map
+  navigation 1.000 on 1Dl and 1Dlh; 0.067 on 2Dlhb-v1, 0.267 on 1Q-v1, 0.133 on Full-v1. A
+  committed per-room subgoal (one locked door at a time, key matched by color, box opened
+  when the key is hidden) raised 1Q from 0.200 and 2Dlhb from 0.033; multi-room is still far
+  from solved. Memory vs object descriptor on these five: still no consistent gain.
 
 ## Closed as negatives (documented, not hidden)
 

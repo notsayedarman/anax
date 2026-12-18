@@ -166,19 +166,20 @@ impl SpatialMemory {
     /// Shortest known path to the nearest passable cell adjacent to `obj`
     /// (for objects the agent cannot stand on, such as a key).
     pub fn path_to_adjacent(&self, obj: u8) -> Option<Vec<(isize, isize)>> {
-        self.path_to_adjacent_where(&|c| c.obj == obj)
+        self.path_to_adjacent_where(&|_, _, c| c.obj == obj)
     }
 
     /// Shortest known path to the nearest passable cell adjacent to a cell
-    /// matching `pred`.
+    /// matching `pred` (predicate sees the cell and its coordinates).
     pub fn path_to_adjacent_where(
         &self,
-        pred: &dyn Fn(MapCell) -> bool,
+        pred: &dyn Fn(isize, isize, MapCell) -> bool,
     ) -> Option<Vec<(isize, isize)>> {
         self.bfs(&|x, y| {
-            [(1, 0), (-1, 0), (0, 1), (0, -1)]
-                .iter()
-                .any(|(dx, dy)| self.cell(x + dx, y + dy).is_some_and(pred))
+            [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(dx, dy)| {
+                self.cell(x + dx, y + dy)
+                    .is_some_and(|c| pred(x + dx, y + dy, c))
+            })
         })
     }
 
@@ -607,7 +608,7 @@ mod tests {
         put(&mut img, 5, 4, OBJ_DOOR, 2); // locked door, global (3, 3)
         m.observe(0, (1, 1), &img, 7, 7, 3);
         let locked = m
-            .path_to_adjacent_where(&|c| c.obj == OBJ_DOOR && c.state == 2)
+            .path_to_adjacent_where(&|_, _, c| c.obj == OBJ_DOOR && c.state == 2)
             .expect("locked door reachable");
         let end = *locked.last().unwrap();
         assert_eq!(end.0.abs_diff(3) + end.1.abs_diff(3), 1);
