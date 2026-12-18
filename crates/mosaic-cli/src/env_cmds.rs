@@ -894,6 +894,10 @@ fn map_episode(
     // doors so it does not block the same way again.
     let mut relocate: Option<(isize, isize)> = None;
     let mut drop_avoid = false;
+    // Ball cells already moved once. The map keeps a ball at its old cell
+    // until that cell is seen again, which would re-target the same ball
+    // forever (pick, drop, pick).
+    let mut moved_balls: Vec<(isize, isize)> = Vec::new();
     // Committed subgoal: re-picking the nearest match every step oscillates.
     let mut focus: Option<Focus> = None;
     // A pickup mission names its object (used only while no goal cell is
@@ -986,7 +990,7 @@ fn map_episode(
                     .path_to_adjacent_where(&|x, y, c| f.matches(x, y, c))
                     .is_none();
             if blocked {
-                relocate = adjacent_ball(&mem, f.cell);
+                relocate = adjacent_ball(&mem, f.cell, &moved_balls);
             }
         }
         // What the chosen action would pick up, if it is a pickup.
@@ -1044,7 +1048,11 @@ fn map_episode(
                 drop_pending = true;
                 drop_action(&mem)
             } else {
-                match go_adjacent(&mem, &|_, _, c| c.obj == OBJ_BALL, 3) {
+                match go_adjacent(
+                    &mem,
+                    &|x, y, c| c.obj == OBJ_BALL && !moved_balls.contains(&(x, y)),
+                    3,
+                ) {
                     Some(a) => {
                         want = Some(OBJ_BALL);
                         a
@@ -1095,6 +1103,12 @@ fn map_episode(
                     key_color = key_for;
                 }
                 if want == Some(OBJ_BALL) {
+                    if let Some(p) = relocate {
+                        if moved_balls.len() >= 16 {
+                            moved_balls.remove(0);
+                        }
+                        moved_balls.push(p);
+                    }
                     relocate = None;
                     drop_pending = true;
                     drop_avoid = true;
@@ -1119,7 +1133,9 @@ fn map_episode(
             // Forward failed: if a ball is in front, remember to move it.
             let (fx, fy) = mosaic_env::spatial::forward(obs.direction);
             let front = (mem.pos().0 + fx, mem.pos().1 + fy);
-            if mem.cell(front.0, front.1).is_some_and(|c| c.obj == OBJ_BALL) {
+            if mem.cell(front.0, front.1).is_some_and(|c| c.obj == OBJ_BALL)
+                && !moved_balls.contains(&front)
+            {
                 relocate = Some(front);
             }
         }
@@ -1166,12 +1182,15 @@ fn explore(mem: &mosaic_env::spatial::SpatialMemory, rng: &mut mosaic_env::Rng) 
 fn adjacent_ball(
     mem: &mosaic_env::spatial::SpatialMemory,
     cell: (isize, isize),
+    moved: &[(isize, isize)],
 ) -> Option<(isize, isize)> {
     use mosaic_env::spatial::OBJ_BALL;
     [(1, 0), (-1, 0), (0, 1), (0, -1)]
         .iter()
         .map(|(dx, dy)| (cell.0 + dx, cell.1 + dy))
-        .find(|(x, y)| mem.cell(*x, *y).is_some_and(|c| c.obj == OBJ_BALL))
+        .find(|(x, y)| {
+            mem.cell(*x, *y).is_some_and(|c| c.obj == OBJ_BALL) && !moved.contains(&(*x, *y))
+        })
 }
 
 /// Prefer unexplored space behind a known unlocked door over a plain
