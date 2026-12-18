@@ -53,12 +53,13 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   seeds, memory vs object view: Empty 0.575 vs 0.625, DoorKey-5x5 0.591 vs 0.525, MultiRoom
   0.430 vs 0.478, DoorKey-8x8 0.369 vs 0.478, LockedRoom 0.551 vs 0.403. Memory wins 2 of 5:
   no consistent gain.
-- ObstructedMaze, three seeds x ten episodes (`reports/spatial-memory-20261218-195605`): map
-  navigation 1.000 on 1Dl and 1Dlh; 0.533 on 2Dlhb-v1, 0.367 on 1Q-v1, 0.333 on Full-v1.
-  Committed per-room subgoals, door-aware exploration, route ball clearing and a bounded
-  moved-ball list (a stale map cell caused an endless pick/drop cycle) raised 2Dlhb, 1Q and
-  Full from 0.200 / 0.200 / 0.133. Memory vs object descriptor on these five: still no
-  consistent gain.
+- ObstructedMaze, three seeds x ten episodes (`reports/spatial-memory-20261218-200610`): map
+  navigation 1.000 on 1Dl and 1Dlh; 0.533 on 2Dlhb-v1, 0.433 on 1Q-v1, 0.100 on Full-v1.
+  Inventory is now read from the view (the carried object is drawn in the agent's own cell)
+  instead of inferred from intended pickups, which removes the 280-step toggle loop on a
+  mismatched key. 1Q rose from 0.367, Full fell from 0.333: the change is principled but its
+  net effect on Full is unproven at ten episodes per seed. Memory vs object descriptor on
+  these five: still no consistent gain.
 - Partial-observability check, three seeds x ten episodes (`reports/spatial-memory-20261218-194230`):
   on MiniGrid-MemoryS13 and MemoryS17Random the map policy solves the matching task at
   1.000 (remember the object one row from the start row, then head for its match at the far

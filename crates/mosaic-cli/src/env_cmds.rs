@@ -885,10 +885,6 @@ fn map_episode(
     let mut mem = SpatialMemory::new(size, size);
     let mut steps = 0usize;
     let mut success = false;
-    let mut key_color: Option<u8> = None;
-    // MiniGrid holds one carried object, so a pickup of anything else needs
-    // a drop first.
-    let mut carrying: Option<u8> = None;
     let mut drop_pending = false;
     // A ball that blocked a forward move: pick it up, then drop it away from
     // doors so it does not block the same way again.
@@ -912,6 +908,14 @@ fn map_episode(
     let mut pre_steps = 0usize;
     loop {
         mem.observe(obs.direction, obs.pos, &obs.image, 7, 7, 3);
+        // MiniGrid draws the carried object in the agent's own view cell:
+        // the inventory is observed, not inferred from intended pickups.
+        let carried = carried_from_view(&obs.image, 7, 7, 3);
+        let carrying = carried.map(|(o, _)| o);
+        let key_color = match carried {
+            Some((OBJ_KEY, c)) => Some(c),
+            _ => None,
+        };
         if matching && reference.is_none() {
             let mut best: Option<(u8, u8, (isize, isize), isize)> = None;
             for x in 0..mem.width() as isize {
@@ -995,7 +999,6 @@ fn map_episode(
         }
         // What the chosen action would pick up, if it is a pickup.
         let mut want: Option<u8> = None;
-        let mut key_for: Option<u8> = None;
         let mut why = "explore";
         let mut action = if matching && reference.is_none() && pre_steps < 150 {
             // Look around the start room until the reference object shows up.
@@ -1029,17 +1032,12 @@ fn map_episode(
             if a == 4 {
                 drop_pending = false;
                 drop_avoid = false;
-                if carrying == Some(OBJ_KEY) {
-                    key_color = None;
-                }
-                carrying = None;
             }
             a
         } else if let Some(a) = go_adjacent(&mem, &|_, _, c| is_target(c), on_arrival) {
             why = "target";
             if a == 3 {
                 want = target.map(|t| t.0);
-                key_for = target.map(|t| t.1);
             }
             a
         } else if relocate.is_some() {
@@ -1071,10 +1069,6 @@ fn map_episode(
                         Some(a) => {
                             if a == f.on_arrival {
                                 focus = None;
-                                if f.obj == OBJ_KEY {
-                                    want = Some(OBJ_KEY);
-                                    key_for = Some(f.color);
-                                }
                             }
                             a
                         }
@@ -1098,10 +1092,6 @@ fn map_episode(
                 drop_pending = true;
                 action = drop_action(&mem);
             } else {
-                carrying = want;
-                if want == Some(OBJ_KEY) {
-                    key_color = key_for;
-                }
                 if want == Some(OBJ_BALL) {
                     if let Some(p) = relocate {
                         if moved_balls.len() >= 16 {
@@ -1118,8 +1108,10 @@ fn map_episode(
         if trace {
             let tgt_step = mem.path_to_adjacent_where(&|_, _, c| is_target(c)).and_then(|p| p.first().copied());
             let frontier = mem.path_to_frontier().and_then(|p| p.first().copied());
+            let (fx, fy) = mosaic_env::spatial::forward(mem.dir());
+            let front = mem.cell(mem.pos().0 + fx, mem.pos().1 + fy);
             eprintln!(
-                "step={steps} pos={:?} dir={} target={target:?} key={key_color:?} carry={carrying:?} drop={drop_pending} reloc={relocate:?} tgt_step={tgt_step:?} frontier={frontier:?} why={why} action={action}",
+                "step={steps} pos={:?} dir={} target={target:?} key={key_color:?} carry={carrying:?} drop={drop_pending} reloc={relocate:?} tgt_step={tgt_step:?} frontier={frontier:?} focus={focus:?} front={front:?} want={want:?} why={why} action={action}",
                 mem.pos(),
                 mem.dir()
             );
@@ -1175,6 +1167,16 @@ fn explore(mem: &mosaic_env::spatial::SpatialMemory, rng: &mut mosaic_env::Rng) 
             }
         },
         None => rng.below(7) as u8,
+    }
+}
+
+/// The object the agent carries, read from its own cell in the view. Empty and
+/// unseen both mean nothing (MiniGrid draws the agent's cell as empty then).
+fn carried_from_view(image: &[u8], vw: usize, vh: usize, channels: usize) -> Option<(u8, u8)> {
+    let i = ((vw / 2) * vh + (vh - 1)) * channels;
+    match image.get(i).copied().unwrap_or(0) {
+        0 | 1 => None,
+        obj => Some((obj, image.get(i + 1).copied().unwrap_or(0))),
     }
 }
 
