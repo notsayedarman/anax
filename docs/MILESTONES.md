@@ -274,3 +274,11 @@ timing on a throttled laptop.
   Reading: intrinsic motivation alone does not solve DoorKey here. Sparse reward plus
   observation aliasing (no key/inventory state) still defeats tabular Q-learning. Honest
   negative; a richer state or hierarchical options are needed.
+- Six-organ pooled envelope (`scripts/vram_pooled.sh`, `reports/vram-pooled-20261218-110951`):
+  generator on GPU; vision, hearing, speech, JEPA and e5-small embedding in RAM. Peak VRAM
+  1967 MiB, peak RAM 9342 MiB, all six exits 0. PASS under 2048 MiB, but 81 MiB headroom
+  contradicts the 512 MiB reserve policy - policy or placement must change.
+  With generator and vision both offloaded, the generator failed (exit 1, 1898 MiB peak):
+  the one-heavy-hot rule is real.
+- GSM8K three runs folded: 0.65/0.65/0.65, spread 0.00. All five repeated benchmarks now
+  have three runs, all deterministic at temp 0.

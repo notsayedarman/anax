@@ -73,7 +73,15 @@ at the same time.
 
 - peak VRAM 1451 MiB, peak system RAM used 9569 MiB, 219 samples, exits 0/0/0/0.
   PASS under 2048 MiB VRAM.
-- Caveat: RAM peak includes a concurrently running LongBench probe; the VRAM peak does
-  not. Embedding, JEPA and VAD organs were not part of this pool (no local GGUF runner
-  wired yet).
+
+Six-organ pool (`reports/vram-pooled-20261218-110951`): generator hot on the MX150, and
+vision, hearing, speech, JEPA and e5-small embedding all in RAM at the same time.
+
+- peak VRAM 1967 MiB, peak system RAM 9342 MiB, 71 samples, exits 0/0/0/0/0/0.
+  PASS under 2048 MiB, but only 81 MiB headroom: the 512 MiB reserve policy is not met in
+  practice. Either the reserve policy or the generator placement must change.
+- Contention finding: with the generator *and* vision both offloaded to the MX150, the
+  generator failed to start (exit 1, peak 1898 MiB). The one-heavy-thing-hot pooling rule is
+  real, not theoretical.
+- Still not pooled: VAD and reranker (no local GGUF runner wired).
 
