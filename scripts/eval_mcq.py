@@ -20,6 +20,15 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_LLAMA = os.path.join(ROOT, "tools/llama.cpp/build/bin/llama-cli")
 LETTERS = "ABCD"
+RANDOM_BASELINE = {
+    "hellaswag": 0.25,
+    "mmlu": 0.25,
+    "arc": 0.25,
+    "piqa": 0.5,
+    "bbh": 0.5,
+    "svamp": None,
+    "gsm8k": None,
+}
 
 
 def load_items(benchmark, n):
@@ -184,7 +193,7 @@ def main():
         "n": len(items),
         "correct": correct,
         "accuracy": correct / len(items) if items else 0.0,
-        "random_baseline": 0.25 if args.benchmark != "gsm8k" else None,
+        "random_baseline": RANDOM_BASELINE.get(args.benchmark),
         "protocol": os.path.join(out_dir, "protocol.txt"),
     }
     with open(os.path.join(out_dir, "summary.json"), "w") as f:

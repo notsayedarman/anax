@@ -13,38 +13,14 @@ import datetime
 import json
 import os
 import re
-import string
 import subprocess
 import time
+
+from common import f1, normalize
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_LLAMA = os.path.join(ROOT, "tools/llama.cpp/build/bin/llama-cli")
 MAX_CONTEXT_CHARS = 12000  # ~3000 tokens at 4 chars/token, leaving room for prompt and answer
-
-
-def normalize(s):
-    s = s.lower()
-    s = "".join(ch for ch in s if ch not in string.punctuation)
-    return " ".join(s.split())
-
-
-def f1(pred, gold):
-    p, g = normalize(pred).split(), normalize(gold).split()
-    if not p or not g:
-        return 0.0
-    common = {}
-    for w in p:
-        common[w] = common.get(w, 0) + 1
-    hits = 0
-    for w in g:
-        if common.get(w, 0) > 0:
-            hits += 1
-            common[w] -= 1
-    if hits == 0:
-        return 0.0
-    precision = hits / len(p)
-    recall = hits / len(g)
-    return 2 * precision * recall / (precision + recall)
 
 
 def clean_output(text):
