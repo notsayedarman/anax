@@ -84,4 +84,8 @@ vision, hearing, speech, JEPA and e5-small embedding all in RAM at the same time
   generator failed to start (exit 1, peak 1898 MiB). The one-heavy-thing-hot pooling rule is
   real, not theoretical.
 - Still not pooled: VAD and reranker (no local GGUF runner wired).
+- Reserve policy check (`scripts/vram_envelope.sh` with ctx 1024/2048/4096): peak VRAM
+  1684 / 1694 / 1712 MiB. Context size barely matters; the weights dominate. A 512 MiB
+  reserve (1536 MiB usable) is infeasible for this generator on the GPU. Measured headroom
+  is ~336 MiB at 4096. Open decision: reserve 256 MiB, or offload fewer layers.
 

@@ -7,6 +7,7 @@ BIN="$ROOT/tools/llama.cpp/build-vk/bin/llama-cli"
 MODEL="${1:-$ROOT/models/granite-4.0-h-1b-Q4_K_M.gguf}"
 NGL="${2:-99}"
 DEVICE="${3:-Vulkan1}"
+CTX="${4:-4096}"
 OUT="$ROOT/reports/vram-envelope-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT"
 {
@@ -14,13 +15,13 @@ mkdir -p "$OUT"
   echo "runner: $BIN (Vulkan backend)"
   echo "model: $MODEL ($(stat -c %s "$MODEL") bytes)"
   echo "device: $DEVICE (NVIDIA GeForce MX150; nvidia-smi total 2048 MiB, Vulkan reports 2294 MiB)"
-  echo "flags: -ngl $NGL, -n 64, --temp 0, --no-warmup, default ctx"
+  echo "flags: -ngl $NGL, -c $CTX, -n 64, --temp 0, --no-warmup"
   echo "sampling: nvidia-smi memory.used every 0.2 s, peak = max sample"
   echo "hardware: $(uname -srm), i7-8550U"
   echo "date: $(date -Is)"
 } > "$OUT/protocol.txt"
 
-"$BIN" -m "$MODEL" -p "The capital of France is" -n 64 --temp 0 --no-warmup -ngl "$NGL" --device "$DEVICE" > "$OUT/run.txt" 2>&1 &
+"$BIN" -m "$MODEL" -p "The capital of France is" -c "$CTX" -n 64 --temp 0 --no-warmup -ngl "$NGL" --device "$DEVICE" > "$OUT/run.txt" 2>&1 &
 PID=$!
 MAX=0; SUM=0; N=0
 while kill -0 "$PID" 2>/dev/null; do
