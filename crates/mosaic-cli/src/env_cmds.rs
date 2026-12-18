@@ -809,7 +809,7 @@ pub(crate) fn learn_options_cmd(args: &[String]) {
 /// Memory-driven exploration and navigation: build a 2D map from views, plan
 /// on it, and follow the path. No learning, no weights: the map is the policy.
 pub(crate) fn map_cmd(args: &[String]) {
-    use mosaic_env::spatial::{OBJ_DOOR, OBJ_GOAL, OBJ_KEY, SpatialMemory};
+    use mosaic_env::spatial::{MapCell, OBJ_DOOR, OBJ_GOAL, OBJ_KEY, SpatialMemory};
     use mosaic_env::{MiniGrid, Rng};
 
     let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-Empty-5x5-v0");
@@ -842,51 +842,67 @@ pub(crate) fn map_cmd(args: &[String]) {
         let mut mem = SpatialMemory::new(size, size);
         let mut steps = 0usize;
         let mut success = false;
-        let mut has_key = false;
+        let mut key_color: Option<u8> = None;
         loop {
             mem.observe(obs.direction, obs.pos, &obs.image, 7, 7, 3);
-            // Navigate to a cell next to `obj`; on arrival face it and act.
-            let go_adjacent = |mem: &SpatialMemory, obj: u8, on_arrival: u8| -> Option<u8> {
-                let path = mem.path_to_adjacent(obj)?;
-                Some(match path.first() {
-                    Some(&step) => mem.next_action(Some(step)),
-                    None => {
-                        let (x, y) = mem.pos();
-                        let target = [(1, 0), (-1, 0), (0, 1), (0, -1)]
-                            .iter()
-                            .map(|(dx, dy)| (x + dx, y + dy))
-                            .find(|(nx, ny)| mem.cell(*nx, *ny).is_some_and(|c| c.obj == obj));
-                        match target {
-                            Some(t) => {
-                                let (fx, fy) = mosaic_env::spatial::forward(mem.dir());
-                                if (x + fx, y + fy) == t {
-                                    on_arrival
-                                } else {
-                                    mem.next_action(Some(t))
+            // Navigate to a cell next to a cell matching `pred`; on arrival
+            // face it and act. Closed doors on the path are toggled by
+            // next_action; only locked doors are ever targeted here.
+            let go_adjacent =
+                |mem: &SpatialMemory, pred: &dyn Fn(MapCell) -> bool, on_arrival: u8| -> Option<u8> {
+                    let path = mem.path_to_adjacent_where(pred)?;
+                    Some(match path.first() {
+                        Some(&step) => mem.next_action(Some(step)),
+                        None => {
+                            let (x, y) = mem.pos();
+                            let target = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                                .iter()
+                                .map(|(dx, dy)| (x + dx, y + dy))
+                                .find(|(nx, ny)| mem.cell(*nx, *ny).is_some_and(pred));
+                            match target {
+                                Some(t) => {
+                                    let (fx, fy) = mosaic_env::spatial::forward(mem.dir());
+                                    if (x + fx, y + fy) == t {
+                                        on_arrival
+                                    } else {
+                                        mem.next_action(Some(t))
+                                    }
                                 }
+                                None => 2,
                             }
-                            None => 2,
                         }
-                    }
-                })
-            };
+                    })
+                };
             let action = if let Some(path) = mem.path_to_object(OBJ_GOAL) {
                 mem.next_action(path.first().copied())
-            } else if !has_key {
-                match go_adjacent(&mem, OBJ_KEY, 3) {
-                    Some(a) => {
-                        if a == 3 {
-                            has_key = true;
-                        }
-                        a
+            } else if let Some((dx, dy)) = mem
+                .nearest_where(&|c| c.obj == OBJ_DOOR && c.state == 2)
+            {
+                let color = mem.cell(dx, dy).unwrap().color;
+                if key_color == Some(color) {
+                    match go_adjacent(
+                        &mem,
+                        &|c| c.obj == OBJ_DOOR && c.state == 2 && c.color == color,
+                        5,
+                    ) {
+                        Some(a) => a,
+                        None => explore(&mem, &mut rng),
                     }
-                    None => explore(&mem, &mut rng),
+                } else {
+                    // One carried key at a time: a wrong key blocks pickup
+                    // (shortcut: drop it before switching, when needed).
+                    match go_adjacent(&mem, &|c| c.obj == OBJ_KEY && c.color == color, 3) {
+                        Some(a) => {
+                            if a == 3 {
+                                key_color = Some(color);
+                            }
+                            a
+                        }
+                        None => explore(&mem, &mut rng),
+                    }
                 }
             } else {
-                match go_adjacent(&mem, OBJ_DOOR, 5) {
-                    Some(a) => a,
-                    None => explore(&mem, &mut rng),
-                }
+                explore(&mem, &mut rng)
             };
             let step = env.step(action).unwrap_or_else(|e| {
                 eprintln!("step: {e}");

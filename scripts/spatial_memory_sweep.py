@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-ENVS = [
+ENVS = sys.argv[1:] or [
     "MiniGrid-Empty-5x5-v0",
     "MiniGrid-DoorKey-5x5-v0",
     "MiniGrid-MultiRoom-N2-S4-v0",

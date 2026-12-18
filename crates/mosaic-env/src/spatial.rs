@@ -164,11 +164,38 @@ impl SpatialMemory {
     /// Shortest known path to the nearest passable cell adjacent to `obj`
     /// (for objects the agent cannot stand on, such as a key).
     pub fn path_to_adjacent(&self, obj: u8) -> Option<Vec<(isize, isize)>> {
+        self.path_to_adjacent_where(&|c| c.obj == obj)
+    }
+
+    /// Shortest known path to the nearest passable cell adjacent to a cell
+    /// matching `pred`.
+    pub fn path_to_adjacent_where(
+        &self,
+        pred: &dyn Fn(MapCell) -> bool,
+    ) -> Option<Vec<(isize, isize)>> {
         self.bfs(&|x, y| {
             [(1, 0), (-1, 0), (0, 1), (0, -1)]
                 .iter()
-                .any(|(dx, dy)| self.cell(x + dx, y + dy).is_some_and(|c| c.obj == obj))
+                .any(|(dx, dy)| self.cell(x + dx, y + dy).is_some_and(pred))
         })
+    }
+
+    /// Nearest known cell matching `pred`, by Manhattan distance.
+    pub fn nearest_where(&self, pred: &dyn Fn(MapCell) -> bool) -> Option<(isize, isize)> {
+        let mut best: Option<((isize, isize), isize)> = None;
+        for x in 0..self.width as isize {
+            for y in 0..self.height as isize {
+                let c = self.cells[x as usize * self.height + y as usize];
+                if !pred(c) {
+                    continue;
+                }
+                let d = (x - self.pos.0).abs() + (y - self.pos.1).abs();
+                if best.map(|(_, bd)| d < bd).unwrap_or(true) {
+                    best = Some(((x, y), d));
+                }
+            }
+        }
+        best.map(|(p, _)| p)
     }
 
     /// Shortest known path to the nearest passable cell that touches
@@ -477,6 +504,35 @@ mod tests {
             1,
             "ends next to the key"
         );
+    }
+
+    #[test]
+    fn nearest_where_respects_the_predicate() {
+        let mut m = SpatialMemory::new(16, 16);
+        let mut img = open_view();
+        put(&mut img, 5, 5, OBJ_KEY, 0); // global (2, 3)
+        put(&mut img, 6, 6, OBJ_DOOR, 2); // global (1, 4)
+        m.observe(0, (1, 1), &img, 7, 7, 3);
+        assert_eq!(m.nearest_where(&|c| c.obj == OBJ_KEY), Some((2, 3)));
+        assert_eq!(
+            m.nearest_where(&|c| c.obj == OBJ_DOOR && c.state == 2),
+            Some((1, 4))
+        );
+        assert_eq!(m.nearest_where(&|c| c.obj == OBJ_GOAL), None);
+    }
+
+    #[test]
+    fn path_to_adjacent_where_filters_by_state() {
+        let mut m = SpatialMemory::new(16, 16);
+        let mut img = open_view();
+        put(&mut img, 4, 5, OBJ_DOOR, 0); // open door, global (2, 2)
+        put(&mut img, 5, 4, OBJ_DOOR, 2); // locked door, global (3, 3)
+        m.observe(0, (1, 1), &img, 7, 7, 3);
+        let locked = m
+            .path_to_adjacent_where(&|c| c.obj == OBJ_DOOR && c.state == 2)
+            .expect("locked door reachable");
+        let end = *locked.last().unwrap();
+        assert_eq!(end.0.abs_diff(3) + end.1.abs_diff(3), 1);
     }
 
     #[test]

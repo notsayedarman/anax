@@ -47,8 +47,13 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   map-driven navigation 1.000 success on Empty-5x5, DoorKey-5x5 and MultiRoom-N2-S4 (saturated:
   short episodes, easy rewards). Descriptor ablation at equal 10 bytes, NN accuracy, mean of
   three seeds, memory vs object view: Empty 0.573 vs 0.625, DoorKey 0.590 vs 0.525,
-  MultiRoom 0.434 vs 0.478. No consistent gain; DoorKey is the only win, and the view
-  descriptor is centre-relative while the memory one is agent-relative.
+  MultiRoom 0.434 vs 0.478. No consistent gain; the view descriptor is centre-relative while
+  the memory one is agent-relative.
+- 2D spatial memory on harder envs, three seeds x ten episodes (`reports/spatial-memory-20261218-184309`):
+  map navigation 1.000 on DoorKey-8x8 and LockedRoom. LockedRoom needed color-matched key
+  targeting (0/5 before, 5/5 after). Descriptor ablation, NN accuracy, mean of three seeds,
+  memory vs object view: DoorKey-8x8 0.364 vs 0.554, LockedRoom 0.548 vs 0.372. Across all
+  five envs memory wins two and loses three: no consistent gain.
 
 ## Closed as negatives (documented, not hidden)
 
