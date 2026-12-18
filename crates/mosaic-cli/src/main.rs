@@ -1424,7 +1424,7 @@ fn assimilate_text_cmd(args: &[String]) {
 fn learn_multi_cmd(args: &[String]) {
     use mosaic_env::controller::Controller;
     use mosaic_env::qlearning::QTable;
-    use mosaic_env::world_model::desc_hash;
+    use mosaic_env::world_model::{desc_hash, region_descriptor};
     use mosaic_env::{MiniGrid, Rng};
 
     let ids: Vec<String> = flag(args, "--env-ids")
@@ -1712,6 +1712,7 @@ fn feed_cmd(args: &[String]) {
     let batch: usize = flag(args, "--batch").and_then(|v| v.parse().ok()).unwrap_or(25);
     let limit: usize = flag(args, "--limit").and_then(|v| v.parse().ok()).unwrap_or(usize::MAX);
     let max_ops: usize = flag(args, "--max-ops").and_then(|v| v.parse().ok()).unwrap_or(3);
+    let use_llm = args.iter().any(|a| a == "--llm");
     let max_nodes: usize = flag(args, "--max-nodes").and_then(|v| v.parse().ok()).unwrap_or(5);
     let min_held_out: f64 = flag(args, "--min-held-out").and_then(|v| v.parse().ok()).unwrap_or(0.9);
 
@@ -1746,7 +1747,9 @@ fn feed_cmd(args: &[String]) {
     let mut quarantined = 0usize;
     for (i, chunk) in rows.chunks(batch).enumerate() {
         let name = format!("feed/batch{i}");
-        let (c, pass) = if is_numeric {
+        let (c, pass) = if use_llm {
+            llm_propose_method(&mut image, &name, chunk)
+        } else if is_numeric {
             use mosaic_core::assimilate::{self, Example, Outcome};
             let raw: Vec<Example> = chunk
                 .iter()
@@ -1868,5 +1871,69 @@ fn progress_cmd(args: &[String]) {
             );
             let _ = stream.write_all(resp.as_bytes());
         });
+    }
+}
+
+/// Ask the generator to read a batch of numeric rows and write one method,
+/// then verify it: the model proposes, the checker disposes.
+fn llm_propose_method(image: &mut MindImage, name: &str, chunk: &[String]) -> (bool, f64) {
+    use mosaic_core::assimilate::Expr;
+
+    let rows: Vec<(Vec<f64>, f64)> = chunk
+        .iter()
+        .filter_map(|l| {
+            let vals: Option<Vec<f64>> = l.split(',').map(|v| v.trim().parse().ok()).collect();
+            let vals = vals?;
+            (vals.len() >= 2).then(|| (vals[..vals.len() - 1].to_vec(), *vals.last().unwrap()))
+        })
+        .collect();
+    if rows.len() < 2 {
+        return (false, 0.0);
+    }
+    let shown: String = rows.iter().take(8).map(|(i, o)| format!("{i:?} -> {o}\n")).collect();
+    let prompt = format!(
+        "Examples (input list -> output):\n{shown}\nWrite one arithmetic expression that maps every input list to its output. Use variables v0, v1, ... and constants like c2, with operators add, sub, mul, div. Reply with only the expression, for example: (add v0 v1)\n"
+    );
+    let out = Command::new("tools/llama.cpp/build/bin/llama-cli")
+        .args(["-m", "models/granite-4.0-h-1b-Q4_K_M.gguf", "-c", "4096", "-p", &prompt, "-n", "48", "--temp", "0", "--no-warmup", "-t", "4"])
+        .output()
+        .unwrap_or_else(|e| {
+            eprintln!("spawn llama-cli: {e}");
+            std::process::exit(1)
+        });
+    let text = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    // Find the last parseable expression in the output.
+    let candidate = text
+        .lines()
+        .rev()
+        .filter_map(|l| {
+            let t = l.trim();
+            let start = t.find('(')?;
+            let end = t.rfind(')')?;
+            Expr::parse(&t[start..=end]).ok()
+        })
+        .next();
+    let Some(expr) = candidate else {
+        image.append_ledger("feed.llm_reject", format!("dataset={name} reason=no parseable expression"));
+        return (false, 0.0);
+    };
+    let pass = rows.iter().filter(|(i, o)| matches!(expr.eval(i), Some(v) if (v - o).abs() < 1e-9)).count() as f64 / rows.len() as f64;
+    if pass >= 0.9 {
+        let id = image.ledger.len() as u64 + 1;
+        image.add_facet(
+            "methods/arity2".to_string(),
+            mosaic_core::image::Facet {
+                id,
+                kind: mosaic_core::image::FacetKind::Procedure,
+                name: format!("{name}/llm{id}"),
+                content: expr.to_text(),
+                verified: true,
+            },
+        );
+        image.append_ledger("feed.llm_commit", format!("dataset={name} pass={pass:.2} method={}", expr.to_text()));
+        (true, pass)
+    } else {
+        image.append_ledger("feed.llm_quarantine", format!("dataset={name} pass={pass:.2} method={}", expr.to_text()));
+        (false, pass)
     }
 }
