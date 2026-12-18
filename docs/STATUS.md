@@ -56,13 +56,14 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   seeds, memory vs object view: Empty 0.575 vs 0.625, DoorKey-5x5 0.591 vs 0.525, MultiRoom
   0.430 vs 0.478, DoorKey-8x8 0.369 vs 0.478, LockedRoom 0.551 vs 0.403. Memory wins 2 of 5:
   no consistent gain.
-- ObstructedMaze, three seeds x thirty episodes (`reports/spatial-tight-20261218-210245`): map
-  navigation 1.000 on 1Dl and 1Dlh; 0.300 on 2Dlhb-v1, 0.311 on 1Q-v1, 0.089 on Full-v1
-  (seed ranges 0.267-0.333, 0.300-0.333, 0.067-0.100). The earlier ten-episode means (0.533,
-  0.433, 0.100) were optimistic for 2Dlhb and 1Q. Inventory is read from the view (the
-  carried object is drawn in the agent's own cell) instead of inferred from intended
-  pickups. The map command now reports target_seen instead of the (absent) goal. Memory vs
-  object descriptor on these five: still no consistent gain.
+- ObstructedMaze, three seeds x thirty episodes at the environment's own step budget
+  (`reports/spatial-env-budget-20261218-211655`): map navigation 1.000 on 1Dl and 1Dlh;
+  0.300 on 2Dlhb-v1, 0.344 on 1Q-v1, 0.122 on Full-v1 (seed ranges 0.267-0.333, 0.267-0.400,
+  0.067-0.200). The earlier 400-step cap cut 2Dlhb (576), 1Q (720) and Full (3600) short and
+  undercounted 1Q and Full; the ten-episode means (0.533, 0.433, 0.100) were optimistic.
+  Inventory is read from the view (the carried object is drawn in the agent's own cell)
+  instead of inferred from intended pickups. The map command reports target_seen instead of
+  the (absent) goal. Memory vs object descriptor on these five: still no consistent gain.
 - Failure classification for the same 90 episodes per env (`reports/spatial-failure-modes-20261218-210607`):
   every failed multi-room episode is an exploration gap (the mission target was never seen);
   execution gaps are zero (2Dlhb 27 successes, 1Q 28, Full 8). Least-visited frontier
