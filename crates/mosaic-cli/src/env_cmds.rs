@@ -1026,7 +1026,7 @@ impl mosaic_core::agent_loop::Policy<MiniGridEnv> for MapPolicy {
 
     fn act(&mut self, obs: &mosaic_env::Observation, _env: &MiniGridEnv) -> u8 {
         use mosaic_env::spatial::{
-            MapCell, OBJ_BALL, OBJ_DOOR, OBJ_EMPTY, OBJ_FLOOR, OBJ_GOAL, OBJ_KEY,
+            MapCell, OBJ_BALL, OBJ_BOX, OBJ_DOOR, OBJ_EMPTY, OBJ_FLOOR, OBJ_GOAL, OBJ_KEY,
         };
         if !self.started {
             self.started = true;
@@ -1233,8 +1233,28 @@ impl mosaic_core::agent_loop::Policy<MiniGridEnv> for MapPolicy {
                             a
                         }
                         None => {
+                            // The subgoal is not reachable: expand the
+                            // reachable component instead of wandering.
+                            // Toggling a box can reveal a key; relocating a
+                            // ball can reopen a passage. Locked doors are the
+                            // only real boundary and need their key.
                             self.focus = None;
-                            explore(&self.mem, &mut self.rng)
+                            match go_adjacent(&self.mem, &|_, _, c| c.obj == OBJ_BOX, 5) {
+                                Some(a) => a,
+                                None => {
+                                    match go_adjacent(
+                                        &self.mem,
+                                        &|_, _, c| c.obj == OBJ_BALL,
+                                        3,
+                                    ) {
+                                        Some(a) => {
+                                            want = Some(OBJ_BALL);
+                                            a
+                                        }
+                                        None => explore(&self.mem, &mut self.rng),
+                                    }
+                                }
+                            }
                         }
                     }
                 }

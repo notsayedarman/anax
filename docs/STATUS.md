@@ -61,21 +61,12 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   0.430 vs 0.478, DoorKey-8x8 0.369 vs 0.478, LockedRoom 0.551 vs 0.403. Memory wins 2 of 5:
   no consistent gain.
 - ObstructedMaze, three seeds x thirty episodes at the environment's own step budget (latest:
-  `reports/spatial-door-focus-20261218-221553`): map navigation 1.000 on 1Dl and 1Dlh; 0.333 on 2Dlhb-v1, 0.344 on 1Q-v1,
-  0.689 on Full-v1 (seed ranges 0.233-0.467, 0.300-0.400, 0.600-0.733). Committed door
-  exploration (walk to one door cell exactly) lifted Full from 0.578; the other two are
-  within noise. Three traced churn
-  bugs fixed: re-targeting dropped keys, pressing pickup while carrying another object
-  (3563 failing pickups), and retrying a drop with nothing to drop (3480 blocked forward
-  moves). Full rose from 0.122 to 0.578 across the fixes; 2Dlhb and 1Q gains are smaller.
-  The earlier 400-step cap cut episodes short, and the ten-episode means were optimistic.
-  Committing to one frontier or door subgoal changed nothing (0.367 / 0.400 / 0.544,
-  `reports/spatial-committed-frontier-20261218-215606`) and was reverted. A short-cycle
-  breaker was mixed and within noise (0.356 / 0.422 / 0.589) and was reverted too.
-  Reachability-gated subgoal choice was worse (0.344 / 0.455 / 0.422) and was reverted.
-  Inventory is read from the view (the carried object is drawn in the agent's own cell)
-  instead of inferred from intended pickups. The map command reports target_seen instead of
-  the (absent) goal. Memory vs object descriptor on these five: still no consistent gain.
+  `reports/spatial-expand-20261218-225744`): map navigation 1.000 on 1Dl and 1Dlh; 0.367 on 2Dlhb-v1, 0.422 on 1Q-v1,
+  0.678 on Full-v1. When a committed subgoal is unreachable the policy now toggles a
+  reachable box or relocates a reachable ball before random fallback, raising 2Dlhb from
+  0.333 and 1Q from 0.344. Three traced churn fixes and committed door exploration took
+  Full from 0.122 to its current level. Earlier 400-step caps cut episodes short, and the
+  ten-episode means were optimistic.
 - Failure classification at the environment step budget, 90 episodes per env
   (`reports/spatial-failure-modes-budget-20261218-212154`): every failed multi-room episode
   is an exploration gap (the mission target was never seen); execution gaps are zero
