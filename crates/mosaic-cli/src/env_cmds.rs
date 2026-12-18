@@ -486,7 +486,11 @@ pub(crate) fn learn_cmd(args: &[String]) {
     });
     let mut q = QTable::new(alpha, gamma);
     let desc_mode = flag(args, "--descriptor").unwrap_or("region").to_string();
-    let shaping: f32 = flag(args, "--shaping").and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    // `--shaping map` uses the remembered-map distance to the goal as the
+    // potential (memory modes only); a number keeps the descriptor potential.
+    let shaping_arg = flag(args, "--shaping").unwrap_or("0");
+    let map_shaping = shaping_arg == "map";
+    let shaping: f32 = shaping_arg.parse().unwrap_or(0.0);
     // Potential from the object-centric descriptor: negative weighted distance
     // to the nearest key, door and goal. Potential-based shaping keeps the
     // optimal policy (Ng et al. 1999) when phi depends on state only.
@@ -535,6 +539,15 @@ pub(crate) fn learn_cmd(args: &[String]) {
         for _ in 0..max_steps {
             let state =
                 describe_with_memory(&desc_mode, &mut smem, obs.direction, obs.pos, &obs.image);
+            let map_potential = |mem: &mosaic_env::spatial::SpatialMemory| -> f32 {
+                if !map_shaping {
+                    return 0.0;
+                }
+                -mem.path_to_object(mosaic_env::spatial::OBJ_GOAL)
+                    .map(|p| p.len() as f32)
+                    .unwrap_or(0.0)
+            };
+            let phi = if map_shaping { map_potential(&smem) } else { potential(&state) };
             let s = desc_hash(&state);
             let feats = features(&state);
             let explore = (rng.next_u64() as f64) / (u64::MAX as f64) < epsilon;
@@ -558,8 +571,13 @@ pub(crate) fn learn_cmd(args: &[String]) {
             );
             let next_hash = desc_hash(&next);
             let next_state = if step.done { None } else { Some(next_hash) };
-            let phi = potential(&state);
-            let phi_next = if step.done { 0.0 } else { potential(&next) };
+            let phi_next = if step.done {
+                0.0
+            } else if map_shaping {
+                map_potential(&smem)
+            } else {
+                potential(&next)
+            };
             let shaped = step.reward + gamma * phi_next - phi;
             let bonus = if curiosity > 0.0 {
                 curiosity * wm.uncertainty(s, a)
