@@ -45,7 +45,10 @@ pub struct Residency {
 
 impl Residency {
     fn uses_vram(&self) -> bool {
-        matches!(self.replica, Replica::Device | Replica::Mirrored | Replica::InTransfer { to_device: true })
+        matches!(
+            self.replica,
+            Replica::Device | Replica::Mirrored | Replica::InTransfer { to_device: true }
+        )
     }
 }
 
@@ -53,10 +56,18 @@ impl Residency {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResidencyError {
     UnknownObject(String),
-    StaleHandle { name: String, expected: u64, actual: u64 },
+    StaleHandle {
+        name: String,
+        expected: u64,
+        actual: u64,
+    },
     AlreadyPresent(String),
     Budget(BudgetError),
-    InvalidTransition { name: String, from: Replica, action: &'static str },
+    InvalidTransition {
+        name: String,
+        from: Replica,
+        action: &'static str,
+    },
     NotResident(String),
     AmbiguousReplica(String),
     InTransfer(String),
@@ -72,7 +83,11 @@ pub struct ResidencyTable {
 
 impl ResidencyTable {
     pub fn new(budget: VramBudget) -> Self {
-        ResidencyTable { budget, objects: BTreeMap::new(), next_generation: 1 }
+        ResidencyTable {
+            budget,
+            objects: BTreeMap::new(),
+            next_generation: 1,
+        }
     }
 
     pub fn budget(&self) -> VramBudget {
@@ -80,11 +95,17 @@ impl ResidencyTable {
     }
 
     pub fn used_vram_mib(&self) -> u32 {
-        self.objects.values().filter(|r| r.uses_vram()).map(|r| r.mib).sum()
+        self.objects
+            .values()
+            .filter(|r| r.uses_vram())
+            .map(|r| r.mib)
+            .sum()
     }
 
     pub fn available_vram_mib(&self) -> u32 {
-        self.budget.available_mib().saturating_sub(self.used_vram_mib())
+        self.budget
+            .available_mib()
+            .saturating_sub(self.used_vram_mib())
     }
 
     pub fn get(&self, name: &str) -> Option<&Residency> {
@@ -92,17 +113,34 @@ impl ResidencyTable {
     }
 
     fn get_mut_checked(&mut self, handle: &Handle) -> Result<&mut Residency, ResidencyError> {
-        let res = self.objects.get_mut(&handle.name).ok_or_else(|| ResidencyError::UnknownObject(handle.name.clone()))?;
+        let res = self
+            .objects
+            .get_mut(&handle.name)
+            .ok_or_else(|| ResidencyError::UnknownObject(handle.name.clone()))?;
         if res.generation != handle.generation {
-            return Err(ResidencyError::StaleHandle { name: handle.name.clone(), expected: handle.generation, actual: res.generation });
+            return Err(ResidencyError::StaleHandle {
+                name: handle.name.clone(),
+                expected: handle.generation,
+                actual: res.generation,
+            });
         }
         Ok(res)
     }
 
-    fn transition(&mut self, handle: &Handle, action: &'static str, allowed: &[Replica], next: Replica) -> Result<(), ResidencyError> {
+    fn transition(
+        &mut self,
+        handle: &Handle,
+        action: &'static str,
+        allowed: &[Replica],
+        next: Replica,
+    ) -> Result<(), ResidencyError> {
         let res = self.get_mut_checked(handle)?;
         if !allowed.contains(&res.replica) {
-            return Err(ResidencyError::InvalidTransition { name: handle.name.clone(), from: res.replica, action });
+            return Err(ResidencyError::InvalidTransition {
+                name: handle.name.clone(),
+                from: res.replica,
+                action,
+            });
         }
         res.replica = next;
         Ok(())
@@ -116,7 +154,14 @@ impl ResidencyTable {
         }
         let generation = self.next_generation;
         self.next_generation += 1;
-        self.objects.insert(name.clone(), Residency { replica: Replica::Library, mib, generation });
+        self.objects.insert(
+            name.clone(),
+            Residency {
+                replica: Replica::Library,
+                mib,
+                generation,
+            },
+        );
         Ok(Handle { name, generation })
     }
 
@@ -131,7 +176,11 @@ impl ResidencyTable {
         let mib = {
             let res = self.get_mut_checked(handle)?;
             if res.replica != Replica::Host {
-                return Err(ResidencyError::InvalidTransition { name: handle.name.clone(), from: res.replica, action: "begin_transfer_to_device" });
+                return Err(ResidencyError::InvalidTransition {
+                    name: handle.name.clone(),
+                    from: res.replica,
+                    action: "begin_transfer_to_device",
+                });
             }
             res.mib
         };
@@ -144,34 +193,69 @@ impl ResidencyTable {
 
     /// Device -> InTransfer back to host.
     pub fn begin_transfer_to_host(&mut self, handle: &Handle) -> Result<(), ResidencyError> {
-        self.transition(handle, "begin_transfer_to_host", &[Replica::Device], Replica::InTransfer { to_device: false })
+        self.transition(
+            handle,
+            "begin_transfer_to_host",
+            &[Replica::Device],
+            Replica::InTransfer { to_device: false },
+        )
     }
 
     /// InTransfer -> Mirrored: both replicas now hold the same bytes.
     pub fn complete_transfer(&mut self, handle: &Handle) -> Result<(), ResidencyError> {
-        self.transition(handle, "complete_transfer", &[Replica::InTransfer { to_device: true }, Replica::InTransfer { to_device: false }], Replica::Mirrored)
+        self.transition(
+            handle,
+            "complete_transfer",
+            &[
+                Replica::InTransfer { to_device: true },
+                Replica::InTransfer { to_device: false },
+            ],
+            Replica::Mirrored,
+        )
     }
 
     /// Mirrored -> Device (drop the RAM replica).
     pub fn drop_host_replica(&mut self, handle: &Handle) -> Result<(), ResidencyError> {
-        self.transition(handle, "drop_host_replica", &[Replica::Mirrored], Replica::Device)
+        self.transition(
+            handle,
+            "drop_host_replica",
+            &[Replica::Mirrored],
+            Replica::Device,
+        )
     }
 
     /// Mirrored -> Host (drop the VRAM replica, freeing budget).
     pub fn drop_device_replica(&mut self, handle: &Handle) -> Result<(), ResidencyError> {
-        self.transition(handle, "drop_device_replica", &[Replica::Mirrored], Replica::Host)
+        self.transition(
+            handle,
+            "drop_device_replica",
+            &[Replica::Mirrored],
+            Replica::Host,
+        )
     }
 
     /// Host -> Library (spill to SSD).
     pub fn spill_to_library(&mut self, handle: &Handle) -> Result<(), ResidencyError> {
-        self.transition(handle, "spill_to_library", &[Replica::Host], Replica::Library)
+        self.transition(
+            handle,
+            "spill_to_library",
+            &[Replica::Host],
+            Replica::Library,
+        )
     }
 
     /// A read is allowed when the object is resident and not transferring.
     pub fn read(&self, handle: &Handle) -> Result<Replica, ResidencyError> {
-        let res = self.objects.get(&handle.name).ok_or_else(|| ResidencyError::UnknownObject(handle.name.clone()))?;
+        let res = self
+            .objects
+            .get(&handle.name)
+            .ok_or_else(|| ResidencyError::UnknownObject(handle.name.clone()))?;
         if res.generation != handle.generation {
-            return Err(ResidencyError::StaleHandle { name: handle.name.clone(), expected: handle.generation, actual: res.generation });
+            return Err(ResidencyError::StaleHandle {
+                name: handle.name.clone(),
+                expected: handle.generation,
+                actual: res.generation,
+            });
         }
         match res.replica {
             Replica::Library => Err(ResidencyError::NotResident(handle.name.clone())),
@@ -202,7 +286,10 @@ mod tests {
     use super::*;
 
     fn table() -> ResidencyTable {
-        ResidencyTable::new(VramBudget { total_mib: 2048, reserve_mib: 512 })
+        ResidencyTable::new(VramBudget {
+            total_mib: 2048,
+            reserve_mib: 512,
+        })
     }
 
     fn device_resident() -> (ResidencyTable, Handle) {
@@ -229,7 +316,10 @@ mod tests {
         let h = t.admit("x", 10).unwrap();
         assert!(matches!(
             t.begin_transfer_to_device(&h),
-            Err(ResidencyError::InvalidTransition { from: Replica::Library, .. })
+            Err(ResidencyError::InvalidTransition {
+                from: Replica::Library,
+                ..
+            })
         ));
         assert_eq!(t.used_vram_mib(), 0);
     }
@@ -245,7 +335,10 @@ mod tests {
         t.load_to_host(&b).unwrap();
         assert_eq!(
             t.begin_transfer_to_device(&b),
-            Err(ResidencyError::Budget(BudgetError::ExceedsBudget { required_mib: 1600, available_mib: 1536 }))
+            Err(ResidencyError::Budget(BudgetError::ExceedsBudget {
+                required_mib: 1600,
+                available_mib: 1536
+            }))
         );
         assert_eq!(t.get("more").unwrap().replica, Replica::Host);
     }
@@ -260,7 +353,10 @@ mod tests {
         assert_eq!(t.read(&h), Err(ResidencyError::InTransfer("x".into())));
         assert_eq!(t.write(&h), Err(ResidencyError::InTransfer("x".into())));
         t.complete_transfer(&h).unwrap();
-        assert_eq!(t.write(&h), Err(ResidencyError::AmbiguousReplica("x".into())));
+        assert_eq!(
+            t.write(&h),
+            Err(ResidencyError::AmbiguousReplica("x".into()))
+        );
         t.drop_device_replica(&h).unwrap();
         assert_eq!(t.write(&h), Ok(()));
     }
@@ -274,7 +370,11 @@ mod tests {
         assert_ne!(h.generation, h2.generation);
         assert_eq!(
             t.read(&h),
-            Err(ResidencyError::StaleHandle { name: "slot".into(), expected: h.generation, actual: h2.generation })
+            Err(ResidencyError::StaleHandle {
+                name: "slot".into(),
+                expected: h.generation,
+                actual: h2.generation
+            })
         );
     }
 

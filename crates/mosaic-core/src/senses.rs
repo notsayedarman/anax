@@ -74,12 +74,33 @@ impl SensePool {
     }
 
     /// argv for one invocation. The caller must have engaged the sense.
-    pub fn command(&self, kind: SenseKind, input: &str, output: Option<&str>) -> Result<Vec<String>, PoolError> {
-        let spec = self.specs.get(&kind).ok_or(PoolError::NotConfigured(kind))?;
-        let mut cmd: Vec<String> = vec![spec.runner.display().to_string(), "-m".into(), spec.model.display().to_string()];
+    pub fn command(
+        &self,
+        kind: SenseKind,
+        input: &str,
+        output: Option<&str>,
+    ) -> Result<Vec<String>, PoolError> {
+        let spec = self
+            .specs
+            .get(&kind)
+            .ok_or(PoolError::NotConfigured(kind))?;
+        let mut cmd: Vec<String> = vec![
+            spec.runner.display().to_string(),
+            "-m".into(),
+            spec.model.display().to_string(),
+        ];
         match kind {
             SenseKind::Text => {
-                cmd.extend(["-c".into(), "4096".into(), "-p".into(), input.into(), "-n".into(), "64".into(), "--temp".into(), "0".into()]);
+                cmd.extend([
+                    "-c".into(),
+                    "4096".into(),
+                    "-p".into(),
+                    input.into(),
+                    "-n".into(),
+                    "64".into(),
+                    "--temp".into(),
+                    "0".into(),
+                ]);
             }
             SenseKind::Vision => {
                 let mmproj = spec.aux.first().ok_or(PoolError::NotConfigured(kind))?;
@@ -125,7 +146,11 @@ mod tests {
     use super::*;
 
     fn spec(name: &str) -> SenseSpec {
-        SenseSpec { runner: PathBuf::from(format!("/bin/{name}")), model: PathBuf::from(format!("models/{name}.gguf")), aux: vec![PathBuf::from("aux.bin")] }
+        SenseSpec {
+            runner: PathBuf::from(format!("/bin/{name}")),
+            model: PathBuf::from(format!("models/{name}.gguf")),
+            aux: vec![PathBuf::from("aux.bin")],
+        }
     }
 
     #[test]
@@ -136,7 +161,11 @@ mod tests {
         pool.engage(SenseKind::Vision).unwrap();
         assert_eq!(pool.engaged(), Some(SenseKind::Vision));
         pool.engage(SenseKind::Hearing).unwrap();
-        assert_eq!(pool.engaged(), Some(SenseKind::Hearing), "hearing must evict vision");
+        assert_eq!(
+            pool.engaged(),
+            Some(SenseKind::Hearing),
+            "hearing must evict vision"
+        );
         pool.release();
         assert_eq!(pool.engaged(), None);
     }
@@ -144,16 +173,27 @@ mod tests {
     #[test]
     fn unconfigured_sense_is_refused() {
         let mut pool = SensePool::new();
-        assert_eq!(pool.engage(SenseKind::Speech), Err(PoolError::NotConfigured(SenseKind::Speech)));
-        assert_eq!(pool.command(SenseKind::Speech, "hi", None), Err(PoolError::NotConfigured(SenseKind::Speech)));
+        assert_eq!(
+            pool.engage(SenseKind::Speech),
+            Err(PoolError::NotConfigured(SenseKind::Speech))
+        );
+        assert_eq!(
+            pool.command(SenseKind::Speech, "hi", None),
+            Err(PoolError::NotConfigured(SenseKind::Speech))
+        );
     }
 
     #[test]
     fn speech_requires_output_path() {
         let mut pool = SensePool::new();
         pool.configure(SenseKind::Speech, spec("speech"));
-        assert_eq!(pool.command(SenseKind::Speech, "hello", None), Err(PoolError::OutputRequired(SenseKind::Speech)));
-        let cmd = pool.command(SenseKind::Speech, "hello", Some("out.wav")).unwrap();
+        assert_eq!(
+            pool.command(SenseKind::Speech, "hello", None),
+            Err(PoolError::OutputRequired(SenseKind::Speech))
+        );
+        let cmd = pool
+            .command(SenseKind::Speech, "hello", Some("out.wav"))
+            .unwrap();
         assert!(cmd.windows(2).any(|w| w == ["--output", "out.wav"]));
     }
 

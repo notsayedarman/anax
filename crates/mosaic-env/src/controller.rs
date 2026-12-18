@@ -19,7 +19,10 @@ pub struct Controller {
 
 impl Controller {
     pub fn new(window: usize) -> Self {
-        Controller { tasks: Vec::new(), window: window.max(1) }
+        Controller {
+            tasks: Vec::new(),
+            window: window.max(1),
+        }
     }
 
     /// Register a task. Returns false if the name already exists.
@@ -27,7 +30,10 @@ impl Controller {
         if self.tasks.iter().any(|t| t.name == name) {
             return false;
         }
-        self.tasks.push(Task { name: name.into(), progress: LearningProgress::new(self.window) });
+        self.tasks.push(Task {
+            name: name.into(),
+            progress: LearningProgress::new(self.window),
+        });
         true
     }
 
@@ -66,12 +72,16 @@ impl Controller {
                 }
             }
         }
-        best.map(|(n, _)| n).or_else(|| self.tasks.first().map(|t| t.name.as_str()))
+        best.map(|(n, _)| n)
+            .or_else(|| self.tasks.first().map(|t| t.name.as_str()))
     }
 
     /// (name, first window mean, last window mean) per task.
     pub fn report(&self) -> Vec<(String, Option<f32>, Option<f32>)> {
-        self.tasks.iter().map(|t| (t.name.clone(), t.progress.first(), t.progress.last())).collect()
+        self.tasks
+            .iter()
+            .map(|t| (t.name.clone(), t.progress.first(), t.progress.last()))
+            .collect()
     }
 }
 

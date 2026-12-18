@@ -23,7 +23,10 @@ const HEADER: usize = 4 + 4 + 8;
 const MAX_PAYLOAD: u32 = 1 << 30;
 
 fn journal_path(image: &Path) -> PathBuf {
-    let name = image.file_name().and_then(|n| n.to_str()).unwrap_or("mind.mosaic");
+    let name = image
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("mind.mosaic");
     image.with_file_name(format!("{name}.journal"))
 }
 
@@ -47,14 +50,20 @@ impl Journal {
     pub fn append(&self, image: &MindImage) -> std::io::Result<()> {
         let payload = image.encode();
         if payload.len() > MAX_PAYLOAD as usize {
-            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "image too large to journal"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "image too large to journal",
+            ));
         }
         let mut rec = Vec::with_capacity(HEADER + payload.len());
         rec.extend_from_slice(MAGIC);
         rec.extend_from_slice(&(payload.len() as u32).to_le_bytes());
         rec.extend_from_slice(&fnv1a(&payload).to_le_bytes());
         rec.extend_from_slice(&payload);
-        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&self.path)?;
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path)?;
         f.write_all(&rec)?;
         f.sync_all()
     }
@@ -140,15 +149,32 @@ mod tests {
         let mut img = MindImage::new("compact-mosaic", version);
         img.add_facet(
             "skills/demo",
-            Facet { id: version, kind: FacetKind::Skill, name: format!("m{version}"), content: "fn".into(), verified: true },
+            Facet {
+                id: version,
+                kind: FacetKind::Skill,
+                name: format!("m{version}"),
+                content: "fn".into(),
+                verified: true,
+            },
         );
         img.append_ledger("test", format!("version {version}"));
         img
     }
 
     fn tmpdir() -> PathBuf {
-        let base = if Path::new("/tmp/opencode").exists() { PathBuf::from("/tmp/opencode") } else { std::env::temp_dir() };
-        let d = base.join(format!("mosaic-journal-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let base = if Path::new("/tmp/opencode").exists() {
+            PathBuf::from("/tmp/opencode")
+        } else {
+            std::env::temp_dir()
+        };
+        let d = base.join(format!(
+            "mosaic-journal-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
         std::fs::create_dir_all(&d).unwrap();
         d
     }

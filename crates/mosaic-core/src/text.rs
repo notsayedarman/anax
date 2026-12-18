@@ -58,7 +58,11 @@ impl TextMethod {
     }
 
     pub fn to_text(&self) -> String {
-        self.0.iter().map(|o| o.to_text()).collect::<Vec<_>>().join(" | ")
+        self.0
+            .iter()
+            .map(|o| o.to_text())
+            .collect::<Vec<_>>()
+            .join(" | ")
     }
 
     pub fn parse(text: &str) -> Option<Self> {
@@ -69,10 +73,18 @@ impl TextMethod {
                 "lower" => TextOp::Lower,
                 "trim" => TextOp::Trim,
                 "reverse" => TextOp::Reverse,
-                p if p.starts_with("strip_prefix[") => TextOp::StripPrefix(p["strip_prefix[".len()..].trim_end_matches(']').into()),
-                p if p.starts_with("strip_suffix[") => TextOp::StripSuffix(p["strip_suffix[".len()..].trim_end_matches(']').into()),
-                p if p.starts_with("add_prefix[") => TextOp::AddPrefix(p["add_prefix[".len()..].trim_end_matches(']').into()),
-                p if p.starts_with("add_suffix[") => TextOp::AddSuffix(p["add_suffix[".len()..].trim_end_matches(']').into()),
+                p if p.starts_with("strip_prefix[") => {
+                    TextOp::StripPrefix(p["strip_prefix[".len()..].trim_end_matches(']').into())
+                }
+                p if p.starts_with("strip_suffix[") => {
+                    TextOp::StripSuffix(p["strip_suffix[".len()..].trim_end_matches(']').into())
+                }
+                p if p.starts_with("add_prefix[") => {
+                    TextOp::AddPrefix(p["add_prefix[".len()..].trim_end_matches(']').into())
+                }
+                p if p.starts_with("add_suffix[") => {
+                    TextOp::AddSuffix(p["add_suffix[".len()..].trim_end_matches(']').into())
+                }
                 p if p.starts_with("replace[") => {
                     let inner = p["replace[".len()..].trim_end_matches(']');
                     let (a, b) = inner.split_once("->")?;
@@ -88,7 +100,9 @@ impl TextMethod {
 
 fn common_prefix(xs: &[String]) -> String {
     let mut it = xs.iter();
-    let Some(first) = it.next() else { return String::new() };
+    let Some(first) = it.next() else {
+        return String::new();
+    };
     let mut p = first.clone();
     for x in it {
         while !x.starts_with(&p) {
@@ -103,7 +117,9 @@ fn common_prefix(xs: &[String]) -> String {
 
 fn common_suffix(xs: &[String]) -> String {
     let mut it = xs.iter();
-    let Some(first) = it.next() else { return String::new() };
+    let Some(first) = it.next() else {
+        return String::new();
+    };
     let mut p: String = first.chars().rev().collect();
     for x in it {
         let r: String = x.chars().rev().collect();
@@ -176,22 +192,40 @@ pub fn split_text(rows: &[(String, String)]) -> (Vec<(String, String)>, Vec<(Str
     let mut fit = Vec::new();
     let mut held = Vec::new();
     for (i, r) in rows.iter().enumerate() {
-        if i % 10 < 7 { fit.push(r.clone()) } else { held.push(r.clone()) }
+        if i % 10 < 7 {
+            fit.push(r.clone())
+        } else {
+            held.push(r.clone())
+        }
     }
     (fit, held)
 }
 
 /// Induce on the fit split, verify on held-out, and write a Skill facet plus a
 /// Ledger record. Returns (committed, held-out pass rate).
-pub fn assimilate_text(image: &mut MindImage, dataset: &str, rows: &[(String, String)], max_ops: usize) -> (bool, f64) {
+pub fn assimilate_text(
+    image: &mut MindImage,
+    dataset: &str,
+    rows: &[(String, String)],
+    max_ops: usize,
+) -> (bool, f64) {
     let (fit, held) = split_text(rows);
     let Some(method) = induce_text(&fit, max_ops) else {
         let id = image.ledger.len() as u64 + 1;
         image.add_facet(
             "quarantine",
-            Facet { id, kind: FacetKind::Skill, name: format!("{dataset}/text{id}"), content: "no method within search bound".into(), verified: false },
+            Facet {
+                id,
+                kind: FacetKind::Skill,
+                name: format!("{dataset}/text{id}"),
+                content: "no method within search bound".into(),
+                verified: false,
+            },
         );
-        image.append_ledger("assimilate.quarantine", format!("dataset={dataset} text reason=no method"));
+        image.append_ledger(
+            "assimilate.quarantine",
+            format!("dataset={dataset} text reason=no method"),
+        );
         return (false, 0.0);
     };
     let pass = if held.is_empty() {
@@ -203,17 +237,38 @@ pub fn assimilate_text(image: &mut MindImage, dataset: &str, rows: &[(String, St
         let id = image.ledger.len() as u64 + 1;
         image.add_facet(
             "methods/text",
-            Facet { id, kind: FacetKind::Skill, name: format!("{dataset}/text{id}"), content: method.to_text(), verified: true },
+            Facet {
+                id,
+                kind: FacetKind::Skill,
+                name: format!("{dataset}/text{id}"),
+                content: method.to_text(),
+                verified: true,
+            },
         );
-        image.append_ledger("assimilate.commit", format!("dataset={dataset} kind=text held_out={pass:.2} method={}", method.to_text()));
+        image.append_ledger(
+            "assimilate.commit",
+            format!(
+                "dataset={dataset} kind=text held_out={pass:.2} method={}",
+                method.to_text()
+            ),
+        );
         (true, pass)
     } else {
         let id = image.ledger.len() as u64 + 1;
         image.add_facet(
             "quarantine",
-            Facet { id, kind: FacetKind::Skill, name: format!("{dataset}/text{id}"), content: method.to_text(), verified: false },
+            Facet {
+                id,
+                kind: FacetKind::Skill,
+                name: format!("{dataset}/text{id}"),
+                content: method.to_text(),
+                verified: false,
+            },
         );
-        image.append_ledger("assimilate.quarantine", format!("dataset={dataset} kind=text held_out={pass:.2}"));
+        image.append_ledger(
+            "assimilate.quarantine",
+            format!("dataset={dataset} kind=text held_out={pass:.2}"),
+        );
         (false, pass)
     }
 }
@@ -223,7 +278,10 @@ mod tests {
     use super::*;
 
     fn rows(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
-        pairs.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+        pairs
+            .iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect()
     }
 
     #[test]
@@ -253,7 +311,12 @@ mod tests {
     #[test]
     fn commits_verified_and_quarantines_unfit() {
         let mut img = MindImage::new("compact-mosaic", 1);
-        let r = rows(&[("hello", "HELLO"), ("world", "WORLD"), ("rust", "RUST"), ("code", "CODE")]);
+        let r = rows(&[
+            ("hello", "HELLO"),
+            ("world", "WORLD"),
+            ("rust", "RUST"),
+            ("code", "CODE"),
+        ]);
         let (ok, pass) = assimilate_text(&mut img, "case", &r, 2);
         assert!(ok);
         assert_eq!(pass, 1.0);

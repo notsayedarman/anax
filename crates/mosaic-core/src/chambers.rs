@@ -71,7 +71,10 @@ pub fn compartment(chamber: Chamber, path: &str) -> String {
 
 /// The chamber a compartment path belongs to, if any.
 pub fn chamber_of(compartment_path: &str) -> Option<Chamber> {
-    compartment_path.split('/').next().and_then(Chamber::from_name)
+    compartment_path
+        .split('/')
+        .next()
+        .and_then(Chamber::from_name)
 }
 
 /// Where a claim stands. Several claims may exist for the same statement.
@@ -93,9 +96,14 @@ impl ClaimStatus {
         }
     }
     fn from_tag(s: &str) -> Option<Self> {
-        [ClaimStatus::Proposed, ClaimStatus::Supported, ClaimStatus::Contradicted, ClaimStatus::Quarantined]
-            .into_iter()
-            .find(|c| c.tag() == s)
+        [
+            ClaimStatus::Proposed,
+            ClaimStatus::Supported,
+            ClaimStatus::Contradicted,
+            ClaimStatus::Quarantined,
+        ]
+        .into_iter()
+        .find(|c| c.tag() == s)
     }
 }
 
@@ -120,9 +128,15 @@ impl EvidenceKind {
         }
     }
     fn from_tag(s: &str) -> Option<Self> {
-        [EvidenceKind::Test, EvidenceKind::Benchmark, EvidenceKind::Execution, EvidenceKind::Source, EvidenceKind::HumanReview]
-            .into_iter()
-            .find(|k| k.tag() == s)
+        [
+            EvidenceKind::Test,
+            EvidenceKind::Benchmark,
+            EvidenceKind::Execution,
+            EvidenceKind::Source,
+            EvidenceKind::HumanReview,
+        ]
+        .into_iter()
+        .find(|k| k.tag() == s)
     }
 }
 
@@ -144,11 +158,24 @@ pub struct Claim {
 
 impl Claim {
     pub fn new(statement: impl Into<String>) -> Self {
-        Claim { statement: statement.into(), status: ClaimStatus::Proposed, evidence: Vec::new() }
+        Claim {
+            statement: statement.into(),
+            status: ClaimStatus::Proposed,
+            evidence: Vec::new(),
+        }
     }
 
-    pub fn with_evidence(mut self, kind: EvidenceKind, reference: impl Into<String>, supports: bool) -> Self {
-        self.evidence.push(Evidence { kind, reference: reference.into(), supports });
+    pub fn with_evidence(
+        mut self,
+        kind: EvidenceKind,
+        reference: impl Into<String>,
+        supports: bool,
+    ) -> Self {
+        self.evidence.push(Evidence {
+            kind,
+            reference: reference.into(),
+            supports,
+        });
         self
     }
 
@@ -160,10 +187,22 @@ impl Claim {
     /// Line-oriented text form stored in a Belief facet.
     pub fn to_text(&self) -> String {
         let mut s = String::from("claim v1\n");
-        s.push_str(&format!("statement {}\n", self.statement.replace(['\n', '\r'], " ")));
+        s.push_str(&format!(
+            "statement {}\n",
+            self.statement.replace(['\n', '\r'], " ")
+        ));
         s.push_str(&format!("status {}\n", self.status.tag()));
         for e in &self.evidence {
-            s.push_str(&format!("evidence {}|{}|{}\n", e.kind.tag(), e.reference.replace(['\n', '\r'], " "), if e.supports { "supports" } else { "contradicts" }));
+            s.push_str(&format!(
+                "evidence {}|{}|{}\n",
+                e.kind.tag(),
+                e.reference.replace(['\n', '\r'], " "),
+                if e.supports {
+                    "supports"
+                } else {
+                    "contradicts"
+                }
+            ));
         }
         s
     }
@@ -181,14 +220,24 @@ impl Claim {
                 claim.status = ClaimStatus::from_tag(v).ok_or_else(|| format!("bad status {v}"))?;
             } else if let Some(v) = line.strip_prefix("evidence ") {
                 let mut parts = v.splitn(3, '|');
-                let kind = parts.next().and_then(EvidenceKind::from_tag).ok_or("bad evidence kind")?;
-                let reference = parts.next().ok_or("missing evidence reference")?.to_string();
+                let kind = parts
+                    .next()
+                    .and_then(EvidenceKind::from_tag)
+                    .ok_or("bad evidence kind")?;
+                let reference = parts
+                    .next()
+                    .ok_or("missing evidence reference")?
+                    .to_string();
                 let supports = match parts.next() {
                     Some("supports") => true,
                     Some("contradicts") => false,
                     _ => return Err("bad evidence polarity".into()),
                 };
-                claim.evidence.push(Evidence { kind, reference, supports });
+                claim.evidence.push(Evidence {
+                    kind,
+                    reference,
+                    supports,
+                });
             }
         }
         if claim.statement.is_empty() {
@@ -205,9 +254,22 @@ impl MindImage {
         let verified = claim.status == ClaimStatus::Supported;
         self.add_facet(
             compartment(Chamber::Epistemic, "claims"),
-            Facet { id, kind: FacetKind::Belief, name: format!("claim/{id}"), content: claim.to_text(), verified },
+            Facet {
+                id,
+                kind: FacetKind::Belief,
+                name: format!("claim/{id}"),
+                content: claim.to_text(),
+                verified,
+            },
         );
-        self.append_ledger("epistemic.claim", format!("id={id} status={} evidence={}", claim.status.tag(), claim.evidence.len()));
+        self.append_ledger(
+            "epistemic.claim",
+            format!(
+                "id={id} status={} evidence={}",
+                claim.status.tag(),
+                claim.evidence.len()
+            ),
+        );
         id
     }
 
@@ -215,7 +277,12 @@ impl MindImage {
     pub fn claims(&self) -> Vec<Claim> {
         self.compartments
             .get(&compartment(Chamber::Epistemic, "claims"))
-            .map(|facets| facets.iter().filter_map(|f| Claim::from_text(&f.content).ok()).collect())
+            .map(|facets| {
+                facets
+                    .iter()
+                    .filter_map(|f| Claim::from_text(&f.content).ok())
+                    .collect()
+            })
             .unwrap_or_default()
     }
 }
@@ -237,7 +304,11 @@ mod tests {
     #[test]
     fn claim_text_roundtrip() {
         let c = Claim::new("the 2 GiB envelope holds")
-            .with_evidence(EvidenceKind::Benchmark, "reports/vram-envelope-20261217-190717", true)
+            .with_evidence(
+                EvidenceKind::Benchmark,
+                "reports/vram-envelope-20261217-190717",
+                true,
+            )
             .with_evidence(EvidenceKind::HumanReview, "m0 review", true)
             .status(ClaimStatus::Supported);
         assert_eq!(Claim::from_text(&c.to_text()).unwrap(), c);
@@ -247,7 +318,11 @@ mod tests {
     fn claim_survives_image_reload_with_ledger() {
         let mut img = MindImage::new("compact-mosaic", 1);
         let c = Claim::new("held-out verification prevents wrong commits")
-            .with_evidence(EvidenceKind::Test, "assimilate::tests::noisy_group_is_quarantined", true)
+            .with_evidence(
+                EvidenceKind::Test,
+                "assimilate::tests::noisy_group_is_quarantined",
+                true,
+            )
             .status(ClaimStatus::Supported);
         let id = img.record_claim(&c);
         assert_eq!(id, 1);
@@ -259,15 +334,25 @@ mod tests {
     #[test]
     fn contradictions_are_kept_not_averaged() {
         let mut img = MindImage::new("compact-mosaic", 1);
-        let a = Claim::new("method X generalizes").with_evidence(EvidenceKind::Test, "held-out 1.0", true);
-        let b = Claim::new("method X generalizes").with_evidence(EvidenceKind::Test, "held-out 0.0 in domain B", false).status(ClaimStatus::Contradicted);
+        let a = Claim::new("method X generalizes").with_evidence(
+            EvidenceKind::Test,
+            "held-out 1.0",
+            true,
+        );
+        let b = Claim::new("method X generalizes")
+            .with_evidence(EvidenceKind::Test, "held-out 0.0 in domain B", false)
+            .status(ClaimStatus::Contradicted);
         img.record_claim(&a);
         img.record_claim(&b);
         let claims = img.claims();
         assert_eq!(claims.len(), 2);
         assert_eq!(claims[0].statement, claims[1].statement);
         assert_ne!(claims[0].status, claims[1].status);
-        assert!(claims.iter().any(|c| c.evidence.iter().any(|e| !e.supports)));
+        assert!(
+            claims
+                .iter()
+                .any(|c| c.evidence.iter().any(|e| !e.supports))
+        );
     }
 
     #[test]

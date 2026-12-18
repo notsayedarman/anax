@@ -65,14 +65,18 @@ impl Expr {
         match self {
             Expr::Var(i) => i + 1,
             Expr::Const(_) => 0,
-            Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b) => a.arity().max(b.arity()),
+            Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b) => {
+                a.arity().max(b.arity())
+            }
         }
     }
 
     pub fn size(&self) -> usize {
         match self {
             Expr::Var(_) | Expr::Const(_) => 1,
-            Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b) => 1 + a.size() + b.size(),
+            Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b) => {
+                1 + a.size() + b.size()
+            }
         }
     }
 
@@ -101,7 +105,9 @@ impl Expr {
 }
 
 fn parse_expr(tokens: &[&str], pos: &mut usize) -> Result<Expr, MethodError> {
-    let tok = *tokens.get(*pos).ok_or(MethodError::Parse("unexpected end".into()))?;
+    let tok = *tokens
+        .get(*pos)
+        .ok_or(MethodError::Parse("unexpected end".into()))?;
     *pos += 1;
     let bad = || MethodError::Parse(tok.into());
     match tok {
@@ -157,7 +163,11 @@ impl fmt::Display for MethodError {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
     Committed(Method),
-    Quarantined { arity: usize, rows: usize, reason: String },
+    Quarantined {
+        arity: usize,
+        rows: usize,
+        reason: String,
+    },
 }
 
 /// Clean: drop non-finite rows and exact duplicates, keep order.
@@ -173,7 +183,10 @@ pub fn clean(name: &str, raw: Vec<Example>) -> Dataset {
             rows.push(r);
         }
     }
-    Dataset { name: name.into(), rows }
+    Dataset {
+        name: name.into(),
+        rows,
+    }
 }
 
 /// Deterministic 70/30 split, interleaved so both sides see all orderings.
@@ -181,7 +194,11 @@ pub(crate) fn split(rows: &[Example]) -> (Vec<Example>, Vec<Example>) {
     let mut fit = Vec::new();
     let mut held = Vec::new();
     for (i, r) in rows.iter().enumerate() {
-        if i % 10 < 7 { fit.push(r.clone()) } else { held.push(r.clone()) }
+        if i % 10 < 7 {
+            fit.push(r.clone())
+        } else {
+            held.push(r.clone())
+        }
     }
     (fit, held)
 }
@@ -190,7 +207,10 @@ pub(crate) fn pass_rate(expr: &Expr, rows: &[Example]) -> f64 {
     if rows.is_empty() {
         return 0.0;
     }
-    let ok = rows.iter().filter(|r| matches!(expr.eval(&r.inputs), Some(v) if (v - r.output).abs() < 1e-9)).count();
+    let ok = rows
+        .iter()
+        .filter(|r| matches!(expr.eval(&r.inputs), Some(v) if (v - r.output).abs() < 1e-9))
+        .count();
     ok as f64 / rows.len() as f64
 }
 
@@ -205,7 +225,11 @@ pub fn induce(rows: &[Example], arity: usize, max_nodes: usize) -> Option<Expr> 
         // Asymmetric synthetic probes: prevent symmetry aliasing such as
         // add(v0,v0) shadowing add(v0,v1) when real rows have equal inputs.
         for k in 1..=2 {
-            ps.push((0..arity).map(|j| (j as f64 + 1.0) * (k as f64 + 1.0) + 0.5 * j as f64).collect());
+            ps.push(
+                (0..arity)
+                    .map(|j| (j as f64 + 1.0) * (k as f64 + 1.0) + 0.5 * j as f64)
+                    .collect(),
+            );
         }
         ps
     };
@@ -250,7 +274,10 @@ pub fn induce(rows: &[Example], arity: usize, max_nodes: usize) -> Option<Expr> 
         // Observational equivalence: keep one expression per probe signature.
         let mut seen = std::collections::BTreeMap::new();
         level.retain(|e| {
-            let sig: Vec<String> = probe_inputs.iter().map(|p| format!("{:?}", e.eval(p))).collect();
+            let sig: Vec<String> = probe_inputs
+                .iter()
+                .map(|p| format!("{:?}", e.eval(p)))
+                .collect();
             seen.insert(sig, ()).is_none()
         });
         if let Some(found) = level.iter().find(|e| pass_rate(e, rows) == 1.0) {
@@ -280,7 +307,11 @@ pub fn assimilate_with(dataset: &Dataset, max_nodes: usize, min_held_out: f64) -
     let mut outcomes = Vec::new();
     for (arity, rows) in by_arity {
         if rows.len() < MIN_SUPPORT {
-            outcomes.push(Outcome::Quarantined { arity, rows: rows.len(), reason: "below minimum support".into() });
+            outcomes.push(Outcome::Quarantined {
+                arity,
+                rows: rows.len(),
+                reason: "below minimum support".into(),
+            });
             continue;
         }
         let (fit, held) = split(&rows);
@@ -288,7 +319,13 @@ pub fn assimilate_with(dataset: &Dataset, max_nodes: usize, min_held_out: f64) -
             Some(expr) => {
                 let fit_pass = pass_rate(&expr, &fit);
                 let held_out_pass = pass_rate(&expr, &held);
-                let method = Method { arity, support: rows.len(), fit_pass, held_out_pass, expr };
+                let method = Method {
+                    arity,
+                    support: rows.len(),
+                    fit_pass,
+                    held_out_pass,
+                    expr,
+                };
                 if fit_pass == 1.0 && held_out_pass >= min_held_out {
                     outcomes.push(Outcome::Committed(method));
                 } else {
@@ -299,7 +336,11 @@ pub fn assimilate_with(dataset: &Dataset, max_nodes: usize, min_held_out: f64) -
                     });
                 }
             }
-            None => outcomes.push(Outcome::Quarantined { arity, rows: rows.len(), reason: "no method within search bound".into() }),
+            None => outcomes.push(Outcome::Quarantined {
+                arity,
+                rows: rows.len(),
+                reason: "no method within search bound".into(),
+            }),
         }
     }
     outcomes
@@ -325,11 +366,22 @@ pub fn adopt(image: &mut MindImage, dataset: &str, outcomes: &[Outcome]) -> (usi
                 );
                 image.append_ledger(
                     "assimilate.commit",
-                    format!("dataset={dataset} arity={} support={} fit={:.2} held_out={:.2} method={}", m.arity, m.support, m.fit_pass, m.held_out_pass, m.expr.to_text()),
+                    format!(
+                        "dataset={dataset} arity={} support={} fit={:.2} held_out={:.2} method={}",
+                        m.arity,
+                        m.support,
+                        m.fit_pass,
+                        m.held_out_pass,
+                        m.expr.to_text()
+                    ),
                 );
                 committed += 1;
             }
-            Outcome::Quarantined { arity, rows, reason } => {
+            Outcome::Quarantined {
+                arity,
+                rows,
+                reason,
+            } => {
                 image.add_facet(
                     "quarantine".to_string(),
                     Facet {
@@ -361,11 +413,16 @@ mod tests {
     use super::*;
 
     fn row(inputs: &[f64], output: f64) -> Example {
-        Example { inputs: inputs.to_vec(), output }
+        Example {
+            inputs: inputs.to_vec(),
+            output,
+        }
     }
 
     fn add_dataset() -> Dataset {
-        let rows = (0..20).map(|i| row(&[i as f64, (i * 2) as f64], i as f64 * 3.0)).collect();
+        let rows = (0..20)
+            .map(|i| row(&[i as f64, (i * 2) as f64], i as f64 * 3.0))
+            .collect();
         clean("add-v0", rows)
     }
 
@@ -397,8 +454,14 @@ mod tests {
         let ds = clean("threshold", rows);
         let loose = assimilate_with(&ds, 5, 0.5);
         let strict = assimilate_with(&ds, 5, DEFAULT_MIN_HELD_OUT);
-        assert!(matches!(loose[0], Outcome::Committed(_)), "0.5 should adopt: {loose:?}");
-        assert!(matches!(strict[0], Outcome::Quarantined { .. }), "0.9 should quarantine: {strict:?}");
+        assert!(
+            matches!(loose[0], Outcome::Committed(_)),
+            "0.5 should adopt: {loose:?}"
+        );
+        assert!(
+            matches!(strict[0], Outcome::Quarantined { .. }),
+            "0.9 should quarantine: {strict:?}"
+        );
         if let Outcome::Committed(m) = &loose[0] {
             assert!(m.held_out_pass > 0.5 && m.held_out_pass < 0.9);
         }
@@ -424,13 +487,26 @@ mod tests {
 
     #[test]
     fn clean_dedupes_and_drops_non_finite() {
-        let ds = clean("c", vec![row(&[1.0], 2.0), row(&[1.0], 2.0), row(&[f64::NAN], 1.0), row(&[2.0], f64::INFINITY)]);
+        let ds = clean(
+            "c",
+            vec![
+                row(&[1.0], 2.0),
+                row(&[1.0], 2.0),
+                row(&[f64::NAN], 1.0),
+                row(&[2.0], f64::INFINITY),
+            ],
+        );
         assert_eq!(ds.rows.len(), 1);
     }
 
     #[test]
     fn text_roundtrip() {
-        for text in ["v0", "c1.5", "(add v0 (mul c2 v1))", "(div (sub v1 c0.5) v2)"] {
+        for text in [
+            "v0",
+            "c1.5",
+            "(add v0 (mul c2 v1))",
+            "(div (sub v1 c0.5) v2)",
+        ] {
             assert_eq!(Expr::parse(text).unwrap().to_text(), text);
         }
         assert!(Expr::parse("(add v0)").is_err());

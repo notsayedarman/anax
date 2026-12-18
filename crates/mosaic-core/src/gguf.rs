@@ -228,7 +228,12 @@ impl Gguf {
             }
             let ty = c.u32()?;
             let offset = c.u64()?;
-            tensors.push(TensorInfo { name, dims, ty, offset });
+            tensors.push(TensorInfo {
+                name,
+                dims,
+                ty,
+                offset,
+            });
         }
         let alignment = metadata
             .get("general.alignment")
@@ -241,7 +246,13 @@ impl Gguf {
         if data_start > bytes.len() {
             return Err(GgufError::Truncated);
         }
-        Ok(Gguf { version, metadata, tensors, data: bytes, data_start })
+        Ok(Gguf {
+            version,
+            metadata,
+            tensors,
+            data: bytes,
+            data_start,
+        })
     }
 
     pub fn tensor(&self, name: &str) -> Option<&TensorInfo> {
@@ -250,19 +261,27 @@ impl Gguf {
 
     /// Tensor data as f32. Supports F32 and F16 only.
     pub fn tensor_f32(&self, name: &str) -> Result<Vec<f32>, GgufError> {
-        let info = self.tensor(name).ok_or_else(|| GgufError::UnknownTensor(name.into()))?;
+        let info = self
+            .tensor(name)
+            .ok_or_else(|| GgufError::UnknownTensor(name.into()))?;
         let n = info.elements() as usize;
         let start = self.data_start + info.offset as usize;
         match info.ty {
             0 => {
                 let end = start.checked_add(n * 4).ok_or(GgufError::Truncated)?;
                 let raw = self.data.get(start..end).ok_or(GgufError::Truncated)?;
-                Ok(raw.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect())
+                Ok(raw
+                    .chunks_exact(4)
+                    .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+                    .collect())
             }
             1 => {
                 let end = start.checked_add(n * 2).ok_or(GgufError::Truncated)?;
                 let raw = self.data.get(start..end).ok_or(GgufError::Truncated)?;
-                Ok(raw.chunks_exact(2).map(|b| f16_to_f32(u16::from_le_bytes(b.try_into().unwrap()))).collect())
+                Ok(raw
+                    .chunks_exact(2)
+                    .map(|b| f16_to_f32(u16::from_le_bytes(b.try_into().unwrap())))
+                    .collect())
             }
             other => Err(GgufError::BadTensorType(other)),
         }
@@ -325,7 +344,10 @@ mod tests {
         b[0] = b'X';
         assert_eq!(Gguf::parse(b).unwrap_err(), GgufError::BadMagic);
         let b = tiny_gguf();
-        assert_eq!(Gguf::parse(b[..10].to_vec()).unwrap_err(), GgufError::Truncated);
+        assert_eq!(
+            Gguf::parse(b[..10].to_vec()).unwrap_err(),
+            GgufError::Truncated
+        );
     }
 
     #[test]

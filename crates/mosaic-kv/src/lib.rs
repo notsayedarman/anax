@@ -5,17 +5,30 @@
 //! A restored state must reproduce the next-token logits bit-for-bit; the
 //! integration test checks exactly that.
 
-use std::ffi::{c_char, c_float, c_int, c_void, CString};
+use std::ffi::{CString, c_char, c_float, c_int, c_void};
 
 unsafe extern "C" {
     fn kv_load_model(path: *const c_char) -> *mut c_void;
     fn kv_free_model(m: *mut c_void);
     fn kv_vocab_size(m: *mut c_void) -> c_int;
-    fn kv_new_ctx(m: *mut c_void, n_ctx: c_int, n_batch: c_int, n_seq_max: c_int, threads: c_int) -> *mut c_void;
+    fn kv_new_ctx(
+        m: *mut c_void,
+        n_ctx: c_int,
+        n_batch: c_int,
+        n_seq_max: c_int,
+        threads: c_int,
+    ) -> *mut c_void;
     fn kv_free_ctx(c: *mut c_void);
     fn kv_tokenize(m: *mut c_void, text: *const c_char, out: *mut c_int, cap: c_int) -> c_int;
     fn kv_decode_prompt(c: *mut c_void, toks: *const c_int, n: c_int) -> c_int;
-    fn kv_decode_one(c: *mut c_void, tok: c_int, pos: c_int, seq: c_int, out: *mut c_float, n_vocab: c_int) -> c_int;
+    fn kv_decode_one(
+        c: *mut c_void,
+        tok: c_int,
+        pos: c_int,
+        seq: c_int,
+        out: *mut c_float,
+        n_vocab: c_int,
+    ) -> c_int;
     fn kv_last_logits(c: *mut c_void, out: *mut c_float, n_vocab: c_int) -> c_int;
     fn kv_state_size(c: *mut c_void, seq: c_int) -> u64;
     fn kv_state_save(c: *mut c_void, seq: c_int, dst: *mut c_void, cap: u64) -> u64;
@@ -31,7 +44,13 @@ pub struct KvRuntime {
 
 impl KvRuntime {
     /// Load a GGUF model and create a CPU context.
-    pub fn load(model_path: &str, n_ctx: i32, n_batch: i32, n_seq_max: i32, threads: i32) -> Option<Self> {
+    pub fn load(
+        model_path: &str,
+        n_ctx: i32,
+        n_batch: i32,
+        n_seq_max: i32,
+        threads: i32,
+    ) -> Option<Self> {
         let path = CString::new(model_path).ok()?;
         let model = unsafe { kv_load_model(path.as_ptr()) };
         if model.is_null() {
@@ -43,7 +62,11 @@ impl KvRuntime {
             return None;
         }
         let n_vocab = unsafe { kv_vocab_size(model) } as usize;
-        Some(KvRuntime { model, ctx, n_vocab })
+        Some(KvRuntime {
+            model,
+            ctx,
+            n_vocab,
+        })
     }
 
     pub fn n_vocab(&self) -> usize {
@@ -54,11 +77,14 @@ impl KvRuntime {
     pub fn tokenize(&self, text: &str) -> Option<Vec<i32>> {
         let c = CString::new(text).ok()?;
         let mut buf = vec![0i32; 64];
-        let n = unsafe { kv_tokenize(self.model, c.as_ptr(), buf.as_mut_ptr(), buf.len() as c_int) };
+        let n =
+            unsafe { kv_tokenize(self.model, c.as_ptr(), buf.as_mut_ptr(), buf.len() as c_int) };
         if n < 0 {
             let needed = (-n) as usize;
             buf.resize(needed, 0);
-            let n2 = unsafe { kv_tokenize(self.model, c.as_ptr(), buf.as_mut_ptr(), buf.len() as c_int) };
+            let n2 = unsafe {
+                kv_tokenize(self.model, c.as_ptr(), buf.as_mut_ptr(), buf.len() as c_int)
+            };
             if n2 < 0 {
                 return None;
             }
@@ -84,7 +110,16 @@ impl KvRuntime {
     /// Decode one token at `pos` on sequence `seq`, returning the new logits.
     pub fn decode_one(&mut self, token: i32, pos: i32, seq: i32) -> Option<Vec<f32>> {
         let mut out = vec![0.0f32; self.n_vocab];
-        let ok = unsafe { kv_decode_one(self.ctx, token, pos, seq, out.as_mut_ptr(), self.n_vocab as c_int) };
+        let ok = unsafe {
+            kv_decode_one(
+                self.ctx,
+                token,
+                pos,
+                seq,
+                out.as_mut_ptr(),
+                self.n_vocab as c_int,
+            )
+        };
         (ok != 0).then_some(out)
     }
 
@@ -95,7 +130,8 @@ impl KvRuntime {
             return None;
         }
         let mut buf = vec![0u8; size as usize];
-        let written = unsafe { kv_state_save(self.ctx, seq, buf.as_mut_ptr() as *mut c_void, size) };
+        let written =
+            unsafe { kv_state_save(self.ctx, seq, buf.as_mut_ptr() as *mut c_void, size) };
         if written == 0 {
             return None;
         }
@@ -108,7 +144,14 @@ impl KvRuntime {
         if state.is_empty() {
             return false;
         }
-        unsafe { kv_state_restore(self.ctx, seq, state.as_ptr() as *const c_void, state.len() as u64) != 0 }
+        unsafe {
+            kv_state_restore(
+                self.ctx,
+                seq,
+                state.as_ptr() as *const c_void,
+                state.len() as u64,
+            ) != 0
+        }
     }
 }
 

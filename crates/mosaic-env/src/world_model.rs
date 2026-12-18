@@ -32,17 +32,28 @@ pub struct StateMemory {
 
 impl StateMemory {
     pub fn new(cap: u8) -> Self {
-        StateMemory { history: 0, cap: cap.min(16) }
+        StateMemory {
+            history: 0,
+            cap: cap.min(16),
+        }
     }
 
     fn mask(&self) -> u64 {
-        if self.cap >= 16 { u64::MAX } else { (1u64 << (4 * self.cap as u32)) - 1 }
+        if self.cap >= 16 {
+            u64::MAX
+        } else {
+            (1u64 << (4 * self.cap as u32)) - 1
+        }
     }
 
     /// The memory-augmented state key for an observation hash.
     pub fn key(&self, obs_hash: u64) -> u64 {
         let mut h: u64 = 0xcbf29ce484222325;
-        for b in obs_hash.to_le_bytes().iter().chain(self.history.to_le_bytes().iter()) {
+        for b in obs_hash
+            .to_le_bytes()
+            .iter()
+            .chain(self.history.to_le_bytes().iter())
+        {
             h ^= *b as u64;
             h = h.wrapping_mul(0x100000001b3);
         }
@@ -91,9 +102,18 @@ impl WorldModel {
 
     pub fn predict(&self, state: u64, action: u8) -> Prediction {
         match self.table.get(&(state, action)) {
-            None => Prediction { next_state: None, confidence: 0.0, expected_reward: 0.0 },
+            None => Prediction {
+                next_state: None,
+                confidence: 0.0,
+                expected_reward: 0.0,
+            },
             Some(s) => {
-                let (next, count) = s.next.iter().max_by_key(|(_, c)| **c).map(|(k, c)| (*k, *c)).unwrap();
+                let (next, count) = s
+                    .next
+                    .iter()
+                    .max_by_key(|(_, c)| **c)
+                    .map(|(k, c)| (*k, *c))
+                    .unwrap();
                 Prediction {
                     next_state: Some(next),
                     confidence: count as f32 / s.visits as f32,
@@ -116,7 +136,10 @@ impl WorldModel {
     }
 
     pub fn visits(&self, state: u64, action: u8) -> u32 {
-        self.table.get(&(state, action)).map(|s| s.visits).unwrap_or(0)
+        self.table
+            .get(&(state, action))
+            .map(|s| s.visits)
+            .unwrap_or(0)
     }
 
     pub fn transitions(&self) -> usize {
@@ -141,7 +164,13 @@ pub struct Discovery {
 
 impl Discovery {
     pub fn new(seed: u64) -> Self {
-        Discovery { model: WorldModel::default(), rng: Rng::new(seed), predicted: 0, correct: 0, buckets: BTreeMap::new() }
+        Discovery {
+            model: WorldModel::default(),
+            rng: Rng::new(seed),
+            predicted: 0,
+            correct: 0,
+            buckets: BTreeMap::new(),
+        }
     }
 
     /// Highest-uncertainty action, random tie-break. Unseen actions win first.
@@ -184,7 +213,10 @@ impl Discovery {
 
     /// (prior visits capped at 4, accuracy, n) per bucket: learning vs experience.
     pub fn bucket_accuracy(&self) -> Vec<(u8, f32, u64)> {
-        self.buckets.iter().map(|(b, (h, n))| (*b, *h as f32 / *n as f32, *n)).collect()
+        self.buckets
+            .iter()
+            .map(|(b, (h, n))| (*b, *h as f32 / *n as f32, *n))
+            .collect()
     }
 
     pub fn predicted(&self) -> u64 {
@@ -271,9 +303,17 @@ mod tests {
         let obs = state_key(1, &[7, 7, 7]);
         let mut a = StateMemory::new(4);
         let mut b = StateMemory::new(4);
-        assert_eq!(a.key(obs), b.key(obs), "same observation, same empty history");
+        assert_eq!(
+            a.key(obs),
+            b.key(obs),
+            "same observation, same empty history"
+        );
         a.push(1);
-        assert_ne!(a.key(obs), b.key(obs), "different history must give a different key");
+        assert_ne!(
+            a.key(obs),
+            b.key(obs),
+            "different history must give a different key"
+        );
         assert_eq!(a.key(obs), a.key(obs), "deterministic");
     }
 
@@ -326,7 +366,12 @@ pub struct NnModel {
 
 impl NnModel {
     pub fn observe(&mut self, state: &[u8], action: u8, next: &[u8], reward: f32) {
-        self.entries.push(NnEntry { state: state.to_vec(), action, next: next.to_vec(), reward });
+        self.entries.push(NnEntry {
+            state: state.to_vec(),
+            action,
+            next: next.to_vec(),
+            reward,
+        });
     }
 
     pub fn len(&self) -> usize {
@@ -345,7 +390,11 @@ impl NnModel {
             .map(|e| (hamming(state, &e.state), e))
             .collect();
         if candidates.is_empty() {
-            return NnPrediction { next: None, confidence: 0.0, expected_reward: 0.0 };
+            return NnPrediction {
+                next: None,
+                confidence: 0.0,
+                expected_reward: 0.0,
+            };
         }
         candidates.sort_by_key(|(d, _)| *d);
         candidates.truncate(k.max(1));
@@ -357,7 +406,11 @@ impl NnModel {
             reward += e.reward;
         }
         let (next, count) = counts.into_iter().max_by_key(|(_, c)| *c).unwrap();
-        NnPrediction { next: Some(next.to_vec()), confidence: count as f32 / total, expected_reward: reward / total }
+        NnPrediction {
+            next: Some(next.to_vec()),
+            confidence: count as f32 / total,
+            expected_reward: reward / total,
+        }
     }
 
     pub fn uncertainty(&self, state: &[u8], action: u8, k: usize) -> f32 {
@@ -382,7 +435,14 @@ pub struct NnDiscovery {
 
 impl NnDiscovery {
     pub fn new(seed: u64, k: usize) -> Self {
-        NnDiscovery { model: NnModel::default(), rng: Rng::new(seed), k: k.max(1), steps: 0, predicted: 0, correct: 0 }
+        NnDiscovery {
+            model: NnModel::default(),
+            rng: Rng::new(seed),
+            k: k.max(1),
+            steps: 0,
+            predicted: 0,
+            correct: 0,
+        }
     }
 
     pub fn choose(&mut self, state: &[u8], n_actions: usize) -> u8 {
@@ -429,7 +489,11 @@ impl NnDiscovery {
 
     /// Fraction of steps where a prediction was possible.
     pub fn coverage(&self) -> f32 {
-        if self.steps == 0 { 0.0 } else { self.predicted as f32 / self.steps as f32 }
+        if self.steps == 0 {
+            0.0
+        } else {
+            self.predicted as f32 / self.steps as f32
+        }
     }
 }
 
@@ -519,7 +583,11 @@ impl HybridDiscovery {
         let mut best_unc = f32::NEG_INFINITY;
         let mut best_tie = 0u64;
         for a in 0..n_actions as u8 {
-            let unc = if self.exact.known(key, a) { self.exact.uncertainty(key, a) } else { self.nn.uncertainty(state, a, self.k) };
+            let unc = if self.exact.known(key, a) {
+                self.exact.uncertainty(key, a)
+            } else {
+                self.nn.uncertainty(state, a, self.k)
+            };
             let tie = self.rng.next_u64();
             if unc > best_unc || (unc == best_unc && tie > best_tie) {
                 best = a;
@@ -592,7 +660,10 @@ impl HybridDiscovery {
     }
 
     pub fn bucket_accuracy(&self) -> Vec<(u8, f32, u64)> {
-        self.buckets.iter().map(|(b, (h, n))| (*b, *h as f32 / *n as f32, *n)).collect()
+        self.buckets
+            .iter()
+            .map(|(b, (h, n))| (*b, *h as f32 / *n as f32, *n))
+            .collect()
     }
 }
 
@@ -641,7 +712,13 @@ mod hybrid_tests {
 /// Region-restricted descriptor: direction plus the 3x3 cell neighbourhood
 /// around the agent (centre of an egocentric view). Far cells are ignored, so
 /// similarity reflects local state instead of the whole frame.
-pub fn region_descriptor(direction: u8, image: &[u8], width: usize, height: usize, channels: usize) -> Vec<u8> {
+pub fn region_descriptor(
+    direction: u8,
+    image: &[u8],
+    width: usize,
+    height: usize,
+    channels: usize,
+) -> Vec<u8> {
     let (cx, cy) = (width / 2, height / 2);
     let mut out = vec![direction];
     for y in cy.saturating_sub(1)..=(cy + 1).min(height.saturating_sub(1)) {
@@ -670,17 +747,26 @@ mod region_tests {
         let mut b = a.clone();
         // far corner: must not matter
         b[0] = 9;
-        assert_eq!(region_descriptor(0, &a, 7, 7, 3), region_descriptor(0, &b, 7, 7, 3));
+        assert_eq!(
+            region_descriptor(0, &a, 7, 7, 3),
+            region_descriptor(0, &b, 7, 7, 3)
+        );
         // centre cell: must matter
         let centre = ((3 * 7) + 3) * 3;
         a[centre] = 7;
-        assert_ne!(region_descriptor(0, &a, 7, 7, 3), region_descriptor(0, &b, 7, 7, 3));
+        assert_ne!(
+            region_descriptor(0, &a, 7, 7, 3),
+            region_descriptor(0, &b, 7, 7, 3)
+        );
     }
 
     #[test]
     fn region_direction_matters() {
         let img = vec![0u8; 7 * 7 * 3];
-        assert_ne!(region_descriptor(0, &img, 7, 7, 3), region_descriptor(1, &img, 7, 7, 3));
+        assert_ne!(
+            region_descriptor(0, &img, 7, 7, 3),
+            region_descriptor(1, &img, 7, 7, 3)
+        );
     }
 }
 
@@ -702,7 +788,12 @@ impl Method {
 
     pub fn matches(&self, state: &[u8]) -> bool {
         self.mask.len() == state.len()
-            && self.mask.iter().zip(state).enumerate().all(|(i, (m, v))| !*m || self.pattern[i] == *v)
+            && self
+                .mask
+                .iter()
+                .zip(state)
+                .enumerate()
+                .all(|(i, (m, v))| !*m || self.pattern[i] == *v)
     }
 }
 
@@ -716,7 +807,12 @@ impl MethodMemory {
     /// Group transitions by (action, next) and generalize each group: a position
     /// is kept in the mask only when every member agrees on its value.
     pub fn induce(model: &NnModel, min_support: u32, max_methods: usize) -> Self {
-        let max_len = model.entries.iter().map(|e| e.state.len()).max().unwrap_or(0);
+        let max_len = model
+            .entries
+            .iter()
+            .map(|e| e.state.len())
+            .max()
+            .unwrap_or(0);
         let groups: Vec<Vec<usize>> = (0..max_len).map(|i| vec![i]).collect();
         Self::induce_with_groups(model, min_support, max_methods, &groups)
     }
@@ -724,10 +820,18 @@ impl MethodMemory {
     /// Same induction, but positions are bundled into structural groups (e.g.
     /// one group per image cell). A group is kept whole or dropped whole: a
     /// cell either matches exactly or is ignored, never half-matched.
-    pub fn induce_with_groups(model: &NnModel, min_support: u32, max_methods: usize, groups: &[Vec<usize>]) -> Self {
+    pub fn induce_with_groups(
+        model: &NnModel,
+        min_support: u32,
+        max_methods: usize,
+        groups: &[Vec<usize>],
+    ) -> Self {
         let mut grouped: BTreeMap<(u8, Vec<u8>), Vec<&NnEntry>> = BTreeMap::new();
         for e in &model.entries {
-            grouped.entry((e.action, e.next.clone())).or_default().push(e);
+            grouped
+                .entry((e.action, e.next.clone()))
+                .or_default()
+                .push(e);
         }
         let mut methods = Vec::new();
         for ((action, next), entries) in grouped {
@@ -744,7 +848,9 @@ impl MethodMemory {
                 if group.iter().any(|i| *i >= len) {
                     continue;
                 }
-                let agree = group.iter().all(|i| entries.iter().all(|e| e.state[*i] == entries[0].state[*i]));
+                let agree = group
+                    .iter()
+                    .all(|i| entries.iter().all(|e| e.state[*i] == entries[0].state[*i]));
                 if agree {
                     for i in group {
                         mask[*i] = true;
@@ -755,9 +861,19 @@ impl MethodMemory {
             if !mask.iter().any(|m| *m) {
                 continue; // would match everything: not a method
             }
-            methods.push(Method { action, mask, pattern, next, support: entries.len() as u32 });
+            methods.push(Method {
+                action,
+                mask,
+                pattern,
+                next,
+                support: entries.len() as u32,
+            });
         }
-        methods.sort_by(|a, b| b.support.cmp(&a.support).then(b.specificity().cmp(&a.specificity())));
+        methods.sort_by(|a, b| {
+            b.support
+                .cmp(&a.support)
+                .then(b.specificity().cmp(&a.specificity()))
+        });
         methods.truncate(max_methods);
         MethodMemory { methods }
     }
@@ -833,7 +949,10 @@ mod method_tests {
         let mem = MethodMemory::induce(&m, 2, 100);
         assert_eq!(mem.predict(&[1, 0], 0).unwrap().next, vec![9]);
         assert_eq!(mem.predict(&[1, 1], 0).unwrap().next, vec![8]);
-        assert!(mem.predict(&[1, 2], 0).is_none(), "a specific method must not match a different state");
+        assert!(
+            mem.predict(&[1, 2], 0).is_none(),
+            "a specific method must not match a different state"
+        );
     }
 
     #[test]
@@ -846,7 +965,11 @@ mod method_tests {
             m.observe(&[1, 0], 0, &[8], 0.0);
         }
         let mem = MethodMemory::induce(&m, 2, 100);
-        assert_eq!(mem.predict(&[1, 0], 0).unwrap().next, vec![9], "higher support wins the tie");
+        assert_eq!(
+            mem.predict(&[1, 0], 0).unwrap().next,
+            vec![9],
+            "higher support wins the tie"
+        );
     }
 }
 
@@ -867,7 +990,10 @@ mod structural_tests {
         assert_eq!(method.mask, vec![true, false, false]);
         // Byte-wise induction would have kept byte 2.
         let bytewise = MethodMemory::induce(&m, 2, 100);
-        assert_eq!(bytewise.predict(&[0, 7, 5], 0).unwrap().mask, vec![true, false, true]);
+        assert_eq!(
+            bytewise.predict(&[0, 7, 5], 0).unwrap().mask,
+            vec![true, false, true]
+        );
     }
 }
 
@@ -915,8 +1041,16 @@ pub fn position_weights(model: &NnModel) -> Vec<f32> {
             }
         }
         for p in 0..n {
-            let a = if same[p] > 0 { same_next[p] as f32 / same[p] as f32 } else { 0.0 };
-            let b = if diff[p] > 0 { diff_next[p] as f32 / diff[p] as f32 } else { 0.0 };
+            let a = if same[p] > 0 {
+                same_next[p] as f32 / same[p] as f32
+            } else {
+                0.0
+            };
+            let b = if diff[p] > 0 {
+                diff_next[p] as f32 / diff[p] as f32
+            } else {
+                0.0
+            };
             weights[p] += (a - b).max(0.0);
         }
     }
@@ -930,7 +1064,17 @@ pub fn position_weights(model: &NnModel) -> Vec<f32> {
 
 /// Hamming distance with per-position weights.
 pub fn weighted_hamming(a: &[u8], b: &[u8], w: &[f32]) -> f32 {
-    a.iter().zip(b).enumerate().map(|(i, (x, y))| if x != y { w.get(i).copied().unwrap_or(1.0) } else { 0.0 }).sum()
+    a.iter()
+        .zip(b)
+        .enumerate()
+        .map(|(i, (x, y))| {
+            if x != y {
+                w.get(i).copied().unwrap_or(1.0)
+            } else {
+                0.0
+            }
+        })
+        .sum()
 }
 
 impl NnModel {
@@ -943,7 +1087,11 @@ impl NnModel {
             .map(|e| (weighted_hamming(state, &e.state, w), e))
             .collect();
         if candidates.is_empty() {
-            return NnPrediction { next: None, confidence: 0.0, expected_reward: 0.0 };
+            return NnPrediction {
+                next: None,
+                confidence: 0.0,
+                expected_reward: 0.0,
+            };
         }
         candidates.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
         candidates.truncate(k.max(1));
@@ -955,7 +1103,11 @@ impl NnModel {
             reward += e.reward;
         }
         let (next, count) = counts.into_iter().max_by_key(|(_, c)| *c).unwrap();
-        NnPrediction { next: Some(next.to_vec()), confidence: count as f32 / total, expected_reward: reward / total }
+        NnPrediction {
+            next: Some(next.to_vec()),
+            confidence: count as f32 / total,
+            expected_reward: reward / total,
+        }
     }
 }
 
@@ -998,7 +1150,13 @@ mod metric_tests {
 /// Order-invariant slot descriptor: the multiset of 3-byte cell tuples in the
 /// 3x3 neighbourhood, sorted. Same cells in any arrangement give the same key,
 /// so it tests whether spatial arrangement matters for prediction.
-pub fn slot_descriptor(direction: u8, image: &[u8], width: usize, height: usize, channels: usize) -> Vec<u8> {
+pub fn slot_descriptor(
+    direction: u8,
+    image: &[u8],
+    width: usize,
+    height: usize,
+    channels: usize,
+) -> Vec<u8> {
     let (cx, cy) = (width / 2, height / 2);
     let mut cells: Vec<[u8; 3]> = Vec::new();
     for y in cy.saturating_sub(1)..=(cy + 1).min(height.saturating_sub(1)) {

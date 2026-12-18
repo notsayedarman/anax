@@ -22,7 +22,11 @@ pub fn route(image: &MindImage, inputs: &[f64]) -> Option<Route> {
             if f.verified && f.kind == FacetKind::Procedure {
                 if let Ok(e) = Expr::parse(&f.content) {
                     if let Some(value) = e.eval(inputs) {
-                        return Some(Route { compartment: comp.clone(), method: f.name.clone(), value });
+                        return Some(Route {
+                            compartment: comp.clone(),
+                            method: f.name.clone(),
+                            value,
+                        });
                     }
                 }
             }
@@ -44,7 +48,9 @@ pub fn routing_fingerprint(image: &MindImage, probes: &[Vec<f64>]) -> Vec<String
 
 /// Fixed probes covering arities 1 to 4.
 pub fn default_probes() -> Vec<Vec<f64>> {
-    (1..=4).map(|a| (0..a).map(|i| i as f64 + 1.0).collect()).collect()
+    (1..=4)
+        .map(|a| (0..a).map(|i| i as f64 + 1.0).collect())
+        .collect()
 }
 
 #[cfg(test)]
@@ -56,11 +62,23 @@ mod tests {
         let mut img = MindImage::new("compact-mosaic", 1);
         img.add_facet(
             "methods/arity1",
-            Facet { id: 1, kind: FacetKind::Procedure, name: "double".into(), content: "(mul v0 c2)".into(), verified: true },
+            Facet {
+                id: 1,
+                kind: FacetKind::Procedure,
+                name: "double".into(),
+                content: "(mul v0 c2)".into(),
+                verified: true,
+            },
         );
         img.add_facet(
             "methods/arity2",
-            Facet { id: 2, kind: FacetKind::Procedure, name: "sum".into(), content: "(add v0 v1)".into(), verified: true },
+            Facet {
+                id: 2,
+                kind: FacetKind::Procedure,
+                name: "sum".into(),
+                content: "(add v0 v1)".into(),
+                verified: true,
+            },
         );
         img
     }
@@ -84,13 +102,19 @@ mod tests {
     fn reload_fingerprint_is_identical() {
         let img = image();
         let reloaded = MindImage::decode(&img.encode()).unwrap();
-        assert_eq!(routing_fingerprint(&img, &default_probes()), routing_fingerprint(&reloaded, &default_probes()));
+        assert_eq!(
+            routing_fingerprint(&img, &default_probes()),
+            routing_fingerprint(&reloaded, &default_probes())
+        );
         assert_eq!(routing_fingerprint(&img, &default_probes()).len(), 4);
     }
 
     #[test]
     fn fingerprint_is_stable_across_calls() {
         let img = image();
-        assert_eq!(routing_fingerprint(&img, &default_probes()), routing_fingerprint(&img, &default_probes()));
+        assert_eq!(
+            routing_fingerprint(&img, &default_probes()),
+            routing_fingerprint(&img, &default_probes())
+        );
     }
 }

@@ -28,37 +28,64 @@ fn main() {
         Some("learn-multi") => learn_multi_cmd(&args[1..]),
         Some("measure") => measure_cmd(&args[1..]),
         _ => {
-            eprintln!("usage: mosaic-cli doctor | budget [--required-mib N] [--reserve-mib N] | image init|show|verify PATH | assimilate --dataset CSV --image PATH [--max-nodes N] | ask --image PATH --inputs 1,2 | draw --image PATH --out FILE.svg | ablate [--methods N] [--queries N] [--repeats N] | sense --kind text|vision|hearing|speech --input INPUT [--output FILE] | plan --task TEXT [--dry-run] [--confirm] [--n N] [--base DIR]");
+            eprintln!(
+                "usage: mosaic-cli doctor | budget [--required-mib N] [--reserve-mib N] | image init|show|verify PATH | assimilate --dataset CSV --image PATH [--max-nodes N] | ask --image PATH --inputs 1,2 | draw --image PATH --out FILE.svg | ablate [--methods N] [--queries N] [--repeats N] | sense --kind text|vision|hearing|speech --input INPUT [--output FILE] | plan --task TEXT [--dry-run] [--confirm] [--n N] [--base DIR]"
+            );
             std::process::exit(2);
         }
     }
 }
 
 fn read_trim(path: &str) -> Option<String> {
-    std::fs::read_to_string(path).ok().map(|s| s.trim().to_string())
+    std::fs::read_to_string(path)
+        .ok()
+        .map(|s| s.trim().to_string())
 }
 
 fn os_name() -> String {
     read_trim("/etc/os-release")
-        .and_then(|s| s.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=").map(|v| v.trim_matches('"').to_string())))
+        .and_then(|s| {
+            s.lines().find_map(|l| {
+                l.strip_prefix("PRETTY_NAME=")
+                    .map(|v| v.trim_matches('"').to_string())
+            })
+        })
         .unwrap_or_else(|| "unknown".into())
 }
 
 fn cpu_name() -> String {
     read_trim("/proc/cpuinfo")
-        .and_then(|s| s.lines().find_map(|l| l.strip_prefix("model name").map(|v| v.trim_start_matches([' ', ':', '\t']).to_string())))
+        .and_then(|s| {
+            s.lines().find_map(|l| {
+                l.strip_prefix("model name")
+                    .map(|v| v.trim_start_matches([' ', ':', '\t']).to_string())
+            })
+        })
         .unwrap_or_else(|| "unknown".into())
 }
 
 fn ram_gib() -> Option<f64> {
     read_trim("/proc/meminfo").and_then(|s| {
-        s.lines().find_map(|l| l.strip_prefix("MemTotal:")).and_then(|v| v.split_whitespace().next()).and_then(|kib| kib.parse::<f64>().ok()).map(|kib| kib / 1024.0 / 1024.0)
+        s.lines()
+            .find_map(|l| l.strip_prefix("MemTotal:"))
+            .and_then(|v| v.split_whitespace().next())
+            .and_then(|kib| kib.parse::<f64>().ok())
+            .map(|kib| kib / 1024.0 / 1024.0)
     })
 }
 
 fn gpu() -> Option<(String, u32)> {
-    let out = Command::new("nvidia-smi").args(["--query-gpu=name,memory.total", "--format=csv,noheader,nounits"]).output().ok()?;
-    let line = String::from_utf8_lossy(&out.stdout).lines().next()?.to_string();
+    let out = Command::new("nvidia-smi")
+        .args([
+            "--query-gpu=name,memory.total",
+            "--format=csv,noheader,nounits",
+        ])
+        .output()
+        .ok()?;
+    let line = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .next()?
+        .to_string();
     let (name, mib) = line.rsplit_once(',')?;
     Some((name.trim().to_string(), mib.trim().parse().ok()?))
 }
@@ -73,12 +100,23 @@ fn doctor() {
         None => println!("  ram     unknown  MISSING: /proc/meminfo unreadable"),
     }
     match gpu() {
-        Some((name, mib)) if mib >= VramBudget::MIN_TARGET_MIB => println!("  gpu     {name} {mib} MiB  OK (contract minimum 2048 MiB)"),
-        Some((name, mib)) => println!("  gpu     {name} {mib} MiB  MISSING: need at least {} MiB", VramBudget::MIN_TARGET_MIB),
-        None => println!("  gpu     none  MISSING: nvidia-smi unavailable; CPU-only until a GPU is reported"),
+        Some((name, mib)) if mib >= VramBudget::MIN_TARGET_MIB => {
+            println!("  gpu     {name} {mib} MiB  OK (contract minimum 2048 MiB)")
+        }
+        Some((name, mib)) => println!(
+            "  gpu     {name} {mib} MiB  MISSING: need at least {} MiB",
+            VramBudget::MIN_TARGET_MIB
+        ),
+        None => println!(
+            "  gpu     none  MISSING: nvidia-smi unavailable; CPU-only until a GPU is reported"
+        ),
     }
     let models = std::fs::read_dir("models")
-        .map(|d| d.filter_map(|e| e.ok()).filter(|e| e.path().extension().is_some_and(|x| x == "gguf")).count())
+        .map(|d| {
+            d.filter_map(|e| e.ok())
+                .filter(|e| e.path().extension().is_some_and(|x| x == "gguf"))
+                .count()
+        })
         .unwrap_or(0);
     if models > 0 {
         println!("  models  {models} GGUF in models/  OK");
@@ -89,7 +127,9 @@ fn doctor() {
     if std::path::Path::new(llama).exists() {
         println!("  runner  {llama}  OK");
     } else {
-        println!("  runner  {llama} missing  MISSING: build llama.cpp or configure an OpenAI-compatible endpoint");
+        println!(
+            "  runner  {llama} missing  MISSING: build llama.cpp or configure an OpenAI-compatible endpoint"
+        );
     }
 }
 
@@ -108,8 +148,14 @@ fn budget(args: &[String]) {
         }
     }
     let total = gpu().map(|(_, mib)| mib).unwrap_or(0);
-    let b = VramBudget { total_mib: total, reserve_mib: reserve };
-    println!("vram total {total} MiB, reserve {reserve} MiB, available {} MiB, required {required} MiB", b.available_mib());
+    let b = VramBudget {
+        total_mib: total,
+        reserve_mib: reserve,
+    };
+    println!(
+        "vram total {total} MiB, reserve {reserve} MiB, available {} MiB, required {required} MiB",
+        b.available_mib()
+    );
     match b.admit(required) {
         Ok(()) => println!("ADMIT"),
         Err(e) => {
@@ -132,7 +178,12 @@ fn image(args: &[String]) {
                 eprintln!("save failed: {e}");
                 std::process::exit(1);
             }
-            println!("wrote {} identity {} v{}", path.display(), img.identity.mind_id, img.identity.version);
+            println!(
+                "wrote {} identity {} v{}",
+                path.display(),
+                img.identity.mind_id,
+                img.identity.version
+            );
         }
         Some("show") => {
             let img = match MindImage::load(path) {
@@ -142,12 +193,18 @@ fn image(args: &[String]) {
                     std::process::exit(1);
                 }
             };
-            println!("identity {} v{}", img.identity.mind_id, img.identity.version);
+            println!(
+                "identity {} v{}",
+                img.identity.mind_id, img.identity.version
+            );
             println!("policy keep_old_images={}", img.policy.keep_old_images);
             for (name, facets) in &img.compartments {
                 println!("compartment {name} facets={}", facets.len());
                 for f in facets {
-                    println!("  {:?} #{} {} verified={} content={:?}", f.kind, f.id, f.name, f.verified, f.content);
+                    println!(
+                        "  {:?} #{} {} verified={} content={:?}",
+                        f.kind, f.id, f.name, f.verified, f.content
+                    );
                 }
             }
             println!("ledger records={}", img.ledger.len());
@@ -171,8 +228,15 @@ fn image(args: &[String]) {
             let probes = mosaic_core::routing::default_probes();
             let ra = mosaic_core::routing::routing_fingerprint(&a, &probes);
             let rb = mosaic_core::routing::routing_fingerprint(&b, &probes);
-            if a.identity == b.identity && a.compartments == b.compartments && a.ledger == b.ledger && ra == rb {
-                println!("PASS identity and routing identical after reload: {} v{}", a.identity.mind_id, a.identity.version);
+            if a.identity == b.identity
+                && a.compartments == b.compartments
+                && a.ledger == b.ledger
+                && ra == rb
+            {
+                println!(
+                    "PASS identity and routing identical after reload: {} v{}",
+                    a.identity.mind_id, a.identity.version
+                );
                 println!("routing: {}", ra.join("; "));
             } else {
                 println!("FAIL identity, content or routing differs after reload");
@@ -187,7 +251,10 @@ fn image(args: &[String]) {
 }
 
 fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
-    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(String::as_str)
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1))
+        .map(String::as_str)
 }
 
 /// CSV rows: comma-separated numbers, last column is the observed output.
@@ -204,7 +271,10 @@ fn parse_rows(path: &str) -> Vec<Example> {
         }
         let vals: Result<Vec<f64>, _> = line.split(',').map(|v| v.trim().parse()).collect();
         match vals {
-            Ok(v) if v.len() >= 2 => rows.push(Example { inputs: v[..v.len() - 1].to_vec(), output: *v.last().unwrap() }),
+            Ok(v) if v.len() >= 2 => rows.push(Example {
+                inputs: v[..v.len() - 1].to_vec(),
+                output: *v.last().unwrap(),
+            }),
             _ if rows.is_empty() && n == 0 => {} // header
             _ => eprintln!("skip line {}: {line}", n + 1),
         }
@@ -218,9 +288,17 @@ fn assimilate_cmd(args: &[String]) {
         std::process::exit(2)
     });
     let image_path = flag(args, "--image").unwrap_or(".mosaic");
-    let max_nodes: usize = flag(args, "--max-nodes").and_then(|v| v.parse().ok()).unwrap_or(5);
-    let min_held_out: f64 = flag(args, "--min-held-out").and_then(|v| v.parse().ok()).unwrap_or(assimilate::DEFAULT_MIN_HELD_OUT);
-    let name = Path::new(dataset).file_stem().and_then(|s| s.to_str()).unwrap_or("dataset").to_string();
+    let max_nodes: usize = flag(args, "--max-nodes")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(5);
+    let min_held_out: f64 = flag(args, "--min-held-out")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(assimilate::DEFAULT_MIN_HELD_OUT);
+    let name = Path::new(dataset)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("dataset")
+        .to_string();
     let ds = assimilate::clean(&name, parse_rows(dataset));
     if ds.rows.is_empty() {
         eprintln!("no usable rows in {dataset}");
@@ -241,7 +319,13 @@ fn assimilate_cmd(args: &[String]) {
     let (c, q) = assimilate::adopt(&mut image, &ds.name, &outcomes);
     image.identity.version += 1;
     let ms_per_row = elapsed.as_secs_f64() * 1000.0 / rows as f64;
-    image.append_ledger("image.save", format!("version={} rows={rows} committed={c} quarantined={q} ms_per_row={ms_per_row:.3}", image.identity.version));
+    image.append_ledger(
+        "image.save",
+        format!(
+            "version={} rows={rows} committed={c} quarantined={q} ms_per_row={ms_per_row:.3}",
+            image.identity.version
+        ),
+    );
     if let Err(e) = image.save_atomic(Path::new(image_path)) {
         eprintln!("save {image_path}: {e}");
         std::process::exit(1);
@@ -249,7 +333,11 @@ fn assimilate_cmd(args: &[String]) {
     for o in &outcomes {
         println!("{o:?}");
     }
-    println!("rows={rows} committed={c} quarantined={q} total_ms={} ms_per_row={ms_per_row:.3} image={image_path} v{}", elapsed.as_millis(), image.identity.version);
+    println!(
+        "rows={rows} committed={c} quarantined={q} total_ms={} ms_per_row={ms_per_row:.3} image={image_path} v{}",
+        elapsed.as_millis(),
+        image.identity.version
+    );
 }
 
 fn ask(args: &[String]) {
@@ -298,15 +386,25 @@ fn draw_cmd(args: &[String]) {
 }
 
 fn ablate(args: &[String]) {
-    use mosaic_core::retrieval::{compare, MethodSet};
-    let methods: usize = flag(args, "--methods").and_then(|v| v.parse().ok()).unwrap_or(60);
-    let nq: usize = flag(args, "--queries").and_then(|v| v.parse().ok()).unwrap_or(100);
-    let repeats: usize = flag(args, "--repeats").and_then(|v| v.parse().ok()).unwrap_or(20);
-    let arities: usize = flag(args, "--arities").and_then(|v| v.parse().ok()).unwrap_or(4);
+    use mosaic_core::retrieval::{MethodSet, compare};
+    let methods: usize = flag(args, "--methods")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(60);
+    let nq: usize = flag(args, "--queries")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(100);
+    let repeats: usize = flag(args, "--repeats")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(20);
+    let arities: usize = flag(args, "--arities")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(4);
     let set = MethodSet::synthetic_with_arities(methods, arities);
     let mut seed = 0x2545F4914F6CDD1Du64;
     let next = |s: &mut u64| {
-        *s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        *s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         *s
     };
     let mut queries = Vec::new();
@@ -318,12 +416,29 @@ fn ablate(args: &[String]) {
         queries.push(q);
     }
     let c = compare(&set, &queries, repeats);
-    println!("protocol: synthetic method set, seed=0x2545F4914F6CDD1D, methods={methods}, arities={arities}, queries={nq}, repeats={repeats}, CPU only, interleaved A/B, medians");
-    println!("methods={} queries={} agree={}", c.methods, c.queries, c.agree);
-    println!("flat:         evals={} median_ns={}", c.flat_evals, c.flat_median_ns);
-    println!("hierarchical: evals={} median_ns={}", c.hierarchical_evals, c.hierarchical_median_ns);
-    println!("eval_ratio_flat_over_hier={:.3}", c.flat_evals as f64 / c.hierarchical_evals.max(1) as f64);
-    println!("time_ratio_flat_over_hier={:.3}", c.flat_median_ns as f64 / c.hierarchical_median_ns.max(1) as f64);
+    println!(
+        "protocol: synthetic method set, seed=0x2545F4914F6CDD1D, methods={methods}, arities={arities}, queries={nq}, repeats={repeats}, CPU only, interleaved A/B, medians"
+    );
+    println!(
+        "methods={} queries={} agree={}",
+        c.methods, c.queries, c.agree
+    );
+    println!(
+        "flat:         evals={} median_ns={}",
+        c.flat_evals, c.flat_median_ns
+    );
+    println!(
+        "hierarchical: evals={} median_ns={}",
+        c.hierarchical_evals, c.hierarchical_median_ns
+    );
+    println!(
+        "eval_ratio_flat_over_hier={:.3}",
+        c.flat_evals as f64 / c.hierarchical_evals.max(1) as f64
+    );
+    println!(
+        "time_ratio_flat_over_hier={:.3}",
+        c.flat_median_ns as f64 / c.hierarchical_median_ns.max(1) as f64
+    );
 }
 
 fn sense_cmd(args: &[String]) {
@@ -344,19 +459,35 @@ fn sense_cmd(args: &[String]) {
     });
     let output = flag(args, "--output");
     let (runner, model, aux): (&str, &str, Vec<&str>) = match kind {
-        SenseKind::Text => ("tools/llama.cpp/build/bin/llama-cli", "models/granite-4.0-h-1b-Q4_K_M.gguf", vec![]),
+        SenseKind::Text => (
+            "tools/llama.cpp/build/bin/llama-cli",
+            "models/granite-4.0-h-1b-Q4_K_M.gguf",
+            vec![],
+        ),
         SenseKind::Vision => (
             "tools/llama.cpp/build/bin/llama-mtmd-cli",
             "models/SmolVLM-256M-Instruct-Q8_0.gguf",
             vec!["models/mmproj-SmolVLM-256M-Instruct-Q8_0.gguf"],
         ),
-        SenseKind::Hearing => ("tools/whisper.cpp/build/bin/whisper-cli", "tools/whisper.cpp/models/ggml-base.bin", vec![]),
-        SenseKind::Speech => ("tools/llama.cpp/build/bin/llama-tts", "models/Kokoro-82M-F32.gguf", vec!["models/mmproj-Kokoro-82M-F16.gguf"]),
+        SenseKind::Hearing => (
+            "tools/whisper.cpp/build/bin/whisper-cli",
+            "tools/whisper.cpp/models/ggml-base.bin",
+            vec![],
+        ),
+        SenseKind::Speech => (
+            "tools/llama.cpp/build/bin/llama-tts",
+            "models/Kokoro-82M-F32.gguf",
+            vec!["models/mmproj-Kokoro-82M-F16.gguf"],
+        ),
     };
     let mut pool = SensePool::new();
     pool.configure(
         kind,
-        SenseSpec { runner: runner.into(), model: model.into(), aux: aux.iter().map(Into::into).collect() },
+        SenseSpec {
+            runner: runner.into(),
+            model: model.into(),
+            aux: aux.iter().map(Into::into).collect(),
+        },
     );
     pool.engage(kind).unwrap_or_else(|e| {
         eprintln!("engage: {e:?}");
@@ -367,10 +498,13 @@ fn sense_cmd(args: &[String]) {
         std::process::exit(1)
     });
     println!("running: {}", cmd.join(" "));
-    let status = Command::new(&cmd[0]).args(&cmd[1..]).status().unwrap_or_else(|e| {
-        eprintln!("spawn {}: {e}", cmd[0]);
-        std::process::exit(1)
-    });
+    let status = Command::new(&cmd[0])
+        .args(&cmd[1..])
+        .status()
+        .unwrap_or_else(|e| {
+            eprintln!("spawn {}: {e}", cmd[0]);
+            std::process::exit(1)
+        });
     pool.release();
     if !status.success() {
         std::process::exit(status.code().unwrap_or(1));
@@ -414,25 +548,33 @@ fn plan_cmd(args: &[String]) {
     }
     {
         let b = base_path.to_path_buf();
-        reg.register(FnTool::new("note", ActionClass::Reversible, move |i: &str| {
-            use std::io::Write;
-            let p = sandbox_path(&b, "NOTES.txt")?;
-            let mut f = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&p)
-                .map_err(|e| format!("open {}: {e}", p.display()))?;
-            writeln!(f, "{i}").map_err(|e| e.to_string())?;
-            Ok(format!("noted: {i}"))
-        }));
+        reg.register(FnTool::new(
+            "note",
+            ActionClass::Reversible,
+            move |i: &str| {
+                use std::io::Write;
+                let p = sandbox_path(&b, "NOTES.txt")?;
+                let mut f = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&p)
+                    .map_err(|e| format!("open {}: {e}", p.display()))?;
+                writeln!(f, "{i}").map_err(|e| e.to_string())?;
+                Ok(format!("noted: {i}"))
+            },
+        ));
     }
     {
         let b = base_path.to_path_buf();
-        reg.register(FnTool::new("purge", ActionClass::Irreversible, move |i: &str| {
-            let p = sandbox_path(&b, i)?;
-            std::fs::remove_file(&p).map_err(|e| format!("purge {}: {e}", p.display()))?;
-            Ok(format!("purged {}", p.display()))
-        }));
+        reg.register(FnTool::new(
+            "purge",
+            ActionClass::Irreversible,
+            move |i: &str| {
+                let p = sandbox_path(&b, i)?;
+                std::fs::remove_file(&p).map_err(|e| format!("purge {}: {e}", p.display()))?;
+                Ok(format!("purged {}", p.display()))
+            },
+        ));
     }
 
     let prompt = planner::prompt_for(task, &reg);
@@ -442,17 +584,37 @@ fn plan_cmd(args: &[String]) {
         std::process::exit(1);
     }
     let out = Command::new("tools/llama.cpp/build/bin/llama-cli")
-        .args(["-m", "models/granite-4.0-h-1b-Q4_K_M.gguf", "-c", "4096", "-p", &prompt, "-n", &n.to_string(), "--temp", "0", "--no-warmup", "-t", "4", "--grammar-file"])
+        .args([
+            "-m",
+            "models/granite-4.0-h-1b-Q4_K_M.gguf",
+            "-c",
+            "4096",
+            "-p",
+            &prompt,
+            "-n",
+            &n.to_string(),
+            "--temp",
+            "0",
+            "--no-warmup",
+            "-t",
+            "4",
+            "--grammar-file",
+        ])
         .arg(&grammar_path)
         .output()
         .unwrap_or_else(|e| {
             eprintln!("spawn llama-cli: {e}");
             std::process::exit(1)
         });
-    let text = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    let text =
+        String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
     let plan_text: String = text
         .lines()
-        .filter(|l| l.split_once('|').map(|(t, _)| reg.class(t.trim()).is_some()).unwrap_or(false))
+        .filter(|l| {
+            l.split_once('|')
+                .map(|(t, _)| reg.class(t.trim()).is_some())
+                .unwrap_or(false)
+        })
         .collect::<Vec<_>>()
         .join("\n");
     println!("model plan:\n{plan_text}");
@@ -470,7 +632,8 @@ fn plan_cmd(args: &[String]) {
     }
 }
 
-fn gguf_cmd(args: &[String]) {    use mosaic_core::gguf::{Gguf, MetaValue};
+fn gguf_cmd(args: &[String]) {
+    use mosaic_core::gguf::{Gguf, MetaValue};
     let path = flag(args, "--path").unwrap_or_else(|| {
         eprintln!("--path required");
         std::process::exit(2)
@@ -483,7 +646,12 @@ fn gguf_cmd(args: &[String]) {    use mosaic_core::gguf::{Gguf, MetaValue};
         eprintln!("parse {path}: {e:?}");
         std::process::exit(1)
     });
-    println!("gguf v{} tensors={} metadata={}", g.version, g.tensors.len(), g.metadata.len());
+    println!(
+        "gguf v{} tensors={} metadata={}",
+        g.version,
+        g.tensors.len(),
+        g.metadata.len()
+    );
     for (k, v) in &g.metadata {
         let s = match v {
             MetaValue::Str(s) => s.clone(),
@@ -500,7 +668,9 @@ fn jepa_cmd(args: &[String]) {
     use mosaic_core::gguf::Gguf;
     use mosaic_core::jepa::JepaEncoder;
     let path = flag(args, "--path").unwrap_or("models/lejepa-vits16-pretrain-in1k-f16.gguf");
-    let seed: f32 = flag(args, "--seed").and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    let seed: f32 = flag(args, "--seed")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.0);
     let out = flag(args, "--out");
     let g = Gguf::parse(std::fs::read(path).unwrap_or_else(|e| {
         eprintln!("read {path}: {e}");
@@ -515,14 +685,20 @@ fn jepa_cmd(args: &[String]) {
         std::process::exit(1)
     });
     // Deterministic pseudo-image: no decoder dependency yet, documented as such.
-    let img: Vec<f32> = (0..3 * enc.cfg.img * enc.cfg.img).map(|i| ((i as f32 * 0.001 + seed).sin()) * 0.5).collect();
+    let img: Vec<f32> = (0..3 * enc.cfg.img * enc.cfg.img)
+        .map(|i| ((i as f32 * 0.001 + seed).sin()) * 0.5)
+        .collect();
     let t0 = std::time::Instant::now();
     let embed = enc.forward(&img);
     let ms = t0.elapsed().as_millis();
     let norm = embed.iter().map(|v| v * v).sum::<f32>().sqrt();
     let json = format!(
         "{{\"seed\":{seed},\"ms\":{ms},\"norm\":{norm},\"embed\":[{}]}}",
-        embed.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(",")
+        embed
+            .iter()
+            .map(|v| v.to_string())
+            .collect::<Vec<_>>()
+            .join(",")
     );
     match out {
         Some(p) => {
@@ -530,7 +706,11 @@ fn jepa_cmd(args: &[String]) {
                 eprintln!("write {p}: {e}");
                 std::process::exit(1);
             }
-            println!("wrote {p} len={} norm={norm} first={:?}", embed.len(), &embed[..4.min(embed.len())]);
+            println!(
+                "wrote {p} len={} norm={norm} first={:?}",
+                embed.len(),
+                &embed[..4.min(embed.len())]
+            );
         }
         None => println!("{json}"),
     }
@@ -540,8 +720,12 @@ fn env_cmd(args: &[String]) {
     use mosaic_env::{LearningProgress, MiniGrid, Rng};
 
     let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-Empty-5x5-v0");
-    let episodes: usize = flag(args, "--episodes").and_then(|v| v.parse().ok()).unwrap_or(20);
-    let max_steps: usize = flag(args, "--max-steps").and_then(|v| v.parse().ok()).unwrap_or(100);
+    let episodes: usize = flag(args, "--episodes")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(20);
+    let max_steps: usize = flag(args, "--max-steps")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(100);
     let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
         eprintln!("launch {env_id}: {e}");
         std::process::exit(1)
@@ -585,19 +769,36 @@ fn env_cmd(args: &[String]) {
 }
 
 fn discover_cmd(args: &[String]) {
-    use mosaic_env::world_model::{state_key, Discovery, StateMemory};
     use mosaic_env::MiniGrid;
+    use mosaic_env::world_model::{Discovery, StateMemory, state_key};
 
     let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-Empty-5x5-v0");
-    let episodes: usize = flag(args, "--episodes").and_then(|v| v.parse().ok()).unwrap_or(5);
-    let max_steps: usize = flag(args, "--max-steps").and_then(|v| v.parse().ok()).unwrap_or(100);
-    let memory: u8 = flag(args, "--memory").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let episodes: usize = flag(args, "--episodes")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(5);
+    let max_steps: usize = flag(args, "--max-steps")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(100);
+    let memory: u8 = flag(args, "--memory")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
     if flag(args, "--model") == Some("nn") {
-        discover_nn(env_id, episodes, max_steps, flag(args, "--k").and_then(|v| v.parse().ok()).unwrap_or(5));
+        discover_nn(
+            env_id,
+            episodes,
+            max_steps,
+            flag(args, "--k").and_then(|v| v.parse().ok()).unwrap_or(5),
+        );
         return;
     }
     if flag(args, "--model") == Some("hybrid") {
-        discover_hybrid(env_id, episodes, max_steps, flag(args, "--k").and_then(|v| v.parse().ok()).unwrap_or(5), flag(args, "--descriptor") == Some("region"));
+        discover_hybrid(
+            env_id,
+            episodes,
+            max_steps,
+            flag(args, "--k").and_then(|v| v.parse().ok()).unwrap_or(5),
+            flag(args, "--descriptor") == Some("region"),
+        );
         return;
     }
     let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
@@ -622,7 +823,10 @@ fn discover_cmd(args: &[String]) {
                 std::process::exit(1)
             });
             mem.push(a);
-            let ns = mem.key(state_key(step.observation.direction, &step.observation.image));
+            let ns = mem.key(state_key(
+                step.observation.direction,
+                &step.observation.image,
+            ));
             if let Some(hit) = disc.observe(s, a, ns, step.reward) {
                 recent.push(hit);
                 if recent.len() == 20 {
@@ -645,12 +849,15 @@ fn discover_cmd(args: &[String]) {
         disc.accuracy()
     );
     println!("accuracy_windows(20 repeats each)={windows:?}");
-    println!("bucket_accuracy(prior_visits, accuracy, n)={:?}", disc.bucket_accuracy());
+    println!(
+        "bucket_accuracy(prior_visits, accuracy, n)={:?}",
+        disc.bucket_accuracy()
+    );
 }
 
 fn discover_nn(env_id: &str, episodes: usize, max_steps: usize, k: usize) {
-    use mosaic_env::world_model::{region_descriptor, NnDiscovery};
     use mosaic_env::MiniGrid;
+    use mosaic_env::world_model::{NnDiscovery, region_descriptor};
 
     let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
         eprintln!("launch {env_id}: {e}");
@@ -702,8 +909,8 @@ fn discover_nn(env_id: &str, episodes: usize, max_steps: usize, k: usize) {
 }
 
 fn discover_hybrid(env_id: &str, episodes: usize, max_steps: usize, k: usize, region: bool) {
-    use mosaic_env::world_model::{region_descriptor, HybridDiscovery};
     use mosaic_env::MiniGrid;
+    use mosaic_env::world_model::{HybridDiscovery, region_descriptor};
 
     let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
         eprintln!("launch {env_id}: {e}");
@@ -753,7 +960,10 @@ fn discover_hybrid(env_id: &str, episodes: usize, max_steps: usize, k: usize, re
         disc.nn_predictions(),
         disc.nn_accuracy()
     );
-    println!("bucket_accuracy(prior_exact_visits, accuracy, n)={:?}", disc.bucket_accuracy());
+    println!(
+        "bucket_accuracy(prior_exact_visits, accuracy, n)={:?}",
+        disc.bucket_accuracy()
+    );
 }
 
 fn ratio(c: u64, n: u64) -> Option<f32> {
@@ -761,14 +971,22 @@ fn ratio(c: u64, n: u64) -> Option<f32> {
 }
 
 fn methods_cmd(args: &[String]) {
-    use mosaic_env::world_model::{desc_hash, MethodMemory, NnModel, WorldModel};
+    use mosaic_env::world_model::{MethodMemory, NnModel, WorldModel, desc_hash};
     use mosaic_env::{MiniGrid, Rng};
 
     let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-DoorKey-5x5-v0");
-    let train: usize = flag(args, "--train-episodes").and_then(|v| v.parse().ok()).unwrap_or(20);
-    let eval: usize = flag(args, "--eval-episodes").and_then(|v| v.parse().ok()).unwrap_or(10);
-    let max_steps: usize = flag(args, "--max-steps").and_then(|v| v.parse().ok()).unwrap_or(100);
-    let min_support: u32 = flag(args, "--min-support").and_then(|v| v.parse().ok()).unwrap_or(3);
+    let train: usize = flag(args, "--train-episodes")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(20);
+    let eval: usize = flag(args, "--eval-episodes")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(10);
+    let max_steps: usize = flag(args, "--max-steps")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(100);
+    let min_support: u32 = flag(args, "--min-support")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3);
     let desc_mode = flag(args, "--descriptor").unwrap_or("region").to_string();
     let eval_env_id = flag(args, "--eval-env-id").unwrap_or(env_id);
 
@@ -793,7 +1011,11 @@ fn methods_cmd(args: &[String]) {
                 eprintln!("step: {e}");
                 std::process::exit(1)
             });
-            let next = describe(&desc_mode, step.observation.direction, &step.observation.image);
+            let next = describe(
+                &desc_mode,
+                step.observation.direction,
+                &step.observation.image,
+            );
             nn.observe(&state, a, &next, step.reward);
             exact.observe(desc_hash(&state), a, desc_hash(&next), step.reward);
             obs = step.observation;
@@ -819,7 +1041,9 @@ fn methods_cmd(args: &[String]) {
     let (mut mn, mut mc) = (0u64, 0u64);
     let (mut kn, mut kc) = (0u64, 0u64);
     let (mut wn, mut wc) = (0u64, 0u64);
-    let nn_k: usize = flag(args, "--nn-k").and_then(|v| v.parse().ok()).unwrap_or(1);
+    let nn_k: usize = flag(args, "--nn-k")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1);
     let mut steps = 0u64;
     let mut eval_env = if eval_env_id == env_id {
         None
@@ -849,7 +1073,11 @@ fn methods_cmd(args: &[String]) {
                 eprintln!("step: {e}");
                 std::process::exit(1)
             });
-            let next = describe(&desc_mode, step.observation.direction, &step.observation.image);
+            let next = describe(
+                &desc_mode,
+                step.observation.direction,
+                &step.observation.image,
+            );
             steps += 1;
             let key = desc_hash(&state);
             let nkey = desc_hash(&next);
@@ -884,11 +1112,30 @@ fn methods_cmd(args: &[String]) {
         }
     }
     env.close().ok();
-    println!("train_episodes={train} eval_episodes={eval} eval_steps={steps} methods={}", mem.len());
-    println!("exact:   n={en} acc={:?} coverage={:.3}", ratio(ec, en), en as f32 / steps as f32);
-    println!("methods: n={mn} acc={:?} coverage={:.3}", ratio(mc, mn), mn as f32 / steps as f32);
-    println!("nn(k=1): n={kn} acc={:?} coverage={:.3}", ratio(kc, kn), kn as f32 / steps as f32);
-    println!("nn_weighted(k=1): n={wn} acc={:?} coverage={:.3}", ratio(wc, wn), wn as f32 / steps as f32);
+    println!(
+        "train_episodes={train} eval_episodes={eval} eval_steps={steps} methods={}",
+        mem.len()
+    );
+    println!(
+        "exact:   n={en} acc={:?} coverage={:.3}",
+        ratio(ec, en),
+        en as f32 / steps as f32
+    );
+    println!(
+        "methods: n={mn} acc={:?} coverage={:.3}",
+        ratio(mc, mn),
+        mn as f32 / steps as f32
+    );
+    println!(
+        "nn(k=1): n={kn} acc={:?} coverage={:.3}",
+        ratio(kc, kn),
+        kn as f32 / steps as f32
+    );
+    println!(
+        "nn_weighted(k=1): n={wn} acc={:?} coverage={:.3}",
+        ratio(wc, wn),
+        wn as f32 / steps as f32
+    );
 }
 
 fn learn_cmd(args: &[String]) {
@@ -897,11 +1144,21 @@ fn learn_cmd(args: &[String]) {
     use mosaic_env::{LearningProgress, MiniGrid, Rng};
 
     let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-DoorKey-5x5-v0");
-    let episodes: usize = flag(args, "--episodes").and_then(|v| v.parse().ok()).unwrap_or(300);
-    let max_steps: usize = flag(args, "--max-steps").and_then(|v| v.parse().ok()).unwrap_or(100);
-    let alpha: f32 = flag(args, "--alpha").and_then(|v| v.parse().ok()).unwrap_or(0.2);
-    let gamma: f32 = flag(args, "--gamma").and_then(|v| v.parse().ok()).unwrap_or(0.95);
-    let epsilon: f64 = flag(args, "--epsilon").and_then(|v| v.parse().ok()).unwrap_or(0.2);
+    let episodes: usize = flag(args, "--episodes")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(300);
+    let max_steps: usize = flag(args, "--max-steps")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(100);
+    let alpha: f32 = flag(args, "--alpha")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.2);
+    let gamma: f32 = flag(args, "--gamma")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.95);
+    let epsilon: f64 = flag(args, "--epsilon")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.2);
 
     let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
         eprintln!("launch {env_id}: {e}");
@@ -909,7 +1166,9 @@ fn learn_cmd(args: &[String]) {
     });
     let mut q = QTable::new(alpha, gamma);
     let mut rng = Rng::new(0xBEEF);
-    let curiosity: f32 = flag(args, "--curiosity").and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    let curiosity: f32 = flag(args, "--curiosity")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.0);
     let mut wm = mosaic_env::world_model::WorldModel::default();
     let mut progress = LearningProgress::new(25);
     let mut successes = 0usize;
@@ -924,15 +1183,24 @@ fn learn_cmd(args: &[String]) {
             let state = region_descriptor(obs.direction, &obs.image, 7, 7, 3);
             let s = desc_hash(&state);
             let explore = (rng.next_u64() as f64) / (u64::MAX as f64) < epsilon;
-            let a = if explore { rng.below(ACTIONS) as u8 } else { q.best_action(s, ACTIONS) };
+            let a = if explore {
+                rng.below(ACTIONS) as u8
+            } else {
+                q.best_action(s, ACTIONS)
+            };
             let step = env.step(a).unwrap_or_else(|e| {
                 eprintln!("step: {e}");
                 std::process::exit(1)
             });
-            let next = region_descriptor(step.observation.direction, &step.observation.image, 7, 7, 3);
+            let next =
+                region_descriptor(step.observation.direction, &step.observation.image, 7, 7, 3);
             let next_hash = desc_hash(&next);
             let next_state = if step.done { None } else { Some(next_hash) };
-            let bonus = if curiosity > 0.0 { curiosity * wm.uncertainty(s, a) } else { 0.0 };
+            let bonus = if curiosity > 0.0 {
+                curiosity * wm.uncertainty(s, a)
+            } else {
+                0.0
+            };
             q.update(s, a, step.reward + bonus, next_state, ACTIONS);
             wm.observe(s, a, next_hash, step.reward);
             ret += step.reward;
@@ -947,13 +1215,27 @@ fn learn_cmd(args: &[String]) {
         progress.push(ret);
         if (ep + 1) % 25 == 0 {
             let w = progress.windows();
-            println!("episode {}/{} window_mean={:.3} successes={successes}", ep + 1, episodes, w.last().copied().unwrap_or(0.0));
+            println!(
+                "episode {}/{} window_mean={:.3} successes={successes}",
+                ep + 1,
+                episodes,
+                w.last().copied().unwrap_or(0.0)
+            );
         }
     }
     env.close().ok();
-    println!("episodes={episodes} q_entries={} successes={successes} success_rate={:.3}", q.len(), successes as f32 / episodes as f32);
+    println!(
+        "episodes={episodes} q_entries={} successes={successes} success_rate={:.3}",
+        q.len(),
+        successes as f32 / episodes as f32
+    );
     println!("return_windows(25)={:?}", progress.windows());
-    println!("first={:?} last={:?} delta={:?}", progress.first(), progress.last(), progress.delta());
+    println!(
+        "first={:?} last={:?} delta={:?}",
+        progress.first(),
+        progress.last(),
+        progress.delta()
+    );
 }
 
 fn describe(mode: &str, direction: u8, image: &[u8]) -> Vec<u8> {
@@ -1010,7 +1292,11 @@ fn measure_cmd(args: &[String]) {
             .args(["--query-gpu=memory.used", "--format=csv,noheader,nounits"])
             .output()
         {
-            if let Some(v) = String::from_utf8_lossy(&out.stdout).lines().next().and_then(|l| l.trim().parse::<u32>().ok()) {
+            if let Some(v) = String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .next()
+                .and_then(|l| l.trim().parse::<u32>().ok())
+            {
                 max_vram_mib = max_vram_mib.max(v);
             }
         }
@@ -1019,13 +1305,24 @@ fn measure_cmd(args: &[String]) {
     let status = child.wait().unwrap();
     let wall = t0.elapsed();
     let rec = BenchRecord {
-        name: cmd_args.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" "),
-        clocks: SixClocks { inference: wall, ..Default::default() },
+        name: cmd_args
+            .iter()
+            .map(|s| s.as_str())
+            .collect::<Vec<_>>()
+            .join(" "),
+        clocks: SixClocks {
+            inference: wall,
+            ..Default::default()
+        },
         rss_kib: max_rss_kib,
         vram_mib: max_vram_mib,
     };
     println!("{}", rec.to_json());
-    println!("exit={} wall_ms={}", status.code().unwrap_or(-1), wall.as_millis());
+    println!(
+        "exit={} wall_ms={}",
+        status.code().unwrap_or(-1),
+        wall.as_millis()
+    );
     if !status.success() {
         std::process::exit(status.code().unwrap_or(1));
     }
@@ -1039,7 +1336,9 @@ fn assimilate_text_cmd(args: &[String]) {
         std::process::exit(2)
     });
     let image_path = flag(args, "--image").unwrap_or(".mosaic");
-    let max_ops: usize = flag(args, "--max-ops").and_then(|v| v.parse().ok()).unwrap_or(3);
+    let max_ops: usize = flag(args, "--max-ops")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3);
     let text = std::fs::read_to_string(dataset).unwrap_or_else(|e| {
         eprintln!("read {dataset}: {e}");
         std::process::exit(1)
@@ -1047,7 +1346,10 @@ fn assimilate_text_cmd(args: &[String]) {
     let rows: Vec<(String, String)> = text
         .lines()
         .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
-        .filter_map(|l| l.split_once('\t').map(|(a, b)| (a.to_string(), b.to_string())))
+        .filter_map(|l| {
+            l.split_once('\t')
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+        })
         .collect();
     if rows.is_empty() {
         eprintln!("no tab-separated rows in {dataset}");
@@ -1061,15 +1363,26 @@ fn assimilate_text_cmd(args: &[String]) {
     } else {
         MindImage::new("compact-mosaic", 1)
     };
-    let name = Path::new(dataset).file_stem().and_then(|s| s.to_str()).unwrap_or("text").to_string();
+    let name = Path::new(dataset)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("text")
+        .to_string();
     let (committed, pass) = assimilate_text(&mut image, &name, &rows, max_ops);
     image.identity.version += 1;
-    image.append_ledger("image.save", format!("version={} text_dataset={name}", image.identity.version));
+    image.append_ledger(
+        "image.save",
+        format!("version={} text_dataset={name}", image.identity.version),
+    );
     if let Err(e) = image.save_atomic(Path::new(image_path)) {
         eprintln!("save: {e}");
         std::process::exit(1);
     }
-    println!("dataset={name} rows={} committed={committed} held_out_pass={pass:.2} image={image_path} v{}", rows.len(), image.identity.version);
+    println!(
+        "dataset={name} rows={} committed={committed} held_out_pass={pass:.2} image={image_path} v{}",
+        rows.len(),
+        image.identity.version
+    );
 }
 
 fn learn_multi_cmd(args: &[String]) {
@@ -1083,8 +1396,12 @@ fn learn_multi_cmd(args: &[String]) {
         .split(',')
         .map(|s| s.trim().to_string())
         .collect();
-    let episodes: usize = flag(args, "--episodes").and_then(|v| v.parse().ok()).unwrap_or(300);
-    let max_steps: usize = flag(args, "--max-steps").and_then(|v| v.parse().ok()).unwrap_or(100);
+    let episodes: usize = flag(args, "--episodes")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(300);
+    let max_steps: usize = flag(args, "--max-steps")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(100);
     let (alpha, gamma, epsilon) = (0.2f32, 0.95f32, 0.2f64);
     const ACTIONS: usize = 7;
 
@@ -1114,13 +1431,22 @@ fn learn_multi_cmd(args: &[String]) {
             let state = region_descriptor(obs.direction, &obs.image, 7, 7, 3);
             let s = desc_hash(&state);
             let explore = (rng.next_u64() as f64) / (u64::MAX as f64) < epsilon;
-            let a = if explore { rng.below(ACTIONS) as u8 } else { q.best_action(s, ACTIONS) };
+            let a = if explore {
+                rng.below(ACTIONS) as u8
+            } else {
+                q.best_action(s, ACTIONS)
+            };
             let step = env.step(a).unwrap_or_else(|e| {
                 eprintln!("step: {e}");
                 std::process::exit(1)
             });
-            let next = region_descriptor(step.observation.direction, &step.observation.image, 7, 7, 3);
-            let next_state = if step.done { None } else { Some(desc_hash(&next)) };
+            let next =
+                region_descriptor(step.observation.direction, &step.observation.image, 7, 7, 3);
+            let next_state = if step.done {
+                None
+            } else {
+                Some(desc_hash(&next))
+            };
             q.update(s, a, step.reward, next_state, ACTIONS);
             ret += step.reward;
             obs = step.observation;

@@ -21,7 +21,10 @@ pub fn methods(image: &MindImage) -> Vec<Drawn> {
         for f in facets {
             if f.verified && f.kind == FacetKind::Procedure {
                 if let Ok(expr) = Expr::parse(&f.content) {
-                    out.push(Drawn { name: f.name.clone(), expr });
+                    out.push(Drawn {
+                        name: f.name.clone(),
+                        expr,
+                    });
                 }
             }
         }
@@ -30,17 +33,28 @@ pub fn methods(image: &MindImage) -> Vec<Drawn> {
 }
 
 fn esc(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 fn map_y(v: f64, min: f64, max: f64, height: f64) -> f64 {
-    let t = if max > min { (v - min) / (max - min) } else { 0.5 };
+    let t = if max > min {
+        (v - min) / (max - min)
+    } else {
+        0.5
+    };
     height - t.clamp(0.0, 1.0) * height
 }
 
 fn tile(d: &Drawn, x: u32, y: u32, w: u32, h: u32) -> String {
     let mut s = String::new();
-    s.push_str(&format!(r##"<text x="{}" y="{}" font-size="10" font-family="monospace">{}</text>"##, x + 4, y + 14, esc(&d.expr.to_text())));
+    s.push_str(&format!(
+        r##"<text x="{}" y="{}" font-size="10" font-family="monospace">{}</text>"##,
+        x + 4,
+        y + 14,
+        esc(&d.expr.to_text())
+    ));
     match d.expr.arity() {
         1 => {
             let (inset, samples) = (8.0, 60);
@@ -57,8 +71,15 @@ fn tile(d: &Drawn, x: u32, y: u32, w: u32, h: u32) -> String {
                     pts.push(format!("{px:.1},{py:.1}"));
                 }
             }
-            s.push_str(&format!(r##"<rect x="{x}" y="{}" width="{w}" height="{}" fill="#f4f4f4"/>"##, y + 18, h));
-            s.push_str(&format!(r##"<polyline points="{}" fill="none" stroke="#1a1a1a" stroke-width="1.5"/>"##, pts.join(" ")));
+            s.push_str(&format!(
+                r##"<rect x="{x}" y="{}" width="{w}" height="{}" fill="#f4f4f4"/>"##,
+                y + 18,
+                h
+            ));
+            s.push_str(&format!(
+                r##"<polyline points="{}" fill="none" stroke="#1a1a1a" stroke-width="1.5"/>"##,
+                pts.join(" ")
+            ));
             s.push_str(&format!(r##"<text x="{}" y="{}" font-size="8" fill="#666">x in [-2,2], y in [-2,2]</text>"##, x + 4, bottom as u32 + 8));
         }
         2 => {
@@ -108,7 +129,9 @@ pub fn render_svg(drawn: &[Drawn], tile_w: u32, tile_h: u32) -> String {
     let rows = (drawn.len() as u32).div_ceil(cols).max(1);
     let width = cols * tile_w;
     let height = rows * tile_h;
-    let mut s = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}"><rect width="100%" height="100%" fill="#ffffff"/>"##);
+    let mut s = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}"><rect width="100%" height="100%" fill="#ffffff"/>"##
+    );
     if drawn.is_empty() {
         s.push_str(r##"<text x="10" y="20" font-size="12" font-family="monospace">no verified methods in this image</text>"##);
     }
@@ -132,7 +155,13 @@ mod tests {
         for (i, c) in contents.iter().enumerate() {
             img.add_facet(
                 "methods/arity",
-                Facet { id: i as u64, kind: FacetKind::Procedure, name: format!("m{i}"), content: (*c).into(), verified: true },
+                Facet {
+                    id: i as u64,
+                    kind: FacetKind::Procedure,
+                    name: format!("m{i}"),
+                    content: (*c).into(),
+                    verified: true,
+                },
             );
         }
         img
@@ -166,6 +195,9 @@ mod tests {
     #[test]
     fn deterministic() {
         let img = image_with(&["(add v0 v1)"]);
-        assert_eq!(render_svg(&methods(&img), 200, 120), render_svg(&methods(&img), 200, 120));
+        assert_eq!(
+            render_svg(&methods(&img), 200, 120),
+            render_svg(&methods(&img), 200, 120)
+        );
     }
 }

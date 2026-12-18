@@ -44,7 +44,11 @@ fn retire(image: &mut MindImage, method_text: &str) {
 
 /// Learn from feedback: per arity, measure the current method, re-induce from
 /// feedback, verify on held-out feedback, and commit or retire.
-pub fn learn_from_feedback(image: &mut MindImage, feedback: &[Example], max_nodes: usize) -> Vec<LearningReport> {
+pub fn learn_from_feedback(
+    image: &mut MindImage,
+    feedback: &[Example],
+    max_nodes: usize,
+) -> Vec<LearningReport> {
     let mut by_arity: std::collections::BTreeMap<usize, Vec<Example>> = Default::default();
     for r in feedback {
         by_arity.entry(r.inputs.len()).or_default().push(r.clone());
@@ -58,8 +62,12 @@ pub fn learn_from_feedback(image: &mut MindImage, feedback: &[Example], max_node
             .and_then(|(_, text)| Expr::parse(text).ok())
             .map(|e| assimilate::pass_rate(&e, &held))
             .unwrap_or(0.0);
-        let new_expr = assimilate::induce(&fit, arity, max_nodes).filter(|e| assimilate::pass_rate(e, &held) >= 0.9);
-        let after = new_expr.as_ref().map(|e| assimilate::pass_rate(e, &held)).unwrap_or(before);
+        let new_expr = assimilate::induce(&fit, arity, max_nodes)
+            .filter(|e| assimilate::pass_rate(e, &held) >= 0.9);
+        let after = new_expr
+            .as_ref()
+            .map(|e| assimilate::pass_rate(e, &held))
+            .unwrap_or(before);
         if let Some(expr) = &new_expr {
             if let Some((_, old_text)) = &old {
                 retire(image, old_text);
@@ -67,14 +75,27 @@ pub fn learn_from_feedback(image: &mut MindImage, feedback: &[Example], max_node
             let id = image.ledger.len() as u64 + 1;
             image.add_facet(
                 format!("methods/arity{arity}"),
-                Facet { id, kind: FacetKind::Procedure, name: format!("experience/refined{id}"), content: expr.to_text(), verified: true },
+                Facet {
+                    id,
+                    kind: FacetKind::Procedure,
+                    name: format!("experience/refined{id}"),
+                    content: expr.to_text(),
+                    verified: true,
+                },
             );
             image.append_ledger(
                 "experience.refine",
-                format!("arity={arity} before={before:.2} after={after:.2} old={} new={}", old.as_ref().map(|o| o.1.as_str()).unwrap_or("none"), expr.to_text()),
+                format!(
+                    "arity={arity} before={before:.2} after={after:.2} old={} new={}",
+                    old.as_ref().map(|o| o.1.as_str()).unwrap_or("none"),
+                    expr.to_text()
+                ),
             );
         } else {
-            image.append_ledger("experience.no_change", format!("arity={arity} before={before:.2} rows={}", rows.len()));
+            image.append_ledger(
+                "experience.no_change",
+                format!("arity={arity} before={before:.2} rows={}", rows.len()),
+            );
         }
         reports.push(LearningReport {
             arity,
@@ -93,7 +114,10 @@ mod tests {
     use super::*;
 
     fn row(inputs: &[f64], output: f64) -> Example {
-        Example { inputs: inputs.to_vec(), output }
+        Example {
+            inputs: inputs.to_vec(),
+            output,
+        }
     }
 
     /// An ambiguous image: rows (x, 0) -> x fit both x+y and x-y, and x-y was committed.
@@ -101,14 +125,22 @@ mod tests {
         let mut img = MindImage::new("compact-mosaic", 1);
         img.add_facet(
             "methods/arity2",
-            Facet { id: 1, kind: FacetKind::Procedure, name: "seed".into(), content: "(sub v0 v1)".into(), verified: true },
+            Facet {
+                id: 1,
+                kind: FacetKind::Procedure,
+                name: "seed".into(),
+                content: "(sub v0 v1)".into(),
+                verified: true,
+            },
         );
         img.append_ledger("assimilate.commit", "seed method");
         img
     }
 
     fn additive_feedback() -> Vec<Example> {
-        (1..=20).map(|i| row(&[i as f64, (i % 5 + 1) as f64], (i + i % 5 + 1) as f64)).collect()
+        (1..=20)
+            .map(|i| row(&[i as f64, (i % 5 + 1) as f64], (i + i % 5 + 1) as f64))
+            .collect()
     }
 
     #[test]
@@ -131,7 +163,10 @@ mod tests {
         assert_eq!(reports[0].before, 0.0);
         assert_eq!(reports[0].after, 1.0);
         let all: Vec<&Facet> = img.compartments.values().flatten().collect();
-        assert!(all.iter().any(|f| f.content == "(sub v0 v1)" && !f.verified));
+        assert!(
+            all.iter()
+                .any(|f| f.content == "(sub v0 v1)" && !f.verified)
+        );
         assert!(all.iter().any(|f| f.content == "(add v0 v1)" && f.verified));
     }
 
@@ -140,7 +175,13 @@ mod tests {
         let mut img = MindImage::new("compact-mosaic", 1);
         img.add_facet(
             "methods/arity2",
-            Facet { id: 1, kind: FacetKind::Procedure, name: "seed".into(), content: "(add v0 v1)".into(), verified: true },
+            Facet {
+                id: 1,
+                kind: FacetKind::Procedure,
+                name: "seed".into(),
+                content: "(add v0 v1)".into(),
+                verified: true,
+            },
         );
         let reports = learn_from_feedback(&mut img, &additive_feedback(), 5);
         assert_eq!(reports[0].before, 1.0);

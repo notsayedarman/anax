@@ -9,7 +9,9 @@ use std::process::Command;
 fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let root = manifest.parent().unwrap().parent().unwrap().to_path_buf();
-    let llama_root = std::env::var("MOSAIC_LLAMA_DIR").map(PathBuf::from).unwrap_or_else(|_| root.join("tools/llama.cpp"));
+    let llama_root = std::env::var("MOSAIC_LLAMA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| root.join("tools/llama.cpp"));
     let lib_dir = llama_root.join("build/bin");
     let include = llama_root.join("include");
     let ggml_include = llama_root.join("ggml/include");
@@ -36,7 +38,12 @@ fn main() {
     assert!(status.success(), "shim.cpp did not compile");
 
     let archive = out.join("libmosaic_kv_shim.a");
-    let status = Command::new("ar").arg("crs").arg(&archive).arg(&obj).status().expect("run ar");
+    let status = Command::new("ar")
+        .arg("crs")
+        .arg(&archive)
+        .arg(&obj)
+        .status()
+        .expect("run ar");
     assert!(status.success(), "ar failed");
 
     println!("cargo:rustc-link-search=native={}", out.display());

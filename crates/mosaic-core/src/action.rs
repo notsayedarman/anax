@@ -27,7 +27,12 @@ pub struct NeedsConfirmation;
 ///
 /// - `Read` and `Reversible` run, unless this is a dry run.
 /// - `Irreversible` runs only with `confirmed == true`, and never in a dry run.
-pub fn gate<T, F: FnOnce() -> T>(class: ActionClass, confirmed: bool, dry_run: bool, act: F) -> Result<Outcome<T>, NeedsConfirmation> {
+pub fn gate<T, F: FnOnce() -> T>(
+    class: ActionClass,
+    confirmed: bool,
+    dry_run: bool,
+    act: F,
+) -> Result<Outcome<T>, NeedsConfirmation> {
     if dry_run {
         return Ok(Outcome::DryRun);
     }
@@ -62,7 +67,11 @@ mod tests {
     #[test]
     fn dry_run_never_executes() {
         let ran = Cell::new(false);
-        for class in [ActionClass::Read, ActionClass::Reversible, ActionClass::Irreversible] {
+        for class in [
+            ActionClass::Read,
+            ActionClass::Reversible,
+            ActionClass::Irreversible,
+        ] {
             let r = gate(class, true, true, || ran.set(true));
             assert_eq!(r, Ok(Outcome::DryRun));
         }

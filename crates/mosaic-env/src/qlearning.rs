@@ -15,7 +15,11 @@ pub struct QTable {
 
 impl QTable {
     pub fn new(alpha: f32, gamma: f32) -> Self {
-        QTable { q: BTreeMap::new(), alpha, gamma }
+        QTable {
+            q: BTreeMap::new(),
+            alpha,
+            gamma,
+        }
     }
 
     pub fn value(&self, state: u64, action: u8) -> f32 {
@@ -46,8 +50,17 @@ impl QTable {
     }
 
     /// One Q-learning update. `next_state` is None at a terminal transition.
-    pub fn update(&mut self, state: u64, action: u8, reward: f32, next_state: Option<u64>, n_actions: usize) {
-        let bootstrap = next_state.map(|s| self.max_value(s, n_actions)).unwrap_or(0.0);
+    pub fn update(
+        &mut self,
+        state: u64,
+        action: u8,
+        reward: f32,
+        next_state: Option<u64>,
+        n_actions: usize,
+    ) {
+        let bootstrap = next_state
+            .map(|s| self.max_value(s, n_actions))
+            .unwrap_or(0.0);
         let target = reward + self.gamma * bootstrap;
         let entry = self.q.entry((state, action)).or_insert(0.0);
         *entry += self.alpha * (target - *entry);

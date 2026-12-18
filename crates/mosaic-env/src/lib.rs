@@ -45,7 +45,15 @@ pub fn parse_obs_line(line: &str) -> Option<Step> {
     let reward: f32 = parts.next()?.parse().ok()?;
     let done = parts.next()? == "1";
     let mission = parts.next().unwrap_or("").to_string();
-    Some(Step { observation: Observation { direction, image, mission }, reward, done })
+    Some(Step {
+        observation: Observation {
+            direction,
+            image,
+            mission,
+        },
+        reward,
+        done,
+    })
 }
 
 /// A live MiniGrid process.
@@ -59,14 +67,27 @@ impl MiniGrid {
     /// Spawn the bridge for one environment id.
     pub fn launch(env_id: &str) -> std::io::Result<Self> {
         let mut child = Command::new("uv")
-            .args(["run", "--python", "3.12", "--with", "minigrid", "python", "scripts/minigrid_bridge.py", env_id])
+            .args([
+                "run",
+                "--python",
+                "3.12",
+                "--with",
+                "minigrid",
+                "python",
+                "scripts/minigrid_bridge.py",
+                env_id,
+            ])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .spawn()?;
         let stdin = child.stdin.take().expect("piped stdin");
         let stdout = BufReader::new(child.stdout.take().expect("piped stdout"));
-        Ok(MiniGrid { child, stdin, stdout })
+        Ok(MiniGrid {
+            child,
+            stdin,
+            stdout,
+        })
     }
 
     fn request(&mut self, cmd: &str) -> std::io::Result<Step> {
@@ -74,9 +95,17 @@ impl MiniGrid {
         self.stdin.flush()?;
         let mut line = String::new();
         if self.stdout.read_line(&mut line)? == 0 {
-            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "bridge closed"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "bridge closed",
+            ));
         }
-        parse_obs_line(&line).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, format!("bad reply: {line:?}")))
+        parse_obs_line(&line).ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("bad reply: {line:?}"),
+            )
+        })
     }
 
     pub fn reset(&mut self, seed: u64) -> std::io::Result<Observation> {
@@ -134,7 +163,10 @@ pub struct LearningProgress {
 
 impl LearningProgress {
     pub fn new(window: usize) -> Self {
-        LearningProgress { window: window.max(1), returns: Vec::new() }
+        LearningProgress {
+            window: window.max(1),
+            returns: Vec::new(),
+        }
     }
 
     pub fn push(&mut self, episode_return: f32) {

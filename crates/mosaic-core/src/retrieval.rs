@@ -141,19 +141,34 @@ mod tests {
     #[test]
     fn both_strategies_agree() {
         let set = MethodSet::synthetic(40);
-        for q in [vec![1.0], vec![1.0, 2.0], vec![1.0, 2.0, 3.0], vec![1.0, 2.0, 3.0, 4.0], vec![]] {
-            assert_eq!(set.query_flat(&q).0, set.query_hierarchical(&q).0, "query {q:?}");
+        for q in [
+            vec![1.0],
+            vec![1.0, 2.0],
+            vec![1.0, 2.0, 3.0],
+            vec![1.0, 2.0, 3.0, 4.0],
+            vec![],
+        ] {
+            assert_eq!(
+                set.query_flat(&q).0,
+                set.query_hierarchical(&q).0,
+                "query {q:?}"
+            );
         }
     }
 
     #[test]
     fn hierarchy_evaluates_no_more_than_flat() {
         let set = MethodSet::synthetic(40);
-        let queries: Vec<Vec<f64>> = (0..4).map(|a| (0..=a).map(|i| i as f64 + 1.0).collect()).collect();
+        let queries: Vec<Vec<f64>> = (0..4)
+            .map(|a| (0..=a).map(|i| i as f64 + 1.0).collect())
+            .collect();
         let c = compare(&set, &queries, 3);
         assert!(c.agree);
         assert!(c.hierarchical_evals <= c.flat_evals);
-        assert!(c.hierarchical_evals < c.flat_evals, "with mixed arities the hierarchy must touch fewer methods");
+        assert!(
+            c.hierarchical_evals < c.flat_evals,
+            "with mixed arities the hierarchy must touch fewer methods"
+        );
     }
 
     #[test]
@@ -162,7 +177,13 @@ mod tests {
         let mut img = MindImage::new("compact-mosaic", 1);
         img.add_facet(
             "methods/arity2",
-            Facet { id: 1, kind: FacetKind::Procedure, name: "m".into(), content: "(add v0 v1)".into(), verified: true },
+            Facet {
+                id: 1,
+                kind: FacetKind::Procedure,
+                name: "m".into(),
+                content: "(add v0 v1)".into(),
+                verified: true,
+            },
         );
         let set = MethodSet::from_image(&img);
         assert_eq!(set.methods.len(), 1);

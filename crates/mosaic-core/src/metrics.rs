@@ -73,7 +73,11 @@ mod tests {
 
     #[test]
     fn total_sums_six_clocks() {
-        let clocks = SixClocks { observation: Duration::from_millis(1), inference: Duration::from_millis(10), ..Default::default() };
+        let clocks = SixClocks {
+            observation: Duration::from_millis(1),
+            inference: Duration::from_millis(10),
+            ..Default::default()
+        };
         assert_eq!(clocks.total(), Duration::from_millis(11));
     }
 
@@ -81,12 +85,24 @@ mod tests {
     fn json_has_every_clock_and_escapes_name() {
         let rec = BenchRecord {
             name: "smoke \"1\"".into(),
-            clocks: SixClocks { inference: Duration::from_millis(7), ..Default::default() },
+            clocks: SixClocks {
+                inference: Duration::from_millis(7),
+                ..Default::default()
+            },
             rss_kib: 42,
             vram_mib: 1024,
         };
         let json = rec.to_json();
-        for key in ["observation", "transport", "inference", "dispatch", "response", "feedback", "rss_kib", "vram_mib"] {
+        for key in [
+            "observation",
+            "transport",
+            "inference",
+            "dispatch",
+            "response",
+            "feedback",
+            "rss_kib",
+            "vram_mib",
+        ] {
             assert!(json.contains(key), "missing {key} in {json}");
         }
         assert!(json.contains("smoke \\\"1\\\""));

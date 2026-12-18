@@ -25,10 +25,18 @@ pub enum PlanError {
 /// GBNF grammar for one plan. Tool names come from the registry, so the model
 /// cannot invent a tool in the first place.
 pub fn grammar_for(registry: &ToolRegistry) -> String {
-    let tools: Vec<String> = registry.names().iter().map(|n| format!("\"{}\"", n.replace('\\', "\\\\").replace('"', "\\\""))).collect();
+    let tools: Vec<String> = registry
+        .names()
+        .iter()
+        .map(|n| format!("\"{}\"", n.replace('\\', "\\\\").replace('"', "\\\"")))
+        .collect();
     format!(
         "root ::= step+\nstep ::= tool \"|\" input \"\\n\"\ntool ::= {}\ninput ::= [a-zA-Z0-9 ._/:-]*\n",
-        if tools.is_empty() { "\"none\"".to_string() } else { tools.join(" | ") }
+        if tools.is_empty() {
+            "\"none\"".to_string()
+        } else {
+            tools.join(" | ")
+        }
     )
 }
 
@@ -57,18 +65,31 @@ pub fn parse_plan(text: &str, registry: &ToolRegistry) -> Result<Vec<PlanStep>, 
             continue;
         }
         let Some((tool, input)) = line.split_once('|') else {
-            return Err(PlanError::MalformedLine { line: i + 1, text: line.into() });
+            return Err(PlanError::MalformedLine {
+                line: i + 1,
+                text: line.into(),
+            });
         };
         let tool = tool.trim();
         if tool.is_empty() {
-            return Err(PlanError::MalformedLine { line: i + 1, text: line.into() });
+            return Err(PlanError::MalformedLine {
+                line: i + 1,
+                text: line.into(),
+            });
         }
         if registry.class(tool).is_none() {
             return Err(PlanError::UnknownTool(tool.into()));
         }
-        steps.push(PlanStep { tool: tool.into(), input: input.trim().into() });
+        steps.push(PlanStep {
+            tool: tool.into(),
+            input: input.trim().into(),
+        });
     }
-    if steps.is_empty() { Err(PlanError::Empty) } else { Ok(steps) }
+    if steps.is_empty() {
+        Err(PlanError::Empty)
+    } else {
+        Ok(steps)
+    }
 }
 
 /// One executed plan: the steps and the per-step results (stopping at the first error).
@@ -79,7 +100,12 @@ pub struct PlanReport {
 }
 
 /// Run a parsed plan through the gate.
-pub fn execute(registry: &ToolRegistry, plan: &[PlanStep], confirmed: bool, dry_run: bool) -> PlanReport {
+pub fn execute(
+    registry: &ToolRegistry,
+    plan: &[PlanStep],
+    confirmed: bool,
+    dry_run: bool,
+) -> PlanReport {
     let mut results = Vec::new();
     for step in plan {
         let r = registry.call(&step.tool, &step.input, confirmed, dry_run);
@@ -89,7 +115,10 @@ pub fn execute(registry: &ToolRegistry, plan: &[PlanStep], confirmed: bool, dry_
             break;
         }
     }
-    PlanReport { steps: plan.to_vec(), results }
+    PlanReport {
+        steps: plan.to_vec(),
+        results,
+    }
 }
 
 #[cfg(test)]
@@ -108,10 +137,14 @@ mod tests {
             Ok(format!("read {i}"))
         }));
         let r = ran.clone();
-        reg.register(FnTool::new("purge", ActionClass::Irreversible, move |i: &str| {
-            r.set(r.get() + 1);
-            Ok(format!("purged {i}"))
-        }));
+        reg.register(FnTool::new(
+            "purge",
+            ActionClass::Irreversible,
+            move |i: &str| {
+                r.set(r.get() + 1);
+                Ok(format!("purged {i}"))
+            },
+        ));
         reg
     }
 
@@ -120,15 +153,33 @@ mod tests {
         let reg = registry(Rc::new(Cell::new(0)));
         let plan = parse_plan("read|notes.txt\n\n# comment\nread|b.txt\n", &reg).unwrap();
         assert_eq!(plan.len(), 2);
-        assert_eq!(plan[1], PlanStep { tool: "read".into(), input: "b.txt".into() });
+        assert_eq!(
+            plan[1],
+            PlanStep {
+                tool: "read".into(),
+                input: "b.txt".into()
+            }
+        );
     }
 
     #[test]
     fn rejects_unknown_tool_and_malformed_lines() {
         let reg = registry(Rc::new(Cell::new(0)));
-        assert_eq!(parse_plan("rm|/\n", &reg), Err(PlanError::UnknownTool("rm".into())));
-        assert_eq!(parse_plan("read notes\n", &reg), Err(PlanError::MalformedLine { line: 1, text: "read notes".into() }));
-        assert_eq!(parse_plan("\n# only comments\n", &reg), Err(PlanError::Empty));
+        assert_eq!(
+            parse_plan("rm|/\n", &reg),
+            Err(PlanError::UnknownTool("rm".into()))
+        );
+        assert_eq!(
+            parse_plan("read notes\n", &reg),
+            Err(PlanError::MalformedLine {
+                line: 1,
+                text: "read notes".into()
+            })
+        );
+        assert_eq!(
+            parse_plan("\n# only comments\n", &reg),
+            Err(PlanError::Empty)
+        );
     }
 
     #[test]
@@ -155,7 +206,11 @@ mod tests {
         let reg = registry(ran.clone());
         let plan = parse_plan("read|a\npurge|b\nread|c\n", &reg).unwrap();
         let report = execute(&reg, &plan, false, false);
-        assert_eq!(report.results.len(), 2, "stops at the unconfirmed irreversible call");
+        assert_eq!(
+            report.results.len(),
+            2,
+            "stops at the unconfirmed irreversible call"
+        );
         assert_eq!(report.results[1], Err(ToolError::NeedsConfirmation));
         assert_eq!(ran.get(), 1);
     }
@@ -167,7 +222,12 @@ mod tests {
         let plan = parse_plan("read|a\npurge|b\n", &reg).unwrap();
         let report = execute(&reg, &plan, true, true);
         assert_eq!(report.results.len(), 2);
-        assert!(report.results.iter().all(|r| matches!(r, Ok(ToolOutcome::DryRun { .. }))));
+        assert!(
+            report
+                .results
+                .iter()
+                .all(|r| matches!(r, Ok(ToolOutcome::DryRun { .. })))
+        );
         assert_eq!(ran.get(), 0);
     }
 }

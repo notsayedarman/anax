@@ -133,7 +133,10 @@ impl fmt::Display for ImageError {
             ImageError::BadUtf8 => write!(f, "invalid utf-8 in image"),
             ImageError::BadFacetKind(t) => write!(f, "unknown facet kind {t}"),
             ImageError::ChecksumMismatch { expected, actual } => {
-                write!(f, "checksum mismatch: stored {expected:#x}, computed {actual:#x}")
+                write!(
+                    f,
+                    "checksum mismatch: stored {expected:#x}, computed {actual:#x}"
+                )
             }
             ImageError::LedgerBroken { seq } => write!(f, "ledger chain broken at seq {seq}"),
             ImageError::TrailingBytes => write!(f, "trailing bytes after image"),
@@ -224,7 +227,10 @@ impl<'a> Reader<'a> {
 impl MindImage {
     pub fn new(mind_id: impl Into<String>, version: u64) -> Self {
         MindImage {
-            identity: Identity { mind_id: mind_id.into(), version },
+            identity: Identity {
+                mind_id: mind_id.into(),
+                version,
+            },
             policy: Policy::default(),
             compartments: BTreeMap::new(),
             ledger: Vec::new(),
@@ -233,7 +239,10 @@ impl MindImage {
 
     /// Add a facet under a compartment path such as `skills/math`.
     pub fn add_facet(&mut self, compartment: impl Into<String>, facet: Facet) {
-        self.compartments.entry(compartment.into()).or_default().push(facet);
+        self.compartments
+            .entry(compartment.into())
+            .or_default()
+            .push(facet);
     }
 
     /// Append a ledger record chained to the previous one.
@@ -248,7 +257,13 @@ impl MindImage {
         w.str(&op);
         w.str(&detail);
         let hash = fnv1a(&w.0);
-        self.ledger.push(LedgerRecord { seq, op, detail, prev_hash, hash });
+        self.ledger.push(LedgerRecord {
+            seq,
+            op,
+            detail,
+            prev_hash,
+            hash,
+        });
     }
 
     /// Verify the ledger chain. Returns the first broken sequence number.
@@ -311,7 +326,10 @@ impl MindImage {
         let stored = u64::from_le_bytes(sum.try_into().unwrap());
         let actual = fnv1a(body);
         if stored != actual {
-            return Err(ImageError::ChecksumMismatch { expected: stored, actual });
+            return Err(ImageError::ChecksumMismatch {
+                expected: stored,
+                actual,
+            });
         }
         let mut r = Reader::new(body);
         if r.take(MAGIC.len())? != MAGIC {
@@ -334,7 +352,13 @@ impl MindImage {
                 let fname = r.str()?;
                 let content = r.str()?;
                 let verified = r.u8()? != 0;
-                facets.push(Facet { id, kind, name: fname, content, verified });
+                facets.push(Facet {
+                    id,
+                    kind,
+                    name: fname,
+                    content,
+                    verified,
+                });
             }
             compartments.insert(name, facets);
         }
@@ -345,18 +369,29 @@ impl MindImage {
             let detail = r.str()?;
             let prev_hash = r.u64()?;
             let hash = r.u64()?;
-            ledger.push(LedgerRecord { seq, op, detail, prev_hash, hash });
+            ledger.push(LedgerRecord {
+                seq,
+                op,
+                detail,
+                prev_hash,
+                hash,
+            });
         }
         if r.remaining() != 0 {
             return Err(ImageError::TrailingBytes);
         }
         let image = MindImage {
-            identity: Identity { mind_id, version: identity_version },
+            identity: Identity {
+                mind_id,
+                version: identity_version,
+            },
             policy: Policy { keep_old_images },
             compartments,
             ledger,
         };
-        image.verify_ledger().map_err(|seq| ImageError::LedgerBroken { seq })?;
+        image
+            .verify_ledger()
+            .map_err(|seq| ImageError::LedgerBroken { seq })?;
         Ok(image)
     }
 
@@ -390,7 +425,13 @@ mod tests {
         let mut img = MindImage::new("compact-mosaic", 1);
         img.add_facet(
             "skills/math",
-            Facet { id: 1, kind: FacetKind::Skill, name: "add".into(), content: "fn add(a,b){a+b}".into(), verified: true },
+            Facet {
+                id: 1,
+                kind: FacetKind::Skill,
+                name: "add".into(),
+                content: "fn add(a,b){a+b}".into(),
+                verified: true,
+            },
         );
         img.append_ledger("assimilate", "dataset: arithmetic; rows: 12; pass: 1.0");
         img.append_ledger("commit", "facet 1 verified");
@@ -420,14 +461,23 @@ mod tests {
         let n = bytes.len() - 8;
         let sum = fnv1a(&bytes[..n]);
         bytes[n..].copy_from_slice(&sum.to_le_bytes());
-        assert!(matches!(MindImage::decode(&bytes), Err(ImageError::BadMagic)));
+        assert!(matches!(
+            MindImage::decode(&bytes),
+            Err(ImageError::BadMagic)
+        ));
     }
 
     #[test]
     fn truncated_rejected() {
         let bytes = demo().encode();
-        assert!(matches!(MindImage::decode(&bytes[..bytes.len() / 2]), Err(ImageError::ChecksumMismatch { .. }) | Err(ImageError::Truncated)));
-        assert!(matches!(MindImage::decode(&bytes[..3]), Err(ImageError::Truncated)));
+        assert!(matches!(
+            MindImage::decode(&bytes[..bytes.len() / 2]),
+            Err(ImageError::ChecksumMismatch { .. }) | Err(ImageError::Truncated)
+        ));
+        assert!(matches!(
+            MindImage::decode(&bytes[..3]),
+            Err(ImageError::Truncated)
+        ));
     }
 
     #[test]
@@ -435,7 +485,10 @@ mod tests {
         let mut bytes = demo().encode();
         let i = bytes.len() / 2;
         bytes[i] ^= 0xff;
-        assert!(matches!(MindImage::decode(&bytes), Err(ImageError::ChecksumMismatch { .. })));
+        assert!(matches!(
+            MindImage::decode(&bytes),
+            Err(ImageError::ChecksumMismatch { .. })
+        ));
     }
 
     #[test]
@@ -443,7 +496,10 @@ mod tests {
         let mut img = demo();
         img.ledger[0].detail = "forged".into();
         let bytes = img.encode();
-        assert!(matches!(MindImage::decode(&bytes), Err(ImageError::LedgerBroken { seq: 0 })));
+        assert!(matches!(
+            MindImage::decode(&bytes),
+            Err(ImageError::LedgerBroken { seq: 0 })
+        ));
     }
 
     #[test]

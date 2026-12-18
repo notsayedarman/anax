@@ -2,7 +2,7 @@
 //! reversibility gate (A8). Every call declares its class; irreversible calls
 //! need explicit confirmation; dry runs never execute.
 
-use crate::action::{gate, ActionClass, NeedsConfirmation, Outcome};
+use crate::action::{ActionClass, NeedsConfirmation, Outcome, gate};
 use std::collections::BTreeMap;
 
 /// A callable tool with a declared reversibility class.
@@ -21,7 +21,11 @@ pub struct FnTool<F: Fn(&str) -> Result<String, String>> {
 
 impl<F: Fn(&str) -> Result<String, String>> FnTool<F> {
     pub fn new(name: impl Into<String>, class: ActionClass, f: F) -> Self {
-        FnTool { name: name.into(), class, f }
+        FnTool {
+            name: name.into(),
+            class,
+            f,
+        }
     }
 }
 
@@ -76,18 +80,35 @@ impl ToolRegistry {
     }
 
     /// One gated call.
-    pub fn call(&self, name: &str, input: &str, confirmed: bool, dry_run: bool) -> Result<ToolOutcome, ToolError> {
-        let tool = self.tools.get(name).ok_or_else(|| ToolError::Unknown(name.to_string()))?;
+    pub fn call(
+        &self,
+        name: &str,
+        input: &str,
+        confirmed: bool,
+        dry_run: bool,
+    ) -> Result<ToolOutcome, ToolError> {
+        let tool = self
+            .tools
+            .get(name)
+            .ok_or_else(|| ToolError::Unknown(name.to_string()))?;
         match gate(tool.class(), confirmed, dry_run, || tool.run(input)) {
             Err(NeedsConfirmation) => Err(ToolError::NeedsConfirmation),
-            Ok(Outcome::DryRun) => Ok(ToolOutcome::DryRun { name: name.to_string(), class: tool.class() }),
+            Ok(Outcome::DryRun) => Ok(ToolOutcome::DryRun {
+                name: name.to_string(),
+                class: tool.class(),
+            }),
             Ok(Outcome::Executed(Ok(out))) => Ok(ToolOutcome::Executed(out)),
             Ok(Outcome::Executed(Err(e))) => Err(ToolError::Failed(e)),
         }
     }
 
     /// Run a plan in order, stopping at the first refusal or failure.
-    pub fn run_plan(&self, plan: &[(String, String)], confirmed: bool, dry_run: bool) -> Vec<Result<ToolOutcome, ToolError>> {
+    pub fn run_plan(
+        &self,
+        plan: &[(String, String)],
+        confirmed: bool,
+        dry_run: bool,
+    ) -> Vec<Result<ToolOutcome, ToolError>> {
         let mut results = Vec::new();
         for (name, input) in plan {
             let r = self.call(name, input, confirmed, dry_run);
@@ -115,15 +136,23 @@ mod tests {
             Ok(format!("read {i}"))
         }));
         let r = ran.clone();
-        reg.register(FnTool::new("write", ActionClass::Reversible, move |i: &str| {
-            r.set(r.get() + 1);
-            Ok(format!("wrote {i}"))
-        }));
+        reg.register(FnTool::new(
+            "write",
+            ActionClass::Reversible,
+            move |i: &str| {
+                r.set(r.get() + 1);
+                Ok(format!("wrote {i}"))
+            },
+        ));
         let r = ran.clone();
-        reg.register(FnTool::new("purge", ActionClass::Irreversible, move |i: &str| {
-            r.set(r.get() + 1);
-            Ok(format!("purged {i}"))
-        }));
+        reg.register(FnTool::new(
+            "purge",
+            ActionClass::Irreversible,
+            move |i: &str| {
+                r.set(r.get() + 1);
+                Ok(format!("purged {i}"))
+            },
+        ));
         reg
     }
 
@@ -140,9 +169,15 @@ mod tests {
     fn irreversible_needs_confirmation_and_does_not_run_without_it() {
         let ran = Rc::new(Cell::new(0));
         let reg = registry(ran.clone());
-        assert_eq!(reg.call("purge", "x", false, false), Err(ToolError::NeedsConfirmation));
+        assert_eq!(
+            reg.call("purge", "x", false, false),
+            Err(ToolError::NeedsConfirmation)
+        );
         assert_eq!(ran.get(), 0);
-        assert_eq!(reg.call("purge", "x", true, false), Ok(ToolOutcome::Executed("purged x".into())));
+        assert_eq!(
+            reg.call("purge", "x", true, false),
+            Ok(ToolOutcome::Executed("purged x".into()))
+        );
         assert_eq!(ran.get(), 1);
     }
 
@@ -160,9 +195,17 @@ mod tests {
     #[test]
     fn unknown_tool_and_failure_are_reported() {
         let mut reg = ToolRegistry::new();
-        reg.register(FnTool::new("boom", ActionClass::Read, |_: &str| Err("kaput".to_string())));
-        assert_eq!(reg.call("nope", "x", false, false), Err(ToolError::Unknown("nope".into())));
-        assert_eq!(reg.call("boom", "x", false, false), Err(ToolError::Failed("kaput".into())));
+        reg.register(FnTool::new("boom", ActionClass::Read, |_: &str| {
+            Err("kaput".to_string())
+        }));
+        assert_eq!(
+            reg.call("nope", "x", false, false),
+            Err(ToolError::Unknown("nope".into()))
+        );
+        assert_eq!(
+            reg.call("boom", "x", false, false),
+            Err(ToolError::Failed("kaput".into()))
+        );
     }
 
     #[test]
@@ -175,7 +218,11 @@ mod tests {
             ("read".to_string(), "c".to_string()),
         ];
         let out = reg.run_plan(&plan, false, false);
-        assert_eq!(out.len(), 2, "must stop at the unconfirmed irreversible step");
+        assert_eq!(
+            out.len(),
+            2,
+            "must stop at the unconfirmed irreversible step"
+        );
         assert_eq!(out[0], Ok(ToolOutcome::Executed("read a".into())));
         assert_eq!(out[1], Err(ToolError::NeedsConfirmation));
         assert_eq!(ran.get(), 1, "nothing after the refusal runs");

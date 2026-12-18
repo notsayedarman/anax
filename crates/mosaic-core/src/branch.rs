@@ -35,7 +35,10 @@ pub struct BranchStore {
 
 impl BranchStore {
     pub fn new(base: MindImage) -> Self {
-        BranchStore { base, branches: BTreeMap::new() }
+        BranchStore {
+            base,
+            branches: BTreeMap::new(),
+        }
     }
 
     pub fn base(&self) -> &MindImage {
@@ -47,7 +50,11 @@ impl BranchStore {
         &self.base.identity
     }
 
-    pub fn fork(&mut self, id: impl Into<String>, parent: Option<String>) -> Result<(), BranchError> {
+    pub fn fork(
+        &mut self,
+        id: impl Into<String>,
+        parent: Option<String>,
+    ) -> Result<(), BranchError> {
         let id = id.into();
         if self.branches.contains_key(&id) {
             return Err(BranchError::AlreadyExists(id));
@@ -57,20 +64,35 @@ impl BranchStore {
                 return Err(BranchError::Unknown(p.clone()));
             }
         }
-        self.branches.insert(id.clone(), Branch { id, parent, overlay: BTreeMap::new(), ledger: Vec::new(), read_only: false });
+        self.branches.insert(
+            id.clone(),
+            Branch {
+                id,
+                parent,
+                overlay: BTreeMap::new(),
+                ledger: Vec::new(),
+                read_only: false,
+            },
+        );
         Ok(())
     }
 
     /// Mark a branch read-only: no further writes until it is evicted.
     pub fn snapshot(&mut self, id: &str) -> Result<(), BranchError> {
-        let b = self.branches.get_mut(id).ok_or_else(|| BranchError::Unknown(id.into()))?;
+        let b = self
+            .branches
+            .get_mut(id)
+            .ok_or_else(|| BranchError::Unknown(id.into()))?;
         b.read_only = true;
         Ok(())
     }
 
     /// Write a facet into a branch. Refused for snapshots and unknown branches.
     pub fn write(&mut self, id: &str, compartment: &str, facet: Facet) -> Result<(), BranchError> {
-        let b = self.branches.get_mut(id).ok_or_else(|| BranchError::Unknown(id.into()))?;
+        let b = self
+            .branches
+            .get_mut(id)
+            .ok_or_else(|| BranchError::Unknown(id.into()))?;
         if b.read_only {
             return Err(BranchError::ReadOnly(id.into()));
         }
@@ -80,7 +102,10 @@ impl BranchStore {
 
     /// Discard everything written since the branch was created.
     pub fn rollback(&mut self, id: &str) -> Result<(), BranchError> {
-        let b = self.branches.get_mut(id).ok_or_else(|| BranchError::Unknown(id.into()))?;
+        let b = self
+            .branches
+            .get_mut(id)
+            .ok_or_else(|| BranchError::Unknown(id.into()))?;
         if b.read_only {
             return Err(BranchError::ReadOnly(id.into()));
         }
@@ -99,7 +124,10 @@ impl BranchStore {
 
     /// Effective facets of a branch: base compartments with the overlay applied.
     pub fn view(&self, id: &str) -> Result<BTreeMap<String, Vec<Facet>>, BranchError> {
-        let b = self.branches.get(id).ok_or_else(|| BranchError::Unknown(id.into()))?;
+        let b = self
+            .branches
+            .get(id)
+            .ok_or_else(|| BranchError::Unknown(id.into()))?;
         let mut view = self.base.compartments.clone();
         for (name, facets) in &b.overlay {
             view.entry(name.clone()).or_default().extend(facets.clone());
@@ -120,7 +148,13 @@ mod tests {
     }
 
     fn facet(id: u64, name: &str) -> Facet {
-        Facet { id, kind: FacetKind::Belief, name: name.into(), content: "c".into(), verified: true }
+        Facet {
+            id,
+            kind: FacetKind::Belief,
+            name: name.into(),
+            content: "c".into(),
+            verified: true,
+        }
     }
 
     #[test]
@@ -149,7 +183,10 @@ mod tests {
         s.fork("a", None).unwrap();
         s.write("a", "beliefs", facet(1, "x")).unwrap();
         s.snapshot("a").unwrap();
-        assert_eq!(s.write("a", "beliefs", facet(2, "y")), Err(BranchError::ReadOnly("a".into())));
+        assert_eq!(
+            s.write("a", "beliefs", facet(2, "y")),
+            Err(BranchError::ReadOnly("a".into()))
+        );
         assert_eq!(s.rollback("a"), Err(BranchError::ReadOnly("a".into())));
     }
 
@@ -174,6 +211,9 @@ mod tests {
     #[test]
     fn fork_requires_existing_parent() {
         let mut s = BranchStore::new(base());
-        assert_eq!(s.fork("a", Some("nope".into())), Err(BranchError::Unknown("nope".into())));
+        assert_eq!(
+            s.fork("a", Some("nope".into())),
+            Err(BranchError::Unknown("nope".into()))
+        );
     }
 }

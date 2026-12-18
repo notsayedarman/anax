@@ -48,7 +48,9 @@ fn decode(bytes: &[u8]) -> Option<KvBlock> {
     let mut pos = 12;
     let mut tokens = Vec::with_capacity(n);
     for _ in 0..n {
-        tokens.push(u32::from_le_bytes(bytes.get(pos..pos + 4)?.try_into().ok()?));
+        tokens.push(u32::from_le_bytes(
+            bytes.get(pos..pos + 4)?.try_into().ok()?,
+        ));
         pos += 4;
     }
     let mut values = Vec::new();
@@ -68,7 +70,14 @@ impl KvStore {
     pub fn append(&mut self, tokens: &[u32], values: &[f32]) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
-        self.blocks.insert(id, Arc::new(KvBlock { id, tokens: tokens.to_vec(), values: values.to_vec() }));
+        self.blocks.insert(
+            id,
+            Arc::new(KvBlock {
+                id,
+                tokens: tokens.to_vec(),
+                values: values.to_vec(),
+            }),
+        );
         self.refs.insert(id, 1);
         id
     }
@@ -117,7 +126,14 @@ impl KvStore {
         let b = self.blocks.get(&id)?.as_ref().clone();
         let new_id = self.next_id;
         self.next_id += 1;
-        self.blocks.insert(new_id, Arc::new(KvBlock { id: new_id, tokens: b.tokens, values: b.values }));
+        self.blocks.insert(
+            new_id,
+            Arc::new(KvBlock {
+                id: new_id,
+                tokens: b.tokens,
+                values: b.values,
+            }),
+        );
         self.refs.insert(new_id, 1);
         Some(new_id)
     }
@@ -166,7 +182,11 @@ pub struct KvBranch {
 impl KvBranch {
     /// Root branch with no blocks.
     pub fn root(name: impl Into<String>) -> Self {
-        KvBranch { name: name.into(), blocks: Vec::new(), snapshot: None }
+        KvBranch {
+            name: name.into(),
+            blocks: Vec::new(),
+            snapshot: None,
+        }
     }
 
     /// Fork: shares every block (references retained), no data copied.
@@ -174,7 +194,11 @@ impl KvBranch {
         for id in &from.blocks {
             store.retain(*id);
         }
-        KvBranch { name: name.into(), blocks: from.blocks.clone(), snapshot: None }
+        KvBranch {
+            name: name.into(),
+            blocks: from.blocks.clone(),
+            snapshot: None,
+        }
     }
 
     pub fn blocks(&self) -> &[u64] {
@@ -244,7 +268,12 @@ pub struct LayeredBranch {
 
 impl LayeredBranch {
     pub fn new(name: impl Into<String>) -> Self {
-        LayeredBranch { name: name.into(), layers: BTreeMap::new(), version: 0, snapshot: None }
+        LayeredBranch {
+            name: name.into(),
+            layers: BTreeMap::new(),
+            version: 0,
+            snapshot: None,
+        }
     }
 
     /// Share every block of `parent`; no data copied.
@@ -254,7 +283,12 @@ impl LayeredBranch {
                 store.retain(*id);
             }
         }
-        LayeredBranch { name: name.into(), layers: parent.layers.clone(), version: parent.version, snapshot: None }
+        LayeredBranch {
+            name: name.into(),
+            layers: parent.layers.clone(),
+            version: parent.version,
+            snapshot: None,
+        }
     }
 
     pub fn version(&self) -> u64 {
@@ -276,13 +310,22 @@ impl LayeredBranch {
     pub fn layer_len(&self, store: &KvStore, layer: u32) -> usize {
         self.layers
             .get(&layer)
-            .map(|ids| ids.iter().filter_map(|id| store.block(*id)).map(|b| b.tokens.len()).sum())
+            .map(|ids| {
+                ids.iter()
+                    .filter_map(|id| store.block(*id))
+                    .map(|b| b.tokens.len())
+                    .sum()
+            })
             .unwrap_or(0)
     }
 
     /// Minimum committed tokens across layers: what is actually readable.
     pub fn committed_len(&self, store: &KvStore) -> usize {
-        self.layers.keys().map(|l| self.layer_len(store, *l)).min().unwrap_or(0)
+        self.layers
+            .keys()
+            .map(|l| self.layer_len(store, *l))
+            .min()
+            .unwrap_or(0)
     }
 
     /// A token is readable only if its layer has it and every layer committed it.
@@ -357,7 +400,11 @@ mod tests {
         assert_eq!(root.blocks(), child.blocks());
         assert_eq!(store.refcount(root.blocks()[0]), 2);
         assert!(child.cow_write_last(&mut store));
-        assert_ne!(root.blocks(), child.blocks(), "COW must give the child a new block");
+        assert_ne!(
+            root.blocks(),
+            child.blocks(),
+            "COW must give the child a new block"
+        );
         assert_eq!(store.refcount(root.blocks()[0]), 1);
         let parent_values = store.block(root.blocks()[0]).unwrap().values.clone();
         let child_values = store.block(child.blocks()[0]).unwrap().values.clone();
@@ -413,7 +460,10 @@ mod tests {
         assert_eq!(b.layer_len(&store, 1), 2);
         assert_eq!(b.committed_len(&store), 2);
         assert!(b.readable(&store, 0, 1));
-        assert!(!b.readable(&store, 0, 2), "layer 1 has not committed token 2");
+        assert!(
+            !b.readable(&store, 0, 2),
+            "layer 1 has not committed token 2"
+        );
         assert_eq!(b.token(&store, 0, 1), Some(2));
         assert_eq!(b.token(&store, 0, 2), None);
     }
@@ -429,7 +479,11 @@ mod tests {
         b.append(&mut store, 0, &[2], &[0.0]);
         assert_eq!(b.version(), v0 + 2);
         assert!(b.rollback(&mut store));
-        assert_eq!(b.version(), v0 + 2, "rollback is a new version state, never a reuse");
+        assert_eq!(
+            b.version(),
+            v0 + 2,
+            "rollback is a new version state, never a reuse"
+        );
         assert_eq!(b.layer_len(&store, 0), 1);
     }
 

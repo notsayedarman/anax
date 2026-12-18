@@ -13,7 +13,10 @@ pub struct VramBudget {
 /// Why an admission was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BudgetError {
-    ExceedsBudget { required_mib: u32, available_mib: u32 },
+    ExceedsBudget {
+        required_mib: u32,
+        available_mib: u32,
+    },
 }
 
 impl VramBudget {
@@ -36,7 +39,10 @@ impl VramBudget {
     pub fn admit(&self, required_mib: u32) -> Result<(), BudgetError> {
         let available_mib = self.available_mib();
         if required_mib > available_mib {
-            Err(BudgetError::ExceedsBudget { required_mib, available_mib })
+            Err(BudgetError::ExceedsBudget {
+                required_mib,
+                available_mib,
+            })
         } else {
             Ok(())
         }
@@ -49,7 +55,10 @@ mod tests {
 
     #[test]
     fn admits_within_budget() {
-        let b = VramBudget { total_mib: 2048, reserve_mib: 512 };
+        let b = VramBudget {
+            total_mib: 2048,
+            reserve_mib: 512,
+        };
         assert_eq!(b.available_mib(), 1536);
         assert_eq!(b.admit(1200), Ok(()));
         assert_eq!(b.admit(1536), Ok(()));
@@ -57,16 +66,25 @@ mod tests {
 
     #[test]
     fn refuses_over_budget() {
-        let b = VramBudget { total_mib: 2048, reserve_mib: 512 };
+        let b = VramBudget {
+            total_mib: 2048,
+            reserve_mib: 512,
+        };
         assert_eq!(
             b.admit(1537),
-            Err(BudgetError::ExceedsBudget { required_mib: 1537, available_mib: 1536 })
+            Err(BudgetError::ExceedsBudget {
+                required_mib: 1537,
+                available_mib: 1536
+            })
         );
     }
 
     #[test]
     fn reserve_larger_than_total_saturates() {
-        let b = VramBudget { total_mib: 256, reserve_mib: 512 };
+        let b = VramBudget {
+            total_mib: 256,
+            reserve_mib: 512,
+        };
         assert_eq!(b.available_mib(), 0);
         assert!(b.admit(1).is_err());
     }
