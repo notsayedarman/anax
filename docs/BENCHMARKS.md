@@ -87,5 +87,6 @@ vision, hearing, speech, JEPA and e5-small embedding all in RAM at the same time
 - Reserve policy check (`scripts/vram_envelope.sh` with ctx 1024/2048/4096): peak VRAM
   1684 / 1694 / 1712 MiB. Context size barely matters; the weights dominate. A 512 MiB
   reserve (1536 MiB usable) is infeasible for this generator on the GPU. Measured headroom
-  is ~336 MiB at 4096. Open decision: reserve 256 MiB, or offload fewer layers.
+  is ~336 MiB at 4096 for a short run, 81 MiB in the six-organ pool. Resolved in
+  docs/DECISIONS.md D11: default reserve is 64 MiB.
 

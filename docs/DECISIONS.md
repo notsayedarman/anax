@@ -109,3 +109,12 @@ wholesale code copying (reimplement), sandbox capability model (not selected).
 
 Status: recorded now; implementation is staged across M6 (KV, residency), M2 (chambers,
 journal), M3 (thresholds) and M5 (JEPA).
+
+## D11 - VRAM reserve policy (M9)
+
+- Measured: generator alone peaks at 1712 MiB (ctx 4096; 1684 at 1024, 1694 at 2048);
+  six-organ pool peaks at 1967 MiB. Headroom under the 2048 MiB target: 81 MiB worst case.
+- Decision: default reserve is 64 MiB, not 512 MiB. 512 MiB is infeasible for this
+  generator on the MX150 and was never enforced in practice.
+- Alternative kept open: reduce `-ngl` below 99 if a larger reserve is ever needed.
+- The budget check still refuses any admission that would exceed 2048 MiB.

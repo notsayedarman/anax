@@ -20,8 +20,13 @@ impl VramBudget {
     /// Contract minimum target: 2 GiB VRAM.
     pub const MIN_TARGET_MIB: u32 = 2048;
 
-    /// Default reserve for KV cache and activations.
-    pub const DEFAULT_RESERVE_MIB: u32 = 512;
+    /// Default reserve for KV growth and activations.
+    ///
+    /// Measured: the generator peaks at 1712 MiB alone and 1967 MiB in the
+    /// six-organ pool, so only 81 MiB was left under the 2048 MiB target.
+    /// A 512 MiB reserve is infeasible for this generator; 64 MiB matches the
+    /// worst measurement with a small margin. See docs/DECISIONS.md D11.
+    pub const DEFAULT_RESERVE_MIB: u32 = 64;
 
     pub fn available_mib(&self) -> u32 {
         self.total_mib.saturating_sub(self.reserve_mib)
