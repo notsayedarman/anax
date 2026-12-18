@@ -370,3 +370,6 @@ timing on a throttled laptop.
   learner is still 0/300 on DoorKey. The learner line is stopped: exact memory remains the
   only working predictor, and a proper navigation stack would need the view transform decoded
   from the MiniGrid source and BFS on the real grid, not the view.
+- External-organ feed (nemotron-3.5-lightning-30b-a3b via the localhost OpenAI-compatible endpoint, 20-minute budget): 4326 rows, 217 batches, 68 committed (all `(add v0 v1)`), 149 quarantined (mostly prose without a parseable expression), 996 s, ~4.34 rows/s. Key lived only in the process environment; the endpoint was disconnected afterwards and the local granite path is the default again.
+- Maths check through the learned image: 100/100 random addition pairs answered correctly.
+- LLM-path dedupe: identical verified methods are stored once; the ledger records `feed.llm_duplicate`. Verified locally: 2 batches -> 1 facet.

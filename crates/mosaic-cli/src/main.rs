@@ -213,6 +213,18 @@ fn image(args: &[String]) {
                 }
             }
             println!("ledger records={}", img.ledger.len());
+            if args.iter().any(|a| a == "--text") {
+                println!("--- facet text:");
+                for facets in img.compartments.values() {
+                    for f in facets {
+                        println!("{}", f.content);
+                    }
+                }
+                println!("--- ledger text:");
+                for rec in &img.ledger {
+                    println!("{} {} {}", rec.seq, rec.op, rec.detail);
+                }
+            }
             match img.verify_ledger() {
                 Ok(()) => println!("ledger OK"),
                 Err(seq) => {
@@ -1713,6 +1725,9 @@ fn feed_cmd(args: &[String]) {
     let limit: usize = flag(args, "--limit").and_then(|v| v.parse().ok()).unwrap_or(usize::MAX);
     let max_ops: usize = flag(args, "--max-ops").and_then(|v| v.parse().ok()).unwrap_or(3);
     let use_llm = args.iter().any(|a| a == "--llm");
+    let base_url: Option<String> = flag(args, "--base-url").map(|v| v.to_string());
+    let model: String = flag(args, "--model").unwrap_or("nvidia/nemotron-3.5-lightning-30b-a3b").to_string();
+    let minutes: f64 = flag(args, "--minutes").and_then(|v| v.parse().ok()).unwrap_or(f64::MAX);
     let max_nodes: usize = flag(args, "--max-nodes").and_then(|v| v.parse().ok()).unwrap_or(5);
     let min_held_out: f64 = flag(args, "--min-held-out").and_then(|v| v.parse().ok()).unwrap_or(0.9);
 
@@ -1746,9 +1761,13 @@ fn feed_cmd(args: &[String]) {
     let mut committed = 0usize;
     let mut quarantined = 0usize;
     for (i, chunk) in rows.chunks(batch).enumerate() {
+        if started.elapsed().as_secs_f64() > minutes * 60.0 {
+            println!("time budget reached after {} batches", i);
+            break;
+        }
         let name = format!("feed/batch{i}");
         let (c, pass) = if use_llm {
-            llm_propose_method(&mut image, &name, chunk)
+            llm_propose_method(&mut image, &name, chunk, base_url.as_deref(), &model)
         } else if is_numeric {
             use mosaic_core::assimilate::{self, Example, Outcome};
             let raw: Vec<Example> = chunk
@@ -1874,9 +1893,80 @@ fn progress_cmd(args: &[String]) {
     }
 }
 
+fn json_escape(s: &str) -> String {
+    let mut o = String::new();
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            '\n' => o.push_str("\\n"),
+            '\r' => o.push_str("\\r"),
+            '\t' => o.push_str("\\t"),
+            c if (c as u32) < 0x20 => o.push(' '),
+            c => o.push(c),
+        }
+    }
+    o
+}
+
+/// Extract a JSON string field without a dependency. Handles escapes.
+fn json_extract_string(body: &str, key: &str) -> Option<String> {
+    let pat = format!("\"{key}\":\"");
+    let mut pos = body.find(&pat)? + pat.len();
+    let bytes = body.as_bytes();
+    let mut out: Vec<u8> = Vec::new();
+    while pos < bytes.len() {
+        match bytes[pos] {
+            b'"' => return Some(String::from_utf8_lossy(&out).to_string()),
+            b'\\' => {
+                pos += 1;
+                match bytes.get(pos)? {
+                    b'n' => out.push(b'\n'),
+                    b't' => out.push(b'\t'),
+                    b'r' => out.push(b'\r'),
+                    b'"' => out.push(b'"'),
+                    b'\\' => out.push(b'\\'),
+                    b'u' => {
+                        let hex = body.get(pos + 1..pos + 5)?;
+                        let code = u32::from_str_radix(hex, 16).ok()?;
+                        let c = char::from_u32(code)?;
+                        let mut buf = [0u8; 4];
+                        out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+                        pos += 4;
+                    }
+                    other => out.push(*other),
+                }
+            }
+            b => out.push(b),
+        }
+        pos += 1;
+    }
+    None
+}
+
+/// One chat completion against an OpenAI-compatible endpoint. The key comes
+/// from the environment (MOSAIC_API_KEY) and is never written to disk.
+fn llm_complete(base_url: &str, model: &str, prompt: &str) -> Option<String> {
+    let key = std::env::var("MOSAIC_API_KEY").ok()?;
+    let body = format!(
+        "{{\"model\":\"{}\",\"messages\":[{{\"role\":\"user\",\"content\":\"{}\"}}],\"temperature\":0,\"max_tokens\":512}}",
+        json_escape(model),
+        json_escape(prompt)
+    );
+    let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
+    let out = Command::new("curl")
+        .args(["-s", "-m", "120", &url, "-H", &format!("Authorization: Bearer {key}"), "-H", "Content-Type: application/json", "-d", &body])
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    json_extract_string(&text, "content")
+        .filter(|c| !c.trim().is_empty())
+        .or_else(|| json_extract_string(&text, "reasoning_content"))
+}
+
 /// Ask the generator to read a batch of numeric rows and write one method,
 /// then verify it: the model proposes, the checker disposes.
-fn llm_propose_method(image: &mut MindImage, name: &str, chunk: &[String]) -> (bool, f64) {
+fn llm_propose_method(image: &mut MindImage, name: &str, chunk: &[String], base_url: Option<&str>, model: &str) -> (bool, f64) {
     use mosaic_core::assimilate::Expr;
 
     let rows: Vec<(Vec<f64>, f64)> = chunk
@@ -1894,14 +1984,25 @@ fn llm_propose_method(image: &mut MindImage, name: &str, chunk: &[String]) -> (b
     let prompt = format!(
         "Examples (input list -> output):\n{shown}\nWrite one arithmetic expression that maps every input list to its output. Use variables v0, v1, ... and constants like c2, with operators add, sub, mul, div. Reply with only the expression, for example: (add v0 v1)\n"
     );
-    let out = Command::new("tools/llama.cpp/build/bin/llama-cli")
-        .args(["-m", "models/granite-4.0-h-1b-Q4_K_M.gguf", "-c", "4096", "-p", &prompt, "-n", "48", "--temp", "0", "--no-warmup", "-t", "4"])
-        .output()
-        .unwrap_or_else(|e| {
-            eprintln!("spawn llama-cli: {e}");
-            std::process::exit(1)
-        });
-    let text = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    let text = match base_url {
+        Some(url) => match llm_complete(url, model, &prompt) {
+            Some(t) => t,
+            None => {
+                image.append_ledger("feed.llm_reject", format!("dataset={name} reason=endpoint failure"));
+                return (false, 0.0);
+            }
+        },
+        None => {
+            let out = Command::new("tools/llama.cpp/build/bin/llama-cli")
+                .args(["-m", "models/granite-4.0-h-1b-Q4_K_M.gguf", "-c", "4096", "-p", &prompt, "-n", "48", "--temp", "0", "--no-warmup", "-t", "4"])
+                .output()
+                .unwrap_or_else(|e| {
+                    eprintln!("spawn llama-cli: {e}");
+                    std::process::exit(1)
+                });
+            String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr)
+        }
+    };
     // Find the last parseable expression in the output.
     let candidate = text
         .lines()
@@ -1919,6 +2020,15 @@ fn llm_propose_method(image: &mut MindImage, name: &str, chunk: &[String]) -> (b
     };
     let pass = rows.iter().filter(|(i, o)| matches!(expr.eval(i), Some(v) if (v - o).abs() < 1e-9)).count() as f64 / rows.len() as f64;
     if pass >= 0.9 {
+        let duplicate = image
+            .compartments
+            .get("methods/arity2")
+            .map(|fs| fs.iter().any(|f| f.verified && f.content == expr.to_text()))
+            .unwrap_or(false);
+        if duplicate {
+            image.append_ledger("feed.llm_duplicate", format!("dataset={name} pass={pass:.2} method={}", expr.to_text()));
+            return (true, pass);
+        }
         let id = image.ledger.len() as u64 + 1;
         image.add_facet(
             "methods/arity2".to_string(),
