@@ -31,9 +31,15 @@ impl MethodSet {
 
     /// Deterministic synthetic set for the ablation command.
     pub fn synthetic(n: usize) -> Self {
+        Self::synthetic_with_arities(n, 4)
+    }
+
+    /// Same, with a configurable number of arity compartments.
+    pub fn synthetic_with_arities(n: usize, arities: usize) -> Self {
+        let arities = arities.max(1);
         let mut methods = Vec::new();
         for i in 0..n {
-            let arity = 1 + i % 4;
+            let arity = 1 + i % arities;
             let mut e = Expr::Var(0);
             for v in 1..arity {
                 e = Expr::Add(Box::new(e), Box::new(Expr::Var(v)));

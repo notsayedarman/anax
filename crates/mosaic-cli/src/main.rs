@@ -299,7 +299,8 @@ fn ablate(args: &[String]) {
     let methods: usize = flag(args, "--methods").and_then(|v| v.parse().ok()).unwrap_or(60);
     let nq: usize = flag(args, "--queries").and_then(|v| v.parse().ok()).unwrap_or(100);
     let repeats: usize = flag(args, "--repeats").and_then(|v| v.parse().ok()).unwrap_or(20);
-    let set = MethodSet::synthetic(methods);
+    let arities: usize = flag(args, "--arities").and_then(|v| v.parse().ok()).unwrap_or(4);
+    let set = MethodSet::synthetic_with_arities(methods, arities);
     let mut seed = 0x2545F4914F6CDD1Du64;
     let next = |s: &mut u64| {
         *s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
@@ -307,14 +308,14 @@ fn ablate(args: &[String]) {
     };
     let mut queries = Vec::new();
     for _ in 0..nq {
-        let arity = 1 + (next(&mut seed) >> 60) as usize % 4;
+        let arity = 1 + (next(&mut seed) >> 60) as usize % arities;
         let q: Vec<f64> = (0..arity)
             .map(|j| ((next(&mut seed) >> 40) % 1000) as f64 / 100.0 + j as f64)
             .collect();
         queries.push(q);
     }
     let c = compare(&set, &queries, repeats);
-    println!("protocol: synthetic method set, seed=0x2545F4914F6CDD1D, methods={methods}, queries={nq}, repeats={repeats}, CPU only, interleaved A/B, medians");
+    println!("protocol: synthetic method set, seed=0x2545F4914F6CDD1D, methods={methods}, arities={arities}, queries={nq}, repeats={repeats}, CPU only, interleaved A/B, medians");
     println!("methods={} queries={} agree={}", c.methods, c.queries, c.agree);
     println!("flat:         evals={} median_ns={}", c.flat_evals, c.flat_median_ns);
     println!("hierarchical: evals={} median_ns={}", c.hierarchical_evals, c.hierarchical_median_ns);

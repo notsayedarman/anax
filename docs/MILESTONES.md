@@ -264,3 +264,7 @@ timing on a throttled laptop.
   - MiniGrid-DoorKey-5x5, 300 episodes: 0 successes. Sparse reward defeats epsilon-greedy
     at this budget. Honest failure; needs intrinsic motivation or reward shaping.
   4 Q-learning tests (34 env tests total).
+- RQ2 scaling with hierarchy breadth (`ablate --methods 800 --queries 300 --repeats 20`):
+  arities 2 -> eval ratio 1.500, time 1.089; 4 -> 2.530 / 1.169; 6 -> 3.443 / 1.296;
+  8 -> 4.533 / 1.422. Monotonic: the advantage is a function of the number of hierarchy
+  compartments, not of the hardware. Eval counts are deterministic; timings are probes.
