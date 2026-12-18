@@ -418,6 +418,34 @@ impl SpatialMemory {
         out
     }
 
+    /// Fixed-length structural descriptor: direction plus a 5x5 egocentric
+    /// occupancy grid (0 unknown, 1 passable, 2 blocked, 3 door) in the agent
+    /// frame. Unlike the object-slot descriptors it encodes the geometry of
+    /// the remembered world, not object identities.
+    pub fn descriptor_occupancy(&self, direction: u8) -> Vec<u8> {
+        let (fx, fy) = forward(direction);
+        let (rx, ry) = (-fy, fx);
+        let mut out = vec![direction];
+        for ahead in -2..=2isize {
+            for right in -2..=2isize {
+                let x = self.pos.0 + fx * ahead + rx * right;
+                let y = self.pos.1 + fy * ahead + ry * right;
+                if (x, y) == self.pos {
+                    out.push(1); // the agent stands here
+                    continue;
+                }
+                out.push(match self.cell(x, y) {
+                    None => 0,
+                    Some(c) if c.obj == OBJ_UNSEEN => 0,
+                    Some(c) if c.obj == OBJ_DOOR => 3,
+                    Some(_) if self.passable(x, y) => 1,
+                    Some(_) => 2,
+                });
+            }
+        }
+        out
+    }
+
     fn descriptor_for(&self, direction: u8, targets: &[u8]) -> Vec<u8> {
         let (fx, fy) = forward(direction);
         let (rx, ry) = (-fy, fx);
@@ -590,10 +618,16 @@ mod tests {
     fn path_to_where_pins_one_cell() {
         let mut m = SpatialMemory::new(16, 16);
         m.observe(0, (5, 5), &open_view(), 7, 7, 3);
-        let path = m.path_to_where(&|x, y, _| (x, y) == (8, 5)).expect("cell known");
+        let path = m
+            .path_to_where(&|x, y, _| (x, y) == (8, 5))
+            .expect("cell known");
         assert_eq!(path.first(), Some(&(6, 5)));
         assert_eq!(path.last(), Some(&(8, 5)));
-        assert_eq!(m.path_to_where(&|x, y, _| (x, y) == (5, 5)), Some(vec![]), "start matches");
+        assert_eq!(
+            m.path_to_where(&|x, y, _| (x, y) == (5, 5)),
+            Some(vec![]),
+            "start matches"
+        );
     }
 
     #[test]
@@ -780,6 +814,29 @@ mod tests {
             d.windows(5).any(|w| w[0] == OBJ_GOAL),
             "goal still listed: {d:?}"
         );
+    }
+
+    #[test]
+    fn occupancy_descriptor_rotates_with_the_agent() {
+        let mut m = SpatialMemory::new(16, 16);
+        let mut img = open_view();
+        put(&mut img, 3, 5, OBJ_WALL, 0); // global (6, 5): wall right in front
+        m.observe(0, (5, 5), &img, 7, 7, 3);
+        let d = m.descriptor_occupancy(0);
+        assert_eq!(d.len(), 26);
+        assert_eq!(d[0], 0);
+        // Index of (ahead=1, right=0): row 3 (ahead 1 -> second row), col 2.
+        let idx = |ahead: isize, right: isize| 1 + ((ahead + 2) * 5 + (right + 2)) as usize;
+        assert_eq!(d[idx(1, 0)], 2, "wall ahead");
+        assert_eq!(
+            d[idx(0, 0)],
+            1,
+            "own cell is known passable in front of the map? agent cell"
+        );
+        assert_eq!(d[idx(0, 1)], 1, "right is open");
+        // Facing up, the same wall is to the right at the same row.
+        let d = m.descriptor_occupancy(3);
+        assert_eq!(d[idx(0, 1)], 2, "wall on the right when facing up");
     }
 
     #[test]

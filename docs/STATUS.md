@@ -88,6 +88,10 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   extended descriptor is byte-identical to the base one; on MemoryS13 memory5 0.422 vs
   object5 0.475 is worse. Memory wins 2 of 6 here vs 3 of 6 for the base pair: the extension
   does not fix the negative.
+- All-object descriptor (`memory-all`): wins 1 of 7 envs. Occupancy descriptor (5x5
+  egocentric structural grid from memory, `memory-occ`): loses to the region view descriptor
+  on all 7 envs (`reports/spatial-memory-20261218-230706`). Four descriptor designs, no
+  consistent gain in any.
 - All-object descriptor (`memory-all`: every remembered object in sorted agent-relative
   buckets), three seeds x ten episodes, seven envs
   (`reports/spatial-memory-20261218-203153`): wins against the view descriptor on 1 of 7
