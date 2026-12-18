@@ -23,3 +23,4 @@ pub mod residency;
 pub mod retrieval;
 pub mod routing;
 pub mod senses;
+pub mod text;

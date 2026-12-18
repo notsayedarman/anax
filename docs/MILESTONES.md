@@ -295,3 +295,10 @@ timing on a throttled laptop.
   invariant by test) vs region descriptor, DoorKey, 20 train / 10 eval episodes:
   exact 0.874 both; methods 0.831 vs 0.832; NN k=1 0.844 vs 0.841. No meaningful
   difference: spatial arrangement is not the missing information. 38 env tests.
+- Text assimilation v0 (`mosaic-core::text`): enumerative induction over text primitives
+  (case, trim, reverse, strip/add prefix/suffix, replace), MDL shortest-first with
+  behaviour dedupe, 70/30 held-out verification, commit above 0.9 or quarantine.
+  12-row TSV `item-N -> N!` produced `strip_prefix[item-] | add_suffix[!]`, held-out 1.00,
+  stored as a verified Skill facet with a ledger record. 5 tests.
+- Dev metrics: `mosaic-cli measure -- CMD` fills a BenchRecord (wall time, peak RSS, peak
+  VRAM) for any subprocess. VRAM is GPU-wide, so it includes other processes.

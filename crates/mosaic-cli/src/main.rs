@@ -13,6 +13,7 @@ fn main() {
         Some("budget") => budget(&args[1..]),
         Some("image") => image(&args[1..]),
         Some("assimilate") => assimilate_cmd(&args[1..]),
+        Some("assimilate-text") => assimilate_text_cmd(&args[1..]),
         Some("ask") => ask(&args[1..]),
         Some("draw") => draw_cmd(&args[1..]),
         Some("ablate") => ablate(&args[1..]),
@@ -1023,4 +1024,45 @@ fn measure_cmd(args: &[String]) {
     if !status.success() {
         std::process::exit(status.code().unwrap_or(1));
     }
+}
+
+fn assimilate_text_cmd(args: &[String]) {
+    use mosaic_core::text::assimilate_text;
+
+    let dataset = flag(args, "--dataset").unwrap_or_else(|| {
+        eprintln!("--dataset required");
+        std::process::exit(2)
+    });
+    let image_path = flag(args, "--image").unwrap_or(".mosaic");
+    let max_ops: usize = flag(args, "--max-ops").and_then(|v| v.parse().ok()).unwrap_or(3);
+    let text = std::fs::read_to_string(dataset).unwrap_or_else(|e| {
+        eprintln!("read {dataset}: {e}");
+        std::process::exit(1)
+    });
+    let rows: Vec<(String, String)> = text
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        .filter_map(|l| l.split_once('\t').map(|(a, b)| (a.to_string(), b.to_string())))
+        .collect();
+    if rows.is_empty() {
+        eprintln!("no tab-separated rows in {dataset}");
+        std::process::exit(1);
+    }
+    let mut image = if Path::new(image_path).exists() {
+        MindImage::load(Path::new(image_path)).unwrap_or_else(|e| {
+            eprintln!("load {image_path}: {e}");
+            std::process::exit(1)
+        })
+    } else {
+        MindImage::new("compact-mosaic", 1)
+    };
+    let name = Path::new(dataset).file_stem().and_then(|s| s.to_str()).unwrap_or("text").to_string();
+    let (committed, pass) = assimilate_text(&mut image, &name, &rows, max_ops);
+    image.identity.version += 1;
+    image.append_ledger("image.save", format!("version={} text_dataset={name}", image.identity.version));
+    if let Err(e) = image.save_atomic(Path::new(image_path)) {
+        eprintln!("save: {e}");
+        std::process::exit(1);
+    }
+    println!("dataset={name} rows={} committed={committed} held_out_pass={pass:.2} image={image_path} v{}", rows.len(), image.identity.version);
 }
