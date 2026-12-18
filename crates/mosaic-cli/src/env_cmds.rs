@@ -971,15 +971,23 @@ fn map_episode(
                 })
             };
         // Keep the committed subgoal fresh before acting, and clear a ball
-        // that sits next to the door we are heading for before we get there.
+        // that sits next to the door, key or box we are heading for before we
+        // get there.
         if focus.map(|f| !f.alive(&mem)).unwrap_or(true) {
             focus = choose_focus(&mem, key_color);
         }
         if relocate.is_none()
             && let Some(f) = focus
-            && f.obj == OBJ_DOOR
         {
-            relocate = adjacent_ball(&mem, f.cell);
+            // A ball next to the door can block passage through it; next to a
+            // key or box it only matters when the way there is already blocked.
+            let blocked = f.obj == OBJ_DOOR
+                || mem
+                    .path_to_adjacent_where(&|x, y, c| f.matches(x, y, c))
+                    .is_none();
+            if blocked {
+                relocate = adjacent_ball(&mem, f.cell);
+            }
         }
         // What the chosen action would pick up, if it is a pickup.
         let mut want: Option<u8> = None;
