@@ -312,3 +312,8 @@ timing on a throttled laptop.
   DoorKey-5x5): chosen 299 / 1. Empty return window 0.0 -> 0.375; DoorKey 0.0 -> 0.0.
   Reading: the improvement-greedy rule works as specified but starves the hard task
   (never revisits it, so it never sees progress). Needs a revisit/decay or UCB term.
+- L6 revisit fix: controller gains a staleness term (`choose` marks selection; a task
+  ignored for `stale_after` episodes is revisited first). Multi-task rerun, 300 episodes:
+  Empty chosen 294 (was 299), DoorKey 6 (was 1) - one revisit per stale window as designed.
+  DoorKey still returns 0.0 in those episodes. The starvation is bounded now; the hard task
+  remains unsolved.

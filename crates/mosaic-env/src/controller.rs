@@ -8,6 +8,7 @@ use crate::LearningProgress;
 struct Task {
     name: String,
     progress: LearningProgress,
+    last_chosen: usize,
 }
 
 /// Scheduler over tasks with windowed return tracking.
@@ -15,6 +16,8 @@ struct Task {
 pub struct Controller {
     tasks: Vec<Task>,
     window: usize,
+    clock: usize,
+    stale_after: usize,
 }
 
 impl Controller {
@@ -22,7 +25,15 @@ impl Controller {
         Controller {
             tasks: Vec::new(),
             window: window.max(1),
+            clock: 0,
+            stale_after: 50,
         }
+    }
+
+    /// Override how many episodes a task may be ignored before it is revisited.
+    pub fn with_stale_after(mut self, episodes: usize) -> Self {
+        self.stale_after = episodes.max(1);
+        self
     }
 
     /// Register a task. Returns false if the name already exists.
@@ -33,6 +44,7 @@ impl Controller {
         self.tasks.push(Task {
             name: name.into(),
             progress: LearningProgress::new(self.window),
+            last_chosen: 0,
         });
         true
     }
@@ -58,8 +70,28 @@ impl Controller {
         Some(w[w.len() - 1] - w[w.len() - 2])
     }
 
-    /// Next learning objective: an unstarted task first (registration order),
-    /// else the largest measured improvement; ties keep registration order.
+    /// Choose and mark the next task. A task ignored for `stale_after` episodes
+    /// is revisited first, so an improving easy task cannot starve a hard one.
+    pub fn choose(&mut self) -> Option<String> {
+        self.clock += 1;
+        let stale = self
+            .tasks
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| !t.progress.is_empty() && self.clock - t.last_chosen > self.stale_after)
+            .max_by_key(|(_, t)| self.clock - t.last_chosen)
+            .map(|(i, _)| i);
+        let idx = stale.or_else(|| {
+            let next = self.next_task()?;
+            self.tasks.iter().position(|t| t.name == next)
+        })?;
+        self.tasks[idx].last_chosen = self.clock;
+        Some(self.tasks[idx].name.clone())
+    }
+
+    /// Next learning objective without marking it: an unstarted task first
+    /// (registration order), else the largest measured improvement; ties keep
+    /// registration order.
     pub fn next_task(&self) -> Option<&str> {
         if let Some(t) = self.tasks.iter().find(|t| t.progress.is_empty()) {
             return Some(&t.name);
@@ -132,5 +164,29 @@ mod tests {
             c.record("a", r);
         }
         assert_eq!(c.report(), vec![("a".to_string(), Some(0.0), Some(2.0))]);
+    }
+}
+
+#[cfg(test)]
+mod revisit_tests {
+    use super::*;
+
+    #[test]
+    fn starved_task_is_revisited() {
+        let mut c = Controller::new(1).with_stale_after(3);
+        c.register("easy");
+        c.register("hard");
+        assert_eq!(c.choose().as_deref(), Some("easy"));
+        c.record("easy", 1.0);
+        assert_eq!(c.choose().as_deref(), Some("hard"), "unstarted tasks first");
+        c.record("hard", 0.0);
+        let mut revisited = false;
+        for i in 0..4 {
+            c.record("easy", 1.0 + i as f32);
+            if c.choose().as_deref() == Some("hard") {
+                revisited = true;
+            }
+        }
+        assert!(revisited, "a task ignored past the stale window must be revisited");
     }
 }

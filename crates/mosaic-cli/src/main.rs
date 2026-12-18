@@ -1418,7 +1418,7 @@ fn learn_multi_cmd(args: &[String]) {
     }
 
     for ep in 0..episodes {
-        let name = ctrl.next_task().unwrap().to_string();
+        let name = ctrl.choose().unwrap();
         let idx = agents.iter().position(|a| a.0 == name).unwrap();
         let (_, env, q, chosen) = &mut agents[idx];
         *chosen += 1;
