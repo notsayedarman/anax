@@ -58,6 +58,12 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   Committed per-room subgoals and door-aware exploration (cross a door before wandering
   inside the room) raised 2Dlhb from 0.033; multi-room is still far from solved. Memory vs
   object descriptor on these five: still no consistent gain.
+- Partial-observability check, three seeds x ten episodes (`reports/spatial-memory-20261218-193818`):
+  on MiniGrid-MemoryS13 and MemoryS17Random the map policy does not solve the matching task
+  (0.033 and 0.133: no matching policy implemented). Memory vs object descriptor NN accuracy:
+  MemoryS13 0.502 vs 0.494, MemoryS17Random 0.496 vs 0.580. Memory wins 3 of 7 envs in
+  total: still no consistent gain. The descriptor's object vocabulary is key/door/goal only,
+  so it cannot represent the remembered ball the task needs by design.
 
 ## Closed as negatives (documented, not hidden)
 
