@@ -894,8 +894,37 @@ fn map_episode(
     // A pickup mission names its object (used only while no goal cell is
     // known); a known goal cell always wins.
     let pickup = mosaic_env::options::mission_target(&obs.mission);
+    // Matching missions ("go to the matching object"): remember the object
+    // near the start row, then head for the other object of the same
+    // type/color at the far end. The start row is fixed for the episode.
+    let matching = obs.mission.contains("matching object");
+    let start_y = obs.pos.1 as isize;
+    let mut reference: Option<(u8, u8, (isize, isize))> = None;
+    let mut pre_steps = 0usize;
     loop {
         mem.observe(obs.direction, obs.pos, &obs.image, 7, 7, 3);
+        if matching && reference.is_none() {
+            let mut best: Option<(u8, u8, (isize, isize), isize)> = None;
+            for x in 0..mem.width() as isize {
+                for y in 0..mem.height() as isize {
+                    let c = mem.cell(x, y).unwrap();
+                    if !matches!(c.obj, OBJ_KEY | OBJ_BALL) {
+                        continue;
+                    }
+                    let d = (y - start_y).abs();
+                    // The reference object sits one row from the start row;
+                    // the split objects sit two rows away. Ignore the latter
+                    // until the start room has been looked at.
+                    if d != 1 {
+                        continue;
+                    }
+                    if best.map(|(_, _, _, bd)| d < bd).unwrap_or(true) {
+                        best = Some((c.obj, c.color, (x, y), d));
+                    }
+                }
+            }
+            reference = best.map(|(o, col, p, _)| (o, col, p));
+        }
         let target = if mem.nearest_where(&|c| c.obj == OBJ_GOAL).is_some() {
             None
         } else {
@@ -940,7 +969,27 @@ fn map_episode(
         let mut want: Option<u8> = None;
         let mut key_for: Option<u8> = None;
         let mut why = "explore";
-        let mut action = if drop_pending {
+        let mut action = if matching && reference.is_none() && pre_steps < 150 {
+            // Look around the start room until the reference object shows up.
+            why = "memory-pre";
+            pre_steps += 1;
+            explore(&mem, rng)
+        } else if matching {
+            match reference {
+                Some((o, col, rp)) => {
+                    why = "match";
+                    match go_adjacent(
+                        &mem,
+                        &|x, y, c| c.obj == o && c.color == col && (x, y) != rp,
+                        2,
+                    ) {
+                        Some(a) => a,
+                        None => explore(&mem, rng),
+                    }
+                }
+                None => explore(&mem, rng),
+            }
+        } else if drop_pending {
             why = "drop";
             let a = if drop_avoid {
                 drop_action_where(&mem, &|x, y, c| {
