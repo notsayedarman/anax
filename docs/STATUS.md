@@ -52,6 +52,8 @@ is proven, what is a probe, what is closed as a negative, and what is still open
 - Linear function approximation on DoorKey: no successes in 300 or 1000 episodes.
 - Object-centric descriptor (nearest key/door/goal offsets) with tabular Q: 356 states
   learned, still 0 successes in 300 episodes (1000 episodes: all windows 0.0).
+- Potential-based reward shaping: 1 success in 500 episodes at both shaping 0.5 and 2.0
+  (0.002); no sustained learning.
 - SWE-bench Verified model patch: 0/1 resolved (gold harness: 1/1).
 
 ## Open

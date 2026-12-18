@@ -352,3 +352,8 @@ timing on a throttled laptop.
   Reading: representation was not the only bottleneck. Sparse-reward credit assignment
   over a long key-door-goal chain and the unobservable inventory still block tabular Q.
   The learner stays paused unless reward shaping or options are tried.
+- Potential-based reward shaping in the DoorKey learner (potential = negative weighted
+  object-centric distance to key, door and goal; Ng et al. 1999 form): 500 episodes with
+  shaping 0.5 -> 1 success (0.002); shaping 2.0 -> 1 success (identical window 0.03568).
+  Reading: a single success, no sustained learning, no sensitivity to the shaping weight.
+  The learned values do not yet reorder actions enough to escape the sparse-reward trap.

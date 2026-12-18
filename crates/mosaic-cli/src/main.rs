@@ -1168,6 +1168,20 @@ fn learn_cmd(args: &[String]) {
     });
     let mut q = QTable::new(alpha, gamma);
     let desc_mode = flag(args, "--descriptor").unwrap_or("region").to_string();
+    let shaping: f32 = flag(args, "--shaping").and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    // Potential from the object-centric descriptor: negative weighted distance
+    // to the nearest key, door and goal. Potential-based shaping keeps the
+    // optimal policy (Ng et al. 1999) when phi depends on state only.
+    let potential = move |state: &[u8]| -> f32 {
+        if shaping == 0.0 || state.len() != 10 {
+            return 0.0;
+        }
+        let dist = |i: usize| -> f32 {
+            let (bx, by) = (state[i], state[i + 1]);
+            if bx == 255 { 6.0 } else { (bx as f32 - 3.0).abs() + (by as f32 - 3.0).abs() }
+        };
+        -shaping * (dist(1) + dist(4) + dist(7))
+    };
     let linear = args.iter().any(|a| a == "--linear");
     let mut lq = LinearQ::new(29, alpha, gamma);
     let features = |state: &[u8]| -> Vec<f32> {
@@ -1209,6 +1223,9 @@ fn learn_cmd(args: &[String]) {
                 describe(&desc_mode, step.observation.direction, &step.observation.image);
             let next_hash = desc_hash(&next);
             let next_state = if step.done { None } else { Some(next_hash) };
+            let phi = potential(&state);
+            let phi_next = if step.done { 0.0 } else { potential(&next) };
+            let shaped = step.reward + gamma * phi_next - phi;
             let bonus = if curiosity > 0.0 {
                 curiosity * wm.uncertainty(s, a)
             } else {
@@ -1216,9 +1233,9 @@ fn learn_cmd(args: &[String]) {
             };
             if linear {
                 let next_feats = features(&next);
-                lq.update(&feats, a, step.reward + bonus, next_state.map(|_| next_feats.as_slice()), ACTIONS);
+                lq.update(&feats, a, shaped + bonus, next_state.map(|_| next_feats.as_slice()), ACTIONS);
             } else {
-                q.update(s, a, step.reward + bonus, next_state, ACTIONS);
+                q.update(s, a, shaped + bonus, next_state, ACTIONS);
             }
             wm.observe(s, a, next_hash, step.reward);
             ret += step.reward;
