@@ -1,0 +1,510 @@
+//! 2D spatial memory over grid views (M11): an allocentric map built from
+//! egocentric MiniGrid views plus the agent pose.
+//!
+//! The map remembers objects after they leave the view and plans on what it
+//! remembers (BFS to a goal or to the nearest unexplored frontier). It is the
+//! memory counterpart of the view descriptors in `world_model`: those see one
+//! frame, this one sees the episode.
+//!
+//! View geometry follows MiniGrid exactly: the view is the world sliced around
+//! the agent, then rotated left `direction + 1` times, so the agent sits at
+//! `(width / 2, height - 1)` and faces "up" in it. `view_offset` is that
+//! transform inverted; tests pin it for every direction.
+
+/// MiniGrid object ids used here.
+pub const OBJ_UNSEEN: u8 = 0;
+pub const OBJ_EMPTY: u8 = 1;
+pub const OBJ_WALL: u8 = 2;
+pub const OBJ_FLOOR: u8 = 3;
+pub const OBJ_DOOR: u8 = 4;
+pub const OBJ_KEY: u8 = 5;
+pub const OBJ_GOAL: u8 = 8;
+pub const OBJ_LAVA: u8 = 9;
+
+/// One remembered grid cell.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MapCell {
+    pub obj: u8,
+    pub color: u8,
+    pub state: u8,
+    pub seen: u32,
+}
+
+/// Bounded, dense allocentric map. One record per cell; unknown cells keep
+/// `obj == 0`. Bounded by construction: the grid is fixed at `new`.
+#[derive(Debug, Clone)]
+pub struct SpatialMemory {
+    width: usize,
+    height: usize,
+    cells: Vec<MapCell>,
+    pos: (isize, isize),
+    dir: u8,
+    views: u64,
+    dropped: u64,
+}
+
+impl SpatialMemory {
+    pub fn new(width: usize, height: usize) -> Self {
+        SpatialMemory {
+            width: width.max(1),
+            height: height.max(1),
+            cells: vec![MapCell::default(); width.max(1) * height.max(1)],
+            pos: (0, 0),
+            dir: 0,
+            views: 0,
+            dropped: 0,
+        }
+    }
+
+    /// Forget everything for a new episode.
+    pub fn clear(&mut self) {
+        self.cells.fill(MapCell::default());
+        self.views = 0;
+        self.dropped = 0;
+    }
+
+    pub fn views(&self) -> u64 {
+        self.views
+    }
+
+    /// Cells seen outside the map bounds and therefore not stored.
+    pub fn dropped(&self) -> u64 {
+        self.dropped
+    }
+
+    pub fn pos(&self) -> (isize, isize) {
+        self.pos
+    }
+
+    pub fn dir(&self) -> u8 {
+        self.dir
+    }
+
+    pub fn width(&self) -> usize {
+        self.width
+    }
+
+    pub fn height(&self) -> usize {
+        self.height
+    }
+
+    /// Integrate one egocentric view observed at `pos` facing `direction`.
+    /// `image` uses MiniGrid's flattened `[x][y][channel]` layout. Unseen cells
+    /// (object 0) are skipped, and the agent's own cell is skipped because
+    /// MiniGrid always draws it as empty.
+    pub fn observe(
+        &mut self,
+        direction: u8,
+        pos: (u8, u8),
+        image: &[u8],
+        vw: usize,
+        vh: usize,
+        channels: usize,
+    ) {
+        debug_assert_eq!(vw, vh, "MiniGrid views are square");
+        self.dir = direction;
+        self.pos = (pos.0 as isize, pos.1 as isize);
+        self.views += 1;
+        for vy in 0..vh {
+            for vx in 0..vw {
+                let i = (vx * vh + vy) * channels;
+                let obj = image.get(i).copied().unwrap_or(0);
+                if obj == OBJ_UNSEEN {
+                    continue;
+                }
+                let (ox, oy) = view_offset(direction, vx, vy, vw);
+                if ox == 0 && oy == 0 {
+                    continue; // the agent's own cell: always drawn empty
+                }
+                let (gx, gy) = (self.pos.0 + ox, self.pos.1 + oy);
+                if gx < 0 || gy < 0 || gx >= self.width as isize || gy >= self.height as isize {
+                    self.dropped += 1;
+                    continue;
+                }
+                let cell = &mut self.cells[gx as usize * self.height + gy as usize];
+                cell.obj = obj;
+                cell.color = image.get(i + 1).copied().unwrap_or(0);
+                cell.state = image.get(i + 2).copied().unwrap_or(0);
+                cell.seen = cell.seen.saturating_add(1);
+            }
+        }
+    }
+
+    pub fn cell(&self, x: isize, y: isize) -> Option<MapCell> {
+        if x < 0 || y < 0 || x >= self.width as isize || y >= self.height as isize {
+            return None;
+        }
+        Some(self.cells[x as usize * self.height + y as usize])
+    }
+
+    /// Cells ever observed.
+    pub fn known(&self) -> usize {
+        self.cells.iter().filter(|c| c.obj != OBJ_UNSEEN).count()
+    }
+
+    /// Can the agent stand here, as far as the map knows? Closed doors are
+    /// passable because the policy toggles them; locked doors are not.
+    pub fn passable(&self, x: isize, y: isize) -> bool {
+        match self.cell(x, y) {
+            Some(c) => match c.obj {
+                OBJ_EMPTY | OBJ_FLOOR | OBJ_GOAL | OBJ_LAVA => true,
+                OBJ_DOOR => c.state <= 1,
+                _ => false,
+            },
+            None => false,
+        }
+    }
+
+    /// Shortest known path from the agent to the nearest passable cell holding
+    /// `obj` (for example the goal). Empty when the agent already stands there.
+    pub fn path_to_object(&self, obj: u8) -> Option<Vec<(isize, isize)>> {
+        self.bfs(&|x, y| self.cell(x, y).is_some_and(|c| c.obj == obj))
+    }
+
+    /// Shortest known path to the nearest passable cell adjacent to `obj`
+    /// (for objects the agent cannot stand on, such as a key).
+    pub fn path_to_adjacent(&self, obj: u8) -> Option<Vec<(isize, isize)>> {
+        self.bfs(&|x, y| {
+            [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                .iter()
+                .any(|(dx, dy)| self.cell(x + dx, y + dy).is_some_and(|c| c.obj == obj))
+        })
+    }
+
+    /// Shortest known path to the nearest passable cell that touches
+    /// unexplored space, or to the agent itself when it is already at one.
+    pub fn path_to_frontier(&self) -> Option<Vec<(isize, isize)>> {
+        // The start may itself be unknown (nothing observed yet), so the
+        // frontier predicate does not require passability; every other BFS
+        // node is passable by construction.
+        self.bfs(&|x, y| {
+            [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(dx, dy)| {
+                self.cell(x + dx, y + dy)
+                    .is_some_and(|c| c.obj == OBJ_UNSEEN)
+            })
+        })
+    }
+
+    /// 4-connected BFS over known passable cells. Returns the path excluding
+    /// the start (empty when the start itself matches).
+    fn bfs(&self, target: &dyn Fn(isize, isize) -> bool) -> Option<Vec<(isize, isize)>> {
+        use std::collections::{BTreeMap, BTreeSet, VecDeque};
+        let start = self.pos;
+        let mut prev: BTreeMap<(isize, isize), (isize, isize)> = BTreeMap::new();
+        let mut seen: BTreeSet<(isize, isize)> = BTreeSet::new();
+        let mut queue: VecDeque<(isize, isize)> = VecDeque::new();
+        seen.insert(start);
+        queue.push_back(start);
+        let mut found = None;
+        while let Some((x, y)) = queue.pop_front() {
+            if target(x, y) {
+                found = Some((x, y));
+                break;
+            }
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let n = (x + dx, y + dy);
+                if !seen.contains(&n) && self.passable(n.0, n.1) {
+                    seen.insert(n);
+                    prev.insert(n, (x, y));
+                    queue.push_back(n);
+                }
+            }
+        }
+        let mut cur = found?;
+        let mut path = Vec::new();
+        while cur != start {
+            path.push(cur);
+            cur = *prev.get(&cur)?;
+        }
+        path.reverse();
+        Some(path)
+    }
+
+    /// Next primitive action toward the adjacent `step` (first path cell):
+    /// 0 left, 1 right, 2 forward, 5 toggle a closed door in front.
+    pub fn next_action(&self, step: Option<(isize, isize)>) -> u8 {
+        let Some((tx, ty)) = step else {
+            return 2;
+        };
+        let (dx, dy) = (tx - self.pos.0, ty - self.pos.1);
+        let desired = match (dx.signum(), dy.signum()) {
+            (1, 0) => 0,
+            (0, 1) => 1,
+            (-1, 0) => 2,
+            (0, -1) => 3,
+            _ => self.dir,
+        };
+        if self.dir != desired {
+            return if (self.dir + 1) % 4 == desired { 1 } else { 0 };
+        }
+        if let Some(c) = self.cell(tx, ty)
+            && c.obj == OBJ_DOOR
+            && c.state != 0
+        {
+            return 5;
+        }
+        2
+    }
+
+    /// Compact descriptor from memory, same 10-byte layout as
+    /// `world_model::object_descriptor`: direction, then (right, forward,
+    /// state) for the nearest remembered key, door and goal. Unlike the view
+    /// descriptor it still reports objects that are out of sight.
+    pub fn descriptor(&self, direction: u8) -> Vec<u8> {
+        let (fx, fy) = forward(direction);
+        let (rx, ry) = (-fy, fx);
+        let mut out = vec![direction];
+        for target in [OBJ_KEY, OBJ_DOOR, OBJ_GOAL] {
+            let mut best: Option<(isize, isize, u8)> = None;
+            for x in 0..self.width as isize {
+                for y in 0..self.height as isize {
+                    let c = self.cells[x as usize * self.height + y as usize];
+                    if c.obj != target {
+                        continue;
+                    }
+                    let (dx, dy) = (x - self.pos.0, y - self.pos.1);
+                    let d = dx.abs() + dy.abs();
+                    if best
+                        .map(|(bx, by, _)| d < bx.abs() + by.abs())
+                        .unwrap_or(true)
+                    {
+                        best = Some((dx, dy, c.state));
+                    }
+                }
+            }
+            match best {
+                Some((dx, dy, st)) => {
+                    let right = dx * rx + dy * ry;
+                    let ahead = dx * fx + dy * fy;
+                    out.push((right + 3).clamp(0, 6) as u8);
+                    out.push((ahead + 3).clamp(0, 6) as u8);
+                    out.push(if target == OBJ_DOOR { st } else { 0 });
+                }
+                None => out.extend([255u8, 255u8, 0u8]),
+            }
+        }
+        out
+    }
+}
+
+/// Unit forward vector. MiniGrid directions: 0 right, 1 down, 2 left, 3 up.
+pub fn forward(direction: u8) -> (isize, isize) {
+    match direction % 4 {
+        0 => (1, 0),
+        1 => (0, 1),
+        2 => (-1, 0),
+        _ => (0, -1),
+    }
+}
+
+/// Global offset of view cell `(vx, vy)` from the agent cell, for a square
+/// `n x n` MiniGrid view. Inverse of slice + (direction + 1) left rotations.
+pub fn view_offset(direction: u8, vx: usize, vy: usize, n: usize) -> (isize, isize) {
+    let last = n as isize - 1;
+    let (i, j) = match (direction + 1) % 4 {
+        1 => (last - vy as isize, vx as isize),
+        2 => (last - vx as isize, last - vy as isize),
+        3 => (vy as isize, last - vx as isize),
+        _ => (vx as isize, vy as isize),
+    };
+    let half = (n / 2) as isize;
+    let (tx, ty) = match direction % 4 {
+        0 => (0, -half),
+        1 => (-half, 0),
+        2 => (-last, -half),
+        _ => (-half, -last),
+    };
+    (tx + i, ty + j)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn open_view() -> Vec<u8> {
+        let mut img = vec![0u8; 7 * 7 * 3];
+        for i in 0..49 {
+            img[i * 3] = OBJ_EMPTY;
+        }
+        img
+    }
+
+    fn put(img: &mut [u8], vx: usize, vy: usize, obj: u8, state: u8) {
+        let i = (vx * 7 + vy) * 3;
+        img[i] = obj;
+        img[i + 2] = state;
+    }
+
+    #[test]
+    fn agent_cell_maps_to_zero_offset_for_every_direction() {
+        // MiniGrid puts the agent at (n/2, n-1) facing up in the view.
+        for dir in 0..4u8 {
+            assert_eq!(view_offset(dir, 3, 6, 7), (0, 0), "dir {dir}");
+        }
+    }
+
+    #[test]
+    fn view_offsets_are_a_bijection() {
+        for dir in 0..4u8 {
+            let mut seen = std::collections::BTreeSet::new();
+            for vx in 0..7 {
+                for vy in 0..7 {
+                    assert!(seen.insert(view_offset(dir, vx, vy, 7)), "dir {dir}");
+                }
+            }
+            assert_eq!(seen.len(), 49);
+        }
+    }
+
+    #[test]
+    fn orientation_matches_a_live_minigrid_probe() {
+        // Probe: agent at (1,1), goal at (3,3).
+        // Facing right the goal is at view (5,4); facing down at view (1,4).
+        assert_eq!(view_offset(0, 5, 4, 7), (2, 2));
+        assert_eq!(view_offset(1, 1, 4, 7), (2, 2));
+    }
+
+    #[test]
+    fn observes_into_global_coordinates() {
+        let mut m = SpatialMemory::new(16, 16);
+        let mut img = open_view();
+        put(&mut img, 5, 4, OBJ_GOAL, 0);
+        m.observe(0, (1, 1), &img, 7, 7, 3);
+        assert_eq!(m.cell(3, 3).unwrap().obj, OBJ_GOAL);
+        assert_eq!(m.cell(3, 3).unwrap().seen, 1);
+        assert_eq!(m.pos(), (1, 1));
+        assert_eq!(m.dir(), 0);
+    }
+
+    #[test]
+    fn remembers_objects_after_they_leave_the_view() {
+        let mut m = SpatialMemory::new(16, 16);
+        let mut img = open_view();
+        put(&mut img, 5, 4, OBJ_GOAL, 0);
+        m.observe(0, (1, 1), &img, 7, 7, 3);
+        // Turn around: the goal is now behind the agent and out of view.
+        m.observe(2, (1, 1), &open_view(), 7, 7, 3);
+        assert_eq!(m.cell(3, 3).unwrap().obj, OBJ_GOAL);
+        assert_eq!(
+            m.path_to_object(OBJ_GOAL),
+            Some(vec![(2, 1), (3, 1), (3, 2), (3, 3)])
+        );
+    }
+
+    #[test]
+    fn walls_block_paths_until_a_detour_is_known() {
+        let mut m = SpatialMemory::new(16, 16);
+        let mut img = open_view();
+        put(&mut img, 3, 5, OBJ_WALL, 0); // in front of the agent at (5,5)
+        m.observe(0, (5, 5), &img, 7, 7, 3);
+        let path = m.path_to_object(OBJ_GOAL);
+        assert_eq!(path, None, "no goal known yet");
+        // Put the goal in view, two cells beyond the wall column.
+        put(&mut img, 5, 4, OBJ_GOAL, 0);
+        m.observe(0, (5, 5), &img, 7, 7, 3);
+        let path = m
+            .path_to_object(OBJ_GOAL)
+            .expect("goal known and reachable");
+        assert_ne!(path[0], (6, 5), "first step must not enter the wall");
+        assert_eq!(
+            path.last(),
+            Some(&(7, 7)),
+            "detours around and reaches the goal"
+        );
+    }
+
+    #[test]
+    fn frontier_is_the_edge_of_the_known_map() {
+        let mut m = SpatialMemory::new(16, 16);
+        assert_eq!(
+            m.path_to_frontier(),
+            Some(vec![]),
+            "nothing known: the agent is the frontier"
+        );
+        m.observe(0, (5, 5), &open_view(), 7, 7, 3);
+        let touches_unknown = |p: (isize, isize)| {
+            [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                .iter()
+                .any(|(dx, dy)| m.cell(p.0 + dx, p.1 + dy).unwrap().obj == OBJ_UNSEEN)
+        };
+        let path = m.path_to_frontier().expect("known region has an edge");
+        // The agent is always at an edge of its own view along the facing axis,
+        // so the frontier may be the start itself.
+        match path.last() {
+            None => assert!(touches_unknown(m.pos())),
+            Some(&last) => assert!(
+                touches_unknown(last),
+                "frontier cell touches unexplored space"
+            ),
+        }
+    }
+
+    #[test]
+    fn next_action_turns_then_moves() {
+        let mut m = SpatialMemory::new(16, 16);
+        m.observe(0, (5, 5), &open_view(), 7, 7, 3); // facing right
+        assert_eq!(m.next_action(Some((6, 5))), 2, "facing the target: forward");
+        assert_eq!(m.next_action(Some((5, 4))), 0, "target up: left turn");
+        assert_eq!(m.next_action(Some((5, 6))), 1, "target down: right turn");
+        assert_eq!(m.next_action(None), 2, "no target: forward");
+    }
+
+    #[test]
+    fn next_action_toggles_a_closed_door_in_front() {
+        let mut m = SpatialMemory::new(16, 16);
+        let mut img = open_view();
+        put(&mut img, 3, 5, OBJ_DOOR, 1); // closed door right in front
+        m.observe(0, (5, 5), &img, 7, 7, 3);
+        assert_eq!(m.next_action(Some((6, 5))), 5);
+        assert!(
+            m.passable(6, 5),
+            "closed doors are passable for the toggle policy"
+        );
+    }
+
+    #[test]
+    fn path_to_adjacent_stops_beside_a_non_passable_object() {
+        let mut m = SpatialMemory::new(16, 16);
+        let mut img = open_view();
+        put(&mut img, 5, 5, OBJ_KEY, 0); // key at global (2, 3) from (1,1) facing right
+        m.observe(0, (1, 1), &img, 7, 7, 3);
+        assert_eq!(m.cell(2, 3).unwrap().obj, OBJ_KEY);
+        assert_eq!(m.path_to_object(OBJ_KEY), None, "cannot stand on a key");
+        let path = m.path_to_adjacent(OBJ_KEY).expect("key is reachable");
+        let end = *path.last().unwrap();
+        assert_eq!(
+            end.0.abs_diff(2) + end.1.abs_diff(3),
+            1,
+            "ends next to the key"
+        );
+    }
+
+    #[test]
+    fn descriptor_reports_remembered_objects_in_agent_frame() {
+        let mut m = SpatialMemory::new(16, 16);
+        let mut img = open_view();
+        put(&mut img, 5, 4, OBJ_GOAL, 0);
+        m.observe(0, (1, 1), &img, 7, 7, 3);
+        // Facing right: goal is 2 right and 2 ahead of the agent.
+        let d = m.descriptor(0);
+        assert_eq!(d.len(), 10);
+        assert_eq!(&d[7..10], &[5, 5, 0]);
+        assert_eq!(&d[1..4], &[255, 255, 0], "no key remembered");
+        // Facing up: the same remembered goal is now 2 right, 2 behind.
+        let d = m.descriptor(3);
+        assert_eq!(&d[7..10], &[5, 1, 0]);
+    }
+
+    #[test]
+    fn map_is_bounded_and_reports_dropped_cells() {
+        let mut m = SpatialMemory::new(4, 4);
+        m.observe(0, (0, 0), &open_view(), 7, 7, 3);
+        // The 4x4 map is filled except the agent's own cell, which MiniGrid
+        // draws empty and the map deliberately skips.
+        assert_eq!(m.known(), 15);
+        assert!(m.dropped() > 0);
+        m.clear();
+        assert_eq!(m.known(), 0);
+        assert_eq!(m.views(), 0);
+    }
+}

@@ -72,6 +72,7 @@ pub(crate) fn discover_cmd(args: &[String]) {
             episodes,
             max_steps,
             flag(args, "--k").and_then(|v| v.parse().ok()).unwrap_or(5),
+            flag(args, "--descriptor") == Some("memory"),
         );
         return;
     }
@@ -82,6 +83,7 @@ pub(crate) fn discover_cmd(args: &[String]) {
             max_steps,
             flag(args, "--k").and_then(|v| v.parse().ok()).unwrap_or(5),
             flag(args, "--descriptor") == Some("region"),
+            flag(args, "--descriptor") == Some("memory"),
         );
         return;
     }
@@ -139,8 +141,9 @@ pub(crate) fn discover_cmd(args: &[String]) {
     );
 }
 
-fn discover_nn(env_id: &str, episodes: usize, max_steps: usize, k: usize) {
+fn discover_nn(env_id: &str, episodes: usize, max_steps: usize, k: usize, memory: bool) {
     use mosaic_env::MiniGrid;
+    use mosaic_env::spatial::SpatialMemory;
     use mosaic_env::world_model::{NnDiscovery, region_descriptor};
 
     let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
@@ -155,8 +158,12 @@ fn discover_nn(env_id: &str, episodes: usize, max_steps: usize, k: usize) {
             eprintln!("reset: {e}");
             std::process::exit(1)
         });
+        let mut mem = SpatialMemory::new(32, 32);
         for _ in 0..max_steps {
-            let state = if region {
+            let state = if memory {
+                mem.observe(obs.direction, obs.pos, &obs.image, 7, 7, 3);
+                mem.descriptor(obs.direction)
+            } else if region {
                 region_descriptor(obs.direction, &obs.image, 7, 7, 3)
             } else {
                 let mut s = vec![obs.direction];
@@ -168,7 +175,10 @@ fn discover_nn(env_id: &str, episodes: usize, max_steps: usize, k: usize) {
                 eprintln!("step: {e}");
                 std::process::exit(1)
             });
-            let next = if region {
+            let next = if memory {
+                mem.observe(step.observation.direction, step.observation.pos, &step.observation.image, 7, 7, 3);
+                mem.descriptor(step.observation.direction)
+            } else if region {
                 region_descriptor(step.observation.direction, &step.observation.image, 7, 7, 3)
             } else {
                 let mut s = vec![step.observation.direction];
@@ -192,8 +202,9 @@ fn discover_nn(env_id: &str, episodes: usize, max_steps: usize, k: usize) {
     );
 }
 
-fn discover_hybrid(env_id: &str, episodes: usize, max_steps: usize, k: usize, region: bool) {
+fn discover_hybrid(env_id: &str, episodes: usize, max_steps: usize, k: usize, region: bool, memory: bool) {
     use mosaic_env::MiniGrid;
+    use mosaic_env::spatial::SpatialMemory;
     use mosaic_env::world_model::{HybridDiscovery, region_descriptor};
 
     let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
@@ -207,8 +218,12 @@ fn discover_hybrid(env_id: &str, episodes: usize, max_steps: usize, k: usize, re
             eprintln!("reset: {e}");
             std::process::exit(1)
         });
+        let mut mem = SpatialMemory::new(32, 32);
         for _ in 0..max_steps {
-            let state = if region {
+            let state = if memory {
+                mem.observe(obs.direction, obs.pos, &obs.image, 7, 7, 3);
+                mem.descriptor(obs.direction)
+            } else if region {
                 region_descriptor(obs.direction, &obs.image, 7, 7, 3)
             } else {
                 let mut s = vec![obs.direction];
@@ -220,7 +235,10 @@ fn discover_hybrid(env_id: &str, episodes: usize, max_steps: usize, k: usize, re
                 eprintln!("step: {e}");
                 std::process::exit(1)
             });
-            let next = if region {
+            let next = if memory {
+                mem.observe(step.observation.direction, step.observation.pos, &step.observation.image, 7, 7, 3);
+                mem.descriptor(step.observation.direction)
+            } else if region {
                 region_descriptor(step.observation.direction, &step.observation.image, 7, 7, 3)
             } else {
                 let mut s = vec![step.observation.direction];
@@ -781,3 +799,181 @@ pub(crate) fn learn_options_cmd(args: &[String]) {
     println!("success_windows(50)={:?}", progress.windows());
 }
 
+
+/// Memory-driven exploration and navigation: build a 2D map from views, plan
+/// on it, and follow the path. No learning, no weights: the map is the policy.
+pub(crate) fn map_cmd(args: &[String]) {
+    use mosaic_env::spatial::{OBJ_DOOR, OBJ_GOAL, OBJ_KEY, SpatialMemory};
+    use mosaic_env::{MiniGrid, Rng};
+
+    let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-Empty-5x5-v0");
+    let episodes: usize = flag(args, "--episodes")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(10);
+    let max_steps: usize = flag(args, "--max-steps")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(200);
+    let size: usize = flag(args, "--map-size")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(32);
+    let show = args.iter().any(|a| a == "--show");
+
+    let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
+        eprintln!("launch {env_id}: {e}");
+        std::process::exit(1)
+    });
+    let mut rng = Rng::new(0xC0FFEE);
+    let mut successes = 0usize;
+    let mut total_steps = 0usize;
+    for ep in 0..episodes {
+        let mut obs = env.reset(ep as u64).unwrap_or_else(|e| {
+            eprintln!("reset: {e}");
+            std::process::exit(1)
+        });
+        let mut mem = SpatialMemory::new(size, size);
+        let mut steps = 0usize;
+        let mut success = false;
+        let mut has_key = false;
+        loop {
+            mem.observe(obs.direction, obs.pos, &obs.image, 7, 7, 3);
+            // Navigate to a cell next to `obj`; on arrival face it and act.
+            let go_adjacent = |mem: &SpatialMemory, obj: u8, on_arrival: u8| -> Option<u8> {
+                let path = mem.path_to_adjacent(obj)?;
+                Some(match path.first() {
+                    Some(&step) => mem.next_action(Some(step)),
+                    None => {
+                        let (x, y) = mem.pos();
+                        let target = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                            .iter()
+                            .map(|(dx, dy)| (x + dx, y + dy))
+                            .find(|(nx, ny)| mem.cell(*nx, *ny).is_some_and(|c| c.obj == obj));
+                        match target {
+                            Some(t) => {
+                                let (fx, fy) = mosaic_env::spatial::forward(mem.dir());
+                                if (x + fx, y + fy) == t {
+                                    on_arrival
+                                } else {
+                                    mem.next_action(Some(t))
+                                }
+                            }
+                            None => 2,
+                        }
+                    }
+                })
+            };
+            let action = if let Some(path) = mem.path_to_object(OBJ_GOAL) {
+                mem.next_action(path.first().copied())
+            } else if !has_key {
+                match go_adjacent(&mem, OBJ_KEY, 3) {
+                    Some(a) => {
+                        if a == 3 {
+                            has_key = true;
+                        }
+                        a
+                    }
+                    None => explore(&mem, &mut rng),
+                }
+            } else {
+                match go_adjacent(&mem, OBJ_DOOR, 5) {
+                    Some(a) => a,
+                    None => explore(&mem, &mut rng),
+                }
+            };
+            let step = env.step(action).unwrap_or_else(|e| {
+                eprintln!("step: {e}");
+                std::process::exit(1)
+            });
+            steps += 1;
+            obs = step.observation;
+            if step.done {
+                success = step.reward > 0.0;
+                break;
+            }
+            if steps >= max_steps {
+                break;
+            }
+        }
+        if success {
+            successes += 1;
+        }
+        total_steps += steps;
+        println!(
+            "episode {ep}: success={success} steps={steps} known_cells={} goal_remembered={}",
+            mem.known(),
+            mem.path_to_object(OBJ_GOAL).is_some()
+        );
+        if show && ep == 0 {
+            render_map(&mem);
+        }
+    }
+    env.close().ok();
+    println!(
+        "episodes={episodes} successes={successes} success_rate={:.3} mean_steps={:.1}",
+        successes as f32 / episodes as f32,
+        total_steps as f32 / episodes.max(1) as f32
+    );
+}
+
+/// Frontier-directed exploration: follow the path to the edge of the known
+/// map, or step into a random unknown neighbour when already at the edge.
+fn explore(mem: &mosaic_env::spatial::SpatialMemory, rng: &mut mosaic_env::Rng) -> u8 {
+    use mosaic_env::spatial::OBJ_UNSEEN;
+    match mem.path_to_frontier() {
+        Some(path) => match path.first() {
+            Some(&step) => mem.next_action(Some(step)),
+            None => {
+                let (x, y) = mem.pos();
+                let unknown: Vec<(isize, isize)> = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                    .iter()
+                    .map(|(dx, dy)| (x + dx, y + dy))
+                    .filter(|(nx, ny)| mem.cell(*nx, *ny).is_some_and(|c| c.obj == OBJ_UNSEEN))
+                    .collect();
+                if unknown.is_empty() {
+                    rng.below(7) as u8
+                } else {
+                    mem.next_action(Some(unknown[rng.below(unknown.len())]))
+                }
+            }
+        },
+        None => rng.below(7) as u8,
+    }
+}
+
+/// ASCII dump of the remembered map, cropped to the known region.
+fn render_map(mem: &mosaic_env::spatial::SpatialMemory) {
+    use mosaic_env::spatial::{
+        OBJ_DOOR, OBJ_EMPTY, OBJ_FLOOR, OBJ_GOAL, OBJ_KEY, OBJ_LAVA, OBJ_UNSEEN, OBJ_WALL,
+    };
+    let (mut min, mut max) = ((isize::MAX, isize::MAX), (isize::MIN, isize::MIN));
+    for x in 0..mem.width() as isize {
+        for y in 0..mem.height() as isize {
+            if mem.cell(x, y).unwrap().obj != OBJ_UNSEEN {
+                min = (min.0.min(x), min.1.min(y));
+                max = (max.0.max(x), max.1.max(y));
+            }
+        }
+    }
+    if min.0 > max.0 {
+        return;
+    }
+    for y in min.1..=max.1 {
+        let row: String = (min.0..=max.0)
+            .map(|x| {
+                if (x, y) == mem.pos() {
+                    return '@';
+                }
+                match mem.cell(x, y).unwrap().obj {
+                    OBJ_UNSEEN => ' ',
+                    OBJ_WALL => '#',
+                    OBJ_DOOR => 'D',
+                    OBJ_KEY => 'K',
+                    OBJ_GOAL => 'G',
+                    OBJ_LAVA => 'L',
+                    OBJ_EMPTY | OBJ_FLOOR => '.',
+                    _ => '?',
+                }
+            })
+            .collect();
+        println!("{row}");
+    }
+}

@@ -7,7 +7,7 @@ stdin commands (one per line):
   close
 
 stdout replies (tab separated, one line each):
-  OBS <direction> <comma image bytes> <reward> <done> <mission>
+  OBS <direction> <x> <y> <comma image bytes> <reward> <done> <mission>
 
 The mission is stripped of tabs and newlines. Everything else is numeric.
 """
@@ -17,10 +17,14 @@ import gymnasium as gym
 import minigrid  # noqa: F401  (registers the environments)
 
 
-def emit(obs, reward, done):
+def emit(env, obs, reward, done):
     image = ",".join(str(int(v)) for v in obs["image"].flatten())
     mission = obs["mission"].replace("\t", " ").replace("\n", " ")
-    print(f"OBS\t{obs['direction']}\t{image}\t{reward}\t{int(done)}\t{mission}", flush=True)
+    x, y = env.unwrapped.agent_pos
+    print(
+        f"OBS\t{obs['direction']}\t{int(x)}\t{int(y)}\t{image}\t{reward}\t{int(done)}\t{mission}",
+        flush=True,
+    )
 
 
 def main():
@@ -33,10 +37,10 @@ def main():
                 continue
             if parts[0] == "reset":
                 obs, _ = env.reset(seed=int(parts[1]))
-                emit(obs, 0.0, False)
+                emit(env, obs, 0.0, False)
             elif parts[0] == "step":
                 obs, reward, terminated, truncated, _ = env.step(int(parts[1]))
-                emit(obs, reward, terminated or truncated)
+                emit(env, obs, reward, terminated or truncated)
             elif parts[0] == "close":
                 break
     finally:

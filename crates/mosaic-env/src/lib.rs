@@ -11,12 +11,15 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 pub mod controller;
 pub mod qlearning;
 pub mod options;
+pub mod spatial;
 pub mod world_model;
 
 /// One observation from a grid environment.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Observation {
     pub direction: u8,
+    /// Agent position on the environment grid.
+    pub pos: (u8, u8),
     /// Flattened image bytes (height * width * channels).
     pub image: Vec<u8>,
     pub mission: String,
@@ -30,13 +33,15 @@ pub struct Step {
     pub done: bool,
 }
 
-/// Parse one bridge reply: `OBS <dir> <image bytes> <reward> <done> <mission>`.
+/// Parse one bridge reply: `OBS <dir> <x> <y> <image bytes> <reward> <done> <mission>`.
 pub fn parse_obs_line(line: &str) -> Option<Step> {
-    let mut parts = line.trim_end().splitn(6, '\t');
+    let mut parts = line.trim_end().splitn(8, '\t');
     if parts.next()? != "OBS" {
         return None;
     }
     let direction: u8 = parts.next()?.parse().ok()?;
+    let x: u8 = parts.next()?.parse().ok()?;
+    let y: u8 = parts.next()?.parse().ok()?;
     let image: Vec<u8> = parts
         .next()?
         .split(',')
@@ -49,6 +54,7 @@ pub fn parse_obs_line(line: &str) -> Option<Step> {
     Some(Step {
         observation: Observation {
             direction,
+            pos: (x, y),
             image,
             mission,
         },
@@ -210,8 +216,9 @@ mod tests {
 
     #[test]
     fn parses_a_bridge_reply() {
-        let step = parse_obs_line("OBS\t2\t0,255,1,2\t0.5\t1\tfind the goal\n").unwrap();
+        let step = parse_obs_line("OBS\t2\t1\t4\t0,255,1,2\t0.5\t1\tfind the goal\n").unwrap();
         assert_eq!(step.observation.direction, 2);
+        assert_eq!(step.observation.pos, (1, 4));
         assert_eq!(step.observation.image, vec![0, 255, 1, 2]);
         assert_eq!(step.reward, 0.5);
         assert!(step.done);
@@ -221,9 +228,9 @@ mod tests {
     #[test]
     fn rejects_malformed_replies() {
         assert!(parse_obs_line("").is_none());
-        assert!(parse_obs_line("NOPE\t1\t1\t0\t0\tm").is_none());
-        assert!(parse_obs_line("OBS\tx\t1\t0\t0\tm").is_none());
-        assert!(parse_obs_line("OBS\t1\t1,zzz\t0\t0\tm").is_none());
+        assert!(parse_obs_line("NOPE\t1\t0\t0\t1\t0\t0\tm").is_none());
+        assert!(parse_obs_line("OBS\tx\t0\t0\t1\t0\t0\tm").is_none());
+        assert!(parse_obs_line("OBS\t1\t0\t0\t1,zzz\t0\t0\tm").is_none());
         assert!(parse_obs_line("OBS\t1\t1").is_none());
     }
 
