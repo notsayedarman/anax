@@ -10,6 +10,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 pub mod controller;
 pub mod qlearning;
+pub mod options;
 pub mod world_model;
 
 /// One observation from a grid environment.

@@ -357,3 +357,9 @@ timing on a throttled laptop.
   shaping 0.5 -> 1 success (0.002); shaping 2.0 -> 1 success (identical window 0.03568).
   Reading: a single success, no sustained learning, no sensitivity to the shaping weight.
   The learned values do not yet reorder actions enough to escape the sparse-reward trap.
+- Options-based learner (`mosaic-env::options` + `learn-options`): macro-actions
+  go-to-key+pickup, go-to-door+open, go-to-goal, wander, with a semi-MDP update through an
+  explicit target (`QTable::update_target`). DoorKey-5x5, 300 episodes: 108 Q entries,
+  0 successes. Reading: offset-following options lack pathfinding around walls and doors,
+  and the go-to-door option terminates on adjacency before it toggles. Options need proper
+  navigation (BFS over the view) before they can help.

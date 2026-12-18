@@ -49,6 +49,13 @@ impl QTable {
         self.value(state, self.best_action(state, n_actions))
     }
 
+    /// Update toward an explicit target (semi-MDP options already applied
+    /// their own discount to the return).
+    pub fn update_target(&mut self, state: u64, action: u8, target: f32) {
+        let entry = self.q.entry((state, action)).or_insert(0.0);
+        *entry += self.alpha * (target - *entry);
+    }
+
     /// One Q-learning update. `next_state` is None at a terminal transition.
     pub fn update(
         &mut self,
@@ -185,5 +192,19 @@ mod linear_tests {
         // Similar feature vector shares most of the learned value.
         assert!(q.value(&[0.9, 0.0], 0) > 0.5);
         assert!(q.value(&[1.0, 0.0], 0) > q.value(&[0.0, 1.0], 0));
+    }
+}
+
+#[cfg(test)]
+mod target_tests {
+    use super::*;
+
+    #[test]
+    fn explicit_target_moves_halfway() {
+        let mut q = QTable::new(0.5, 0.9);
+        q.update_target(1, 2, 2.0);
+        assert_eq!(q.value(1, 2), 1.0);
+        q.update_target(1, 2, 2.0);
+        assert_eq!(q.value(1, 2), 1.5);
     }
 }

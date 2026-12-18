@@ -27,6 +27,7 @@ fn main() {
         Some("discover") => discover_cmd(&args[1..]),
         Some("methods") => methods_cmd(&args[1..]),
         Some("learn") => learn_cmd(&args[1..]),
+        Some("learn-options") => learn_options_cmd(&args[1..]),
         Some("learn-multi") => learn_multi_cmd(&args[1..]),
         Some("measure") => measure_cmd(&args[1..]),
         _ => {
@@ -1561,4 +1562,107 @@ fn apply_text_cmd(args: &[String]) {
             std::process::exit(1);
         }
     }
+}
+
+fn learn_options_cmd(args: &[String]) {
+    use mosaic_env::options::{parse_objects, primitive_toward, GO_DOOR, GO_GOAL, GO_KEY, OPTIONS};
+    use mosaic_env::qlearning::QTable;
+    use mosaic_env::world_model::{desc_hash, object_descriptor};
+    use mosaic_env::{LearningProgress, MiniGrid, Rng};
+
+    let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-DoorKey-5x5-v0");
+    let episodes: usize = flag(args, "--episodes").and_then(|v| v.parse().ok()).unwrap_or(300);
+    let epsilon: f64 = flag(args, "--epsilon").and_then(|v| v.parse().ok()).unwrap_or(0.2);
+    let gamma: f32 = 0.95;
+    let max_option_steps = 20usize;
+    let max_episode_steps = 200usize;
+
+    let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
+        eprintln!("launch {env_id}: {e}");
+        std::process::exit(1)
+    });
+    let mut q = QTable::new(0.2, gamma);
+    let mut rng = Rng::new(0xD00D);
+    let mut progress = LearningProgress::new(50);
+    let mut successes = 0usize;
+
+    for ep in 0..episodes {
+        let mut obs = env.reset(ep as u64).unwrap_or_else(|e| {
+            eprintln!("reset: {e}");
+            std::process::exit(1)
+        });
+        let mut total_steps = 0usize;
+        let mut success = false;
+        loop {
+            let desc = object_descriptor(obs.direction, &obs.image, 7, 7, 3);
+            let s = desc_hash(&desc);
+            let explore = (rng.next_u64() as f64) / (u64::MAX as f64) < epsilon;
+            let o = if explore { rng.below(OPTIONS) as u8 } else { q.best_action(s, OPTIONS) };
+            let mut disc_return = 0.0f32;
+            let mut discount = 1.0f32;
+            let mut done = false;
+            for _ in 0..max_option_steps {
+                let view = parse_objects(&object_descriptor(obs.direction, &obs.image, 7, 7, 3)).unwrap();
+                let a = match o {
+                    GO_KEY => match view.key {
+                        Some((dx, dy)) if dx.abs() + dy.abs() <= 1 => 3, // pickup
+                        Some((dx, dy)) => primitive_toward(view.direction, dx, dy),
+                        None => rng.below(3) as u8,
+                    },
+                    GO_DOOR => match view.door {
+                        Some((dx, dy)) if dx.abs() + dy.abs() <= 1 => {
+                            if view.door_state == 0 { 2 } else { 5 } // move in : toggle
+                        }
+                        Some((dx, dy)) => primitive_toward(view.direction, dx, dy),
+                        None => rng.below(3) as u8,
+                    },
+                    GO_GOAL => match view.goal {
+                        Some((dx, dy)) => primitive_toward(view.direction, dx, dy),
+                        None => rng.below(3) as u8,
+                    },
+                    _ => rng.below(3) as u8,
+                };
+                let step = env.step(a).unwrap_or_else(|e| {
+                    eprintln!("step: {e}");
+                    std::process::exit(1)
+                });
+                total_steps += 1;
+                disc_return += discount * step.reward;
+                discount *= gamma;
+                obs = step.observation;
+                if step.reward > 0.0 {
+                    success = true;
+                }
+                done = step.done;
+                let view2 = parse_objects(&object_descriptor(obs.direction, &obs.image, 7, 7, 3)).unwrap();
+                let terminated = match o {
+                    GO_KEY => view2.key.is_none() || view2.key.map(|(x, y)| x.abs() + y.abs() <= 1).unwrap_or(false),
+                    GO_DOOR => view2.door.map(|(x, y)| x.abs() + y.abs() <= 1).unwrap_or(true),
+                    GO_GOAL => view2.goal.map(|(x, y)| x.abs() + y.abs() <= 1).unwrap_or(true),
+                    _ => true,
+                };
+                if done || terminated || total_steps >= max_episode_steps {
+                    break;
+                }
+            }
+            let desc2 = object_descriptor(obs.direction, &obs.image, 7, 7, 3);
+            let s2 = desc_hash(&desc2);
+            let target = if done || total_steps >= max_episode_steps {
+                disc_return
+            } else {
+                disc_return + discount * q.max_value(s2, OPTIONS)
+            };
+            q.update_target(s, o, target);
+            if success || done || total_steps >= max_episode_steps {
+                break;
+            }
+        }
+        if success {
+            successes += 1;
+        }
+        progress.push(if success { 1.0 } else { 0.0 });
+    }
+    env.close().ok();
+    println!("episodes={episodes} q_entries={} successes={successes} success_rate={:.3}", q.len(), successes as f32 / episodes as f32);
+    println!("success_windows(50)={:?}", progress.windows());
 }
