@@ -356,8 +356,19 @@ pub fn adopt(image: &mut MindImage, dataset: &str, outcomes: &[Outcome]) -> (usi
         let id = image.ledger.len() as u64 + 1;
         match o {
             Outcome::Committed(m) => {
+                let comp = format!("methods/arity{}", m.arity);
+                let duplicate = image
+                    .compartments
+                    .get(&comp)
+                    .map(|fs| fs.iter().any(|f| f.verified && f.kind == FacetKind::Procedure && f.content == m.expr.to_text()))
+                    .unwrap_or(false);
+                if duplicate {
+                    image.append_ledger("assimilate.duplicate", format!("dataset={dataset} arity={} method={}", m.arity, m.expr.to_text()));
+                    committed += 1;
+                    continue;
+                }
                 image.add_facet(
-                    format!("methods/arity{}", m.arity),
+                    comp,
                     Facet {
                         id,
                         kind: FacetKind::Procedure,
@@ -537,6 +548,17 @@ mod tests {
         assert!(facet.verified);
         assert_eq!(facet.content, "(add v0 v1)");
         assert_eq!(answer_from_image(&img, &[2.0, 5.0]), Some(7.0));
+    }
+
+    #[test]
+    fn duplicate_methods_are_not_stored_twice() {
+        let ds = add_dataset();
+        let outcomes = assimilate(&ds, 5);
+        let mut img = MindImage::new("compact-mosaic", 1);
+        adopt(&mut img, &ds.name, &outcomes);
+        adopt(&mut img, &ds.name, &outcomes);
+        assert_eq!(img.compartments["methods/arity2"].len(), 1, "identical verified method must be stored once");
+        assert_eq!(img.verify_ledger(), Ok(()));
     }
 
     #[test]
