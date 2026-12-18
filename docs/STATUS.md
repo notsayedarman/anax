@@ -135,5 +135,6 @@ is proven, what is a probe, what is closed as a negative, and what is still open
 - Multi-seed coverage beyond the deterministic repeats.
 - The learner: no working alternative to exact memory yet.
 - Multi-room map-policy failures are access gaps, not churn loops (sampled seeds: flat random
-  action spread with no frontier and no reachable subgoal, reports/spatial-failure-class-20261218-221948). A further local fix would
-  need a stronger search over the remembered map, which the planner attempts did not deliver.
+  action spread with no frontier and no reachable subgoal, reports/spatial-failure-class-20261218-221948).
+  A box-toggling last resort did not change them. A further local fix would need a stronger
+  search over the remembered map, which the planner attempts did not deliver.
