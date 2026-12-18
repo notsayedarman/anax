@@ -67,7 +67,9 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   every failed multi-room episode is an exploration gap (the mission target was never seen);
   execution gaps are zero (2Dlhb 27 successes, 1Q 28, Full 8). Least-visited frontier
   weighting to address it changed nothing (0.300 / 0.300 / 0.089 vs 0.300 / 0.311 / 0.089,
-  `reports/spatial-fresh-frontier-20261218-211019`) and was reverted.
+  `reports/spatial-fresh-frontier-20261218-211019`) and was reverted. Finishing the current
+  room before crossing a door did not help either (0.300 / 0.311 / 0.078,
+  `reports/spatial-room-explore-20261218-211358`) and was reverted.
 - Partial-observability check, three seeds x ten episodes (`reports/spatial-memory-20261218-194230`):
   on MiniGrid-MemoryS13 and MemoryS17Random the map policy solves the matching task at
   1.000 (remember the object one row from the start row, then head for its match at the far
