@@ -66,6 +66,7 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   Committing to one frontier or door subgoal changed nothing (0.367 / 0.400 / 0.544,
   `reports/spatial-committed-frontier-20261218-215606`) and was reverted. A short-cycle
   breaker was mixed and within noise (0.356 / 0.422 / 0.589) and was reverted too.
+  Reachability-gated subgoal choice was worse (0.344 / 0.455 / 0.422) and was reverted.
   Inventory is read from the view (the carried object is drawn in the agent's own cell)
   instead of inferred from intended pickups. The map command reports target_seen instead of
   the (absent) goal. Memory vs object descriptor on these five: still no consistent gain.
