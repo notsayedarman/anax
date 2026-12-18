@@ -39,6 +39,9 @@ is proven, what is a probe, what is closed as a negative, and what is still open
 - Spatial compartment: a MiniGrid 2D map saved as a Belief facet in the Mind Image and
   reloaded with identical cells, pose, descriptor and goal path (`map-image save|load`),
   ledger OK, `image verify` PASS.
+- Spatial memory in a live loop: a fresh process loads the saved map and the agent resumes
+  from it (`map-image resume`), reproducing the fresh outcome on every seed and saving 2-4
+  steps on successful episodes (`reports/spatial-resume-20261218-203616`).
 
 ## Probes (one run, small sample, no final claim)
 

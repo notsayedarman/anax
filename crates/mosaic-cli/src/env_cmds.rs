@@ -881,7 +881,7 @@ pub(crate) fn map_cmd(args: &[String]) {
     let mut total_steps = 0usize;
     for ep in 0..episodes {
         let (mem, success, steps) =
-            map_episode(&mut env, seed.wrapping_add(ep as u64), size, &mut rng, max_steps, trace);
+            map_episode(&mut env, seed.wrapping_add(ep as u64), size, &mut rng, max_steps, trace, None);
         if success {
             successes += 1;
         }
@@ -912,6 +912,7 @@ fn map_episode(
     rng: &mut mosaic_env::Rng,
     max_steps: usize,
     trace: bool,
+    start: Option<mosaic_env::spatial::SpatialMemory>,
 ) -> (mosaic_env::spatial::SpatialMemory, bool, usize) {
     use mosaic_env::spatial::{
         MapCell, OBJ_BALL, OBJ_DOOR, OBJ_EMPTY, OBJ_FLOOR, OBJ_GOAL, OBJ_KEY, SpatialMemory,
@@ -921,7 +922,7 @@ fn map_episode(
         eprintln!("reset: {e}");
         std::process::exit(1)
     });
-    let mut mem = SpatialMemory::new(size, size);
+    let mut mem = start.unwrap_or_else(|| SpatialMemory::new(size, size));
     let mut steps = 0usize;
     let mut success = false;
     let mut drop_pending = false;
@@ -1439,6 +1440,34 @@ fn render_map(mem: &mosaic_env::spatial::SpatialMemory) {
     }
 }
 
+/// Latest minigrid/map facet in a compartment, decoded.
+fn load_map(
+    image: &std::path::Path,
+    compartment: &str,
+) -> mosaic_env::spatial::SpatialMemory {
+    use mosaic_core::image::MindImage;
+    use mosaic_env::spatial::SpatialMemory;
+    let img = MindImage::load(image).unwrap_or_else(|e| {
+        eprintln!("load {}: {e}", image.display());
+        std::process::exit(1)
+    });
+    let facet = img
+        .compartments
+        .get(compartment)
+        .and_then(|fs| fs.iter().filter(|f| f.name == "minigrid/map").max_by_key(|f| f.id));
+    let facet = match facet {
+        Some(f) => f,
+        None => {
+            eprintln!("no minigrid/map facet in compartment {compartment}");
+            std::process::exit(1)
+        }
+    };
+    SpatialMemory::decode(&facet.content).unwrap_or_else(|e| {
+        eprintln!("decode map: {e}");
+        std::process::exit(1)
+    })
+}
+
 /// One comparable line for save/load equality checks.
 fn map_signature(mem: &mosaic_env::spatial::SpatialMemory) -> String {
     use mosaic_env::spatial::OBJ_GOAL;
@@ -1460,7 +1489,6 @@ fn map_signature(mem: &mosaic_env::spatial::SpatialMemory) -> String {
 /// side needs no environment: the map alone is enough to plan again.
 pub(crate) fn map_image_cmd(args: &[String]) {
     use mosaic_core::image::{Facet, FacetKind, MindImage};
-    use mosaic_env::spatial::SpatialMemory;
     use mosaic_env::{MiniGrid, Rng};
     use std::path::Path;
 
@@ -1483,7 +1511,7 @@ pub(crate) fn map_image_cmd(args: &[String]) {
                 std::process::exit(1)
             });
             let mut rng = Rng::new(seed);
-            let (mem, success, steps) = map_episode(&mut env, seed, size, &mut rng, max_steps, false);
+            let (mem, success, steps) = map_episode(&mut env, seed, size, &mut rng, max_steps, false, None);
             env.close().ok();
             let mut img = if image.exists() {
                 MindImage::load(&image).unwrap_or_else(|e| {
@@ -1516,27 +1544,31 @@ pub(crate) fn map_image_cmd(args: &[String]) {
             println!("{}", map_signature(&mem));
         }
         Some("load") => {
-            let img = MindImage::load(&image).unwrap_or_else(|e| {
-                eprintln!("load {}: {e}", image.display());
-                std::process::exit(1)
-            });
-            let facet = img
-                .compartments
-                .get(compartment)
-                .and_then(|fs| fs.iter().filter(|f| f.name == "minigrid/map").max_by_key(|f| f.id));
-            let facet = match facet {
-                Some(f) => f,
-                None => {
-                    eprintln!("no minigrid/map facet in compartment {compartment}");
-                    std::process::exit(1)
-                }
-            };
-            let mem = SpatialMemory::decode(&facet.content).unwrap_or_else(|e| {
-                eprintln!("decode map: {e}");
-                std::process::exit(1)
-            });
-            println!("loaded minigrid/map #{} from {} compartment={compartment}", facet.id, image.display());
+            let mem = load_map(&image, compartment);
+            println!("loaded minigrid/map from {} compartment={compartment}", image.display());
             println!("{}", map_signature(&mem));
+        }
+        Some("resume") => {
+            // Load the persisted map, then keep acting from it in a fresh
+            // process: the Mind Image is the agent's memory across restarts.
+            let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-Empty-5x5-v0");
+            let seed: u64 = flag(args, "--seed").and_then(|v| v.parse().ok()).unwrap_or(0xC0FFEE);
+            let size: usize = flag(args, "--map-size").and_then(|v| v.parse().ok()).unwrap_or(32);
+            let max_steps: usize = flag(args, "--max-steps").and_then(|v| v.parse().ok()).unwrap_or(300);
+            let start = load_map(&image, compartment);
+            let known_before = start.known();
+            let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
+                eprintln!("launch {env_id}: {e}");
+                std::process::exit(1)
+            });
+            let mut rng = Rng::new(seed);
+            let (mem, success, steps) =
+                map_episode(&mut env, seed, size, &mut rng, max_steps, false, Some(start));
+            env.close().ok();
+            println!(
+                "resumed known_before={known_before} success={success} steps={steps} known_after={}",
+                mem.known()
+            );
         }
         _ => {
             eprintln!("usage: map-image save|load --image PATH [--compartment C] [--env-id ID] [--seed N] [--map-size N] [--max-steps N]");
