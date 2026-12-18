@@ -88,6 +88,9 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   A ground-truth check found the view is egocentric and rotated and that images are indexed
   [x][y] (both fixed); the descriptor and BFS origin are now agent-relative too. The learner
   line is stopped.
+- Learned policy conditioned on the 2D map (`learn --descriptor memory`, tabular Q, 200
+  episodes x 3 seeds on ObstructedMaze-1Dl): 0 successes, every return window 0.0. The object
+  view descriptor gives the same zeros. No evidence the map helps a tabular learner.
 - SWE-bench Verified model patch: 0/1 resolved (gold harness: 1/1).
 
 ## Open

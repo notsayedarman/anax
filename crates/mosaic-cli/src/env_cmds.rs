@@ -472,6 +472,9 @@ pub(crate) fn learn_cmd(args: &[String]) {
     let epsilon: f64 = flag(args, "--epsilon")
         .and_then(|v| v.parse().ok())
         .unwrap_or(0.2);
+    let seed: u64 = flag(args, "--seed")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0xBEEF);
 
     let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
         eprintln!("launch {env_id}: {e}");
@@ -500,10 +503,18 @@ pub(crate) fn learn_cmd(args: &[String]) {
         f.push(1.0);
         f
     };
-    // The descriptor decides the feature count: 29 for the region view, 149 for full.
-    let n_features = features(&describe(&desc_mode, 0, &[0u8; 7 * 7 * 3])).len();
+    // The descriptor decides the feature count: 17 for memory, 29 for the
+    // region view, 149 for full.
+    let n_features = features(&describe_with_memory(
+        &desc_mode,
+        &mut mosaic_env::spatial::SpatialMemory::new(7, 7),
+        0,
+        (3, 3),
+        &[0u8; 7 * 7 * 3],
+    ))
+    .len();
     let mut lq = LinearQ::new(n_features, ACTIONS, alpha, gamma);
-    let mut rng = Rng::new(0xBEEF);
+    let mut rng = Rng::new(seed);
     let curiosity: f32 = flag(args, "--curiosity")
         .and_then(|v| v.parse().ok())
         .unwrap_or(0.0);
@@ -511,13 +522,15 @@ pub(crate) fn learn_cmd(args: &[String]) {
     let mut progress = LearningProgress::new(25);
     let mut successes = 0usize;
     for ep in 0..episodes {
-        let mut obs = env.reset(ep as u64).unwrap_or_else(|e| {
+        let mut obs = env.reset(seed.wrapping_add(ep as u64)).unwrap_or_else(|e| {
             eprintln!("reset: {e}");
             std::process::exit(1)
         });
+        let mut smem = mosaic_env::spatial::SpatialMemory::new(32, 32);
         let mut ret = 0.0f32;
         for _ in 0..max_steps {
-            let state = describe(&desc_mode, obs.direction, &obs.image);
+            let state =
+                describe_with_memory(&desc_mode, &mut smem, obs.direction, obs.pos, &obs.image);
             let s = desc_hash(&state);
             let feats = features(&state);
             let explore = (rng.next_u64() as f64) / (u64::MAX as f64) < epsilon;
@@ -532,8 +545,13 @@ pub(crate) fn learn_cmd(args: &[String]) {
                 eprintln!("step: {e}");
                 std::process::exit(1)
             });
-            let next =
-                describe(&desc_mode, step.observation.direction, &step.observation.image);
+            let next = describe_with_memory(
+                &desc_mode,
+                &mut smem,
+                step.observation.direction,
+                step.observation.pos,
+                &step.observation.image,
+            );
             let next_hash = desc_hash(&next);
             let next_state = if step.done { None } else { Some(next_hash) };
             let phi = potential(&state);
@@ -584,6 +602,23 @@ pub(crate) fn learn_cmd(args: &[String]) {
         progress.last(),
         progress.delta()
     );
+}
+
+/// `describe`, plus a `memory` mode sourced from the 2D map instead of the
+/// current frame.
+fn describe_with_memory(
+    mode: &str,
+    mem: &mut mosaic_env::spatial::SpatialMemory,
+    direction: u8,
+    pos: (u8, u8),
+    image: &[u8],
+) -> Vec<u8> {
+    if mode == "memory" {
+        mem.observe(direction, pos, image, 7, 7, 3);
+        mem.descriptor_ext(direction)
+    } else {
+        describe(mode, direction, image)
+    }
 }
 
 fn describe(mode: &str, direction: u8, image: &[u8]) -> Vec<u8> {
