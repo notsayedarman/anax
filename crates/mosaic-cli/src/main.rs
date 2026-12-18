@@ -22,6 +22,8 @@ fn main() {
         Some("sense") => sense_cmd(&args[1..]),
         Some("plan") => plan_cmd(&args[1..]),
         Some("gguf") => gguf_cmd(&args[1..]),
+        Some("feed") => feed_cmd(&args[1..]),
+        Some("progress") => progress_cmd(&args[1..]),
         Some("jepa") => jepa_cmd(&args[1..]),
         Some("env") => env_cmd(&args[1..]),
         Some("discover") => discover_cmd(&args[1..]),
@@ -1691,4 +1693,180 @@ fn learn_options_cmd(args: &[String]) {
     env.close().ok();
     println!("episodes={episodes} q_entries={} successes={successes} success_rate={:.3}", q.len(), successes as f32 / episodes as f32);
     println!("success_windows(50)={:?}", progress.windows());
+}
+
+fn now_epoch() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+fn feed_cmd(args: &[String]) {
+    use mosaic_core::text::assimilate_text;
+    use std::time::Instant;
+
+    let dataset = flag(args, "--dataset").unwrap_or_else(|| {
+        eprintln!("--dataset required (TSV: input<TAB>output)");
+        std::process::exit(2)
+    });
+    let image_path = flag(args, "--image").unwrap_or(".mosaic");
+    let state_path = flag(args, "--state").unwrap_or("reports/feed-progress.json");
+    let batch: usize = flag(args, "--batch").and_then(|v| v.parse().ok()).unwrap_or(25);
+    let limit: usize = flag(args, "--limit").and_then(|v| v.parse().ok()).unwrap_or(usize::MAX);
+    let max_ops: usize = flag(args, "--max-ops").and_then(|v| v.parse().ok()).unwrap_or(3);
+    let max_nodes: usize = flag(args, "--max-nodes").and_then(|v| v.parse().ok()).unwrap_or(5);
+    let min_held_out: f64 = flag(args, "--min-held-out").and_then(|v| v.parse().ok()).unwrap_or(0.9);
+
+    let text = std::fs::read_to_string(dataset).unwrap_or_else(|e| {
+        eprintln!("read {dataset}: {e}");
+        std::process::exit(1)
+    });
+    // CSV rows are numeric (last column is the output); TSV rows are text pairs.
+    let is_numeric = dataset.ends_with(".csv");
+    let rows: Vec<String> = text
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        .take(limit)
+        .map(|l| l.to_string())
+        .collect();
+    let total = rows.len();
+    if total == 0 {
+        eprintln!("no rows in {dataset}");
+        std::process::exit(1);
+    }
+    let mut image = if Path::new(image_path).exists() {
+        MindImage::load(Path::new(image_path)).unwrap_or_else(|e| {
+            eprintln!("load {image_path}: {e}");
+            std::process::exit(1)
+        })
+    } else {
+        MindImage::new("compact-mosaic", 1)
+    };
+
+    let started = Instant::now();
+    let mut committed = 0usize;
+    let mut quarantined = 0usize;
+    for (i, chunk) in rows.chunks(batch).enumerate() {
+        let name = format!("feed/batch{i}");
+        let (c, pass) = if is_numeric {
+            use mosaic_core::assimilate::{self, Example, Outcome};
+            let raw: Vec<Example> = chunk
+                .iter()
+                .filter_map(|l| {
+                    let vals: Option<Vec<f64>> = l.split(',').map(|v| v.trim().parse().ok()).collect();
+                    let vals = vals?;
+                    (vals.len() >= 2).then(|| Example { inputs: vals[..vals.len() - 1].to_vec(), output: *vals.last().unwrap() })
+                })
+                .collect();
+            let ds = assimilate::clean(&name, raw);
+            let outcomes = assimilate::assimilate_with(&ds, max_nodes, min_held_out);
+            let committed_here = outcomes.iter().any(|o| matches!(o, Outcome::Committed(_)));
+            let pass = outcomes
+                .iter()
+                .filter_map(|o| match o { Outcome::Committed(m) => Some(m.held_out_pass), _ => None })
+                .fold(0.0f64, f64::max);
+            let _ = assimilate::adopt(&mut image, &name, &outcomes);
+            (committed_here, pass)
+        } else {
+            assimilate_text(&mut image, &name, &chunk.iter().filter_map(|l| l.split_once('\t').map(|(a, b)| (a.to_string(), b.to_string()))).collect::<Vec<_>>(), max_ops)
+        };
+        if c { committed += 1 } else { quarantined += 1 }
+        let done = ((i + 1) * batch).min(total);
+        let elapsed = started.elapsed().as_secs_f64();
+        let rows_per_s = done as f64 / elapsed.max(1e-9);
+        let eta = (total - done) as f64 / rows_per_s.max(1e-9);
+        let state = format!(
+            r#"{{"done":{done},"total":{total},"batch":{},"batches":{},"committed":{committed},"quarantined":{quarantined},"last_pass":{pass:.2},"rows_per_s":{rows_per_s:.3},"eta_s":{eta:.1},"elapsed_s":{elapsed:.3},"updated_epoch":{}}}"#,
+            i + 1,
+            rows.chunks(batch).len(),
+            now_epoch()
+        );
+        if let Err(e) = std::fs::write(state_path, &state) {
+            eprintln!("write {state_path}: {e}");
+            std::process::exit(1)
+        }
+        image.identity.version += 1;
+        image.append_ledger("feed.batch", format!("batch={} rows={} committed={c}", i + 1, chunk.len()));
+        if let Err(e) = image.save_atomic(Path::new(image_path)) {
+            eprintln!("save {image_path}: {e}");
+            std::process::exit(1)
+        }
+    }
+    println!(
+        "fed {total} rows in {:.1}s: {} batches committed, {} quarantined",
+        started.elapsed().as_secs_f64(),
+        committed,
+        quarantined
+    );
+}
+
+const PROGRESS_HTML: &str = r#"<!doctype html>
+<html><head><meta charset="utf-8"><title>Compact Mosaic feed</title>
+<style>
+body{font-family:monospace;background:#111;color:#eee;margin:2rem;max-width:52rem}
+.bar{height:1.6rem;background:#333;border-radius:.3rem;overflow:hidden;margin:.6rem 0}
+.fill{height:100%;width:0;background:#4c9;transition:width .4s}
+table{border-collapse:collapse;margin-top:1rem}td{padding:.15rem .8rem .15rem 0}
+.k{color:#8ad}.bad{color:#e77}
+</style></head><body>
+<h2>Compact Mosaic - dataset feeding</h2>
+<div class="bar"><div class="fill" id="fill"></div></div>
+<table>
+<tr><td class="k">rows</td><td id="rows">-</td></tr>
+<tr><td class="k">batches</td><td id="batches">-</td></tr>
+<tr><td class="k">methods committed</td><td id="committed">-</td></tr>
+<tr><td class="k">quarantined batches</td><td class="bad" id="quarantined">-</td></tr>
+<tr><td class="k">last held-out pass</td><td id="lastpass">-</td></tr>
+<tr><td class="k">speed</td><td id="speed">-</td></tr>
+<tr><td class="k">elapsed</td><td id="elapsed">-</td></tr>
+<tr><td class="k">ETA</td><td id="eta">-</td></tr>
+<tr><td class="k">updated</td><td id="updated">-</td></tr>
+</table>
+<script>
+async function tick(){
+  try{
+    const s = await (await fetch('/state',{cache:'no-store'})).json();
+    const pct = s.total ? 100*s.done/s.total : 0;
+    document.getElementById('fill').style.width = pct.toFixed(1)+'%';
+    document.getElementById('rows').textContent = s.done+' / '+s.total+' ('+pct.toFixed(1)+'%)';
+    document.getElementById('batches').textContent = s.batch+' / '+s.batches;
+    document.getElementById('committed').textContent = s.committed;
+    document.getElementById('quarantined').textContent = s.quarantined;
+    document.getElementById('lastpass').textContent = s.last_pass;
+    document.getElementById('speed').textContent = s.rows_per_s+' rows/s';
+    document.getElementById('elapsed').textContent = s.elapsed_s+' s';
+    document.getElementById('eta').textContent = s.eta_s+' s';
+    document.getElementById('updated').textContent = new Date(s.updated_epoch*1000).toLocaleTimeString();
+  }catch(e){ document.getElementById('updated').textContent = 'waiting for feed...'; }
+  setTimeout(tick, 1000);
+}
+tick();
+</script></body></html>"#;
+
+fn progress_cmd(args: &[String]) {
+    use std::io::{Read, Write};
+    let port: u16 = flag(args, "--port").and_then(|v| v.parse().ok()).unwrap_or(8643);
+    let state = flag(args, "--state").unwrap_or("reports/feed-progress.json").to_string();
+    let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap_or_else(|e| {
+        eprintln!("bind 127.0.0.1:{port}: {e}");
+        std::process::exit(1)
+    });
+    println!("feed progress: http://127.0.0.1:{port}/");
+    for stream in listener.incoming() {
+        let Ok(mut stream) = stream else { continue };
+        let state = state.clone();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 2048];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let path = req.split_whitespace().nth(1).unwrap_or("/");
+            let (ctype, body) = match path {
+                "/state" => ("application/json", std::fs::read_to_string(&state).unwrap_or_else(|_| "{}".into())),
+                _ => ("text/html; charset=utf-8", PROGRESS_HTML.to_string()),
+            };
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(resp.as_bytes());
+        });
+    }
 }
