@@ -1197,13 +1197,16 @@ fn learn_cmd(args: &[String]) {
         };
         -shaping * (dist(1) + dist(4) + dist(7))
     };
+    const ACTIONS: usize = 7;
     let linear = args.iter().any(|a| a == "--linear");
-    let mut lq = LinearQ::new(29, alpha, gamma);
     let features = |state: &[u8]| -> Vec<f32> {
         let mut f: Vec<f32> = state.iter().map(|b| *b as f32 / 255.0).collect();
         f.push(1.0);
         f
     };
+    // The descriptor decides the feature count: 29 for the region view, 149 for full.
+    let n_features = features(&describe(&desc_mode, 0, &[0u8; 7 * 7 * 3])).len();
+    let mut lq = LinearQ::new(n_features, ACTIONS, alpha, gamma);
     let mut rng = Rng::new(0xBEEF);
     let curiosity: f32 = flag(args, "--curiosity")
         .and_then(|v| v.parse().ok())
@@ -1211,7 +1214,6 @@ fn learn_cmd(args: &[String]) {
     let mut wm = mosaic_env::world_model::WorldModel::default();
     let mut progress = LearningProgress::new(25);
     let mut successes = 0usize;
-    const ACTIONS: usize = 7;
     for ep in 0..episodes {
         let mut obs = env.reset(ep as u64).unwrap_or_else(|e| {
             eprintln!("reset: {e}");
@@ -1302,6 +1304,58 @@ fn describe(mode: &str, direction: u8, image: &[u8]) -> Vec<u8> {
     }
 }
 
+/// PIDs of `root` and all its descendants, read from /proc.
+fn process_tree(root: u32) -> std::collections::BTreeSet<u32> {
+    let mut parent_of: std::collections::BTreeMap<u32, u32> = std::collections::BTreeMap::new();
+    if let Ok(entries) = std::fs::read_dir("/proc") {
+        for e in entries.flatten() {
+            let Some(pid) = e.file_name().to_str().and_then(|s| s.parse::<u32>().ok())
+            else {
+                continue;
+            };
+            let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+                continue;
+            };
+            // comm can contain spaces and parentheses: parse after the last ')'.
+            let Some((_, rest)) = stat.rsplit_once(')') else {
+                continue;
+            };
+            if let Some(ppid) = rest.split_whitespace().nth(1).and_then(|v| v.parse().ok()) {
+                parent_of.insert(pid, ppid);
+            }
+        }
+    }
+    let mut tree = std::collections::BTreeSet::from([root]);
+    loop {
+        let before = tree.len();
+        for (pid, ppid) in &parent_of {
+            if tree.contains(ppid) {
+                tree.insert(*pid);
+            }
+        }
+        if tree.len() == before {
+            return tree;
+        }
+    }
+}
+
+/// Sum the MiB of compute-app rows whose pid is in `tree`.
+fn vram_in_tree(compute_apps_csv: &str, tree: &std::collections::BTreeSet<u32>) -> u32 {
+    let mut sum = 0;
+    for line in compute_apps_csv.lines() {
+        let Some((pid, mib)) = line.split_once(',') else {
+            continue;
+        };
+        let Ok(pid) = pid.trim().parse::<u32>() else {
+            continue;
+        };
+        if tree.contains(&pid) {
+            sum += mib.trim().parse::<u32>().unwrap_or(0);
+        }
+    }
+    sum
+}
+
 fn measure_cmd(args: &[String]) {
     use mosaic_core::metrics::{BenchRecord, SixClocks};
     use std::time::{Duration, Instant};
@@ -1329,25 +1383,31 @@ fn measure_cmd(args: &[String]) {
         if let Ok(Some(_)) = child.try_wait() {
             break;
         }
-        if let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status"))
-            && let Some(rss) = status
-                .lines()
-                .find(|l| l.starts_with("VmRSS:"))
-                .and_then(|l| l.split_whitespace().nth(1))
-                .and_then(|v| v.parse::<u64>().ok())
+        // Attribute memory to this command's process tree, not the whole machine.
+        let tree = process_tree(pid);
+        let mut rss_kib = 0u64;
+        for p in &tree {
+            if let Ok(status) = std::fs::read_to_string(format!("/proc/{p}/status"))
+                && let Some(rss) = status
+                    .lines()
+                    .find(|l| l.starts_with("VmRSS:"))
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .and_then(|v| v.parse::<u64>().ok())
             {
-                max_rss_kib = max_rss_kib.max(rss);
+                rss_kib += rss;
             }
+        }
+        max_rss_kib = max_rss_kib.max(rss_kib);
         if let Ok(out) = Command::new("nvidia-smi")
-            .args(["--query-gpu=memory.used", "--format=csv,noheader,nounits"])
+            .args([
+                "--query-compute-apps=pid,used_memory",
+                "--format=csv,noheader,nounits",
+            ])
             .output()
-            && let Some(v) = String::from_utf8_lossy(&out.stdout)
-                .lines()
-                .next()
-                .and_then(|l| l.trim().parse::<u32>().ok())
-            {
-                max_vram_mib = max_vram_mib.max(v);
-            }
+        {
+            let used = vram_in_tree(&String::from_utf8_lossy(&out.stdout), &tree);
+            max_vram_mib = max_vram_mib.max(used);
+        }
         std::thread::sleep(Duration::from_millis(50));
     }
     let status = child.wait().unwrap();
@@ -1711,6 +1771,22 @@ fn now_epoch() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
+/// A save rewrites the whole image, so a long feed saves every this many
+/// batches instead of every batch; a crash loses at most this many batches,
+/// and re-feeding recovers them (duplicates are refused on adoption).
+const FEED_SAVE_EVERY: usize = 20;
+
+fn should_save(batch_done: usize, batches: usize) -> bool {
+    batch_done % FEED_SAVE_EVERY == 0 || batch_done == batches
+}
+
+/// Write a small file atomically: temp file next to it, then rename.
+fn write_atomic(path: &str, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = format!("{path}.tmp.{}", std::process::id());
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path)
+}
+
 fn feed_cmd(args: &[String]) {
     use mosaic_core::text::assimilate_text;
     use std::time::Instant;
@@ -1760,11 +1836,15 @@ fn feed_cmd(args: &[String]) {
     let started = Instant::now();
     let mut committed = 0usize;
     let mut quarantined = 0usize;
+    let mut rows_done = 0usize;
+    let mut unsaved = 0usize;
+    let batches = rows.chunks(batch).len();
     for (i, chunk) in rows.chunks(batch).enumerate() {
         if started.elapsed().as_secs_f64() > minutes * 60.0 {
             println!("time budget reached after {} batches", i);
             break;
         }
+        rows_done += chunk.len();
         let name = format!("feed/batch{i}");
         let (c, pass) = if use_llm {
             llm_propose_method(&mut image, &name, chunk, base_url.as_deref(), &model)
@@ -1791,32 +1871,40 @@ fn feed_cmd(args: &[String]) {
             assimilate_text(&mut image, &name, &chunk.iter().filter_map(|l| l.split_once('\t').map(|(a, b)| (a.to_string(), b.to_string()))).collect::<Vec<_>>(), max_ops)
         };
         if c { committed += 1 } else { quarantined += 1 }
-        let done = ((i + 1) * batch).min(total);
+        let done = rows_done;
         let elapsed = started.elapsed().as_secs_f64();
         let rows_per_s = done as f64 / elapsed.max(1e-9);
         let eta = (total - done) as f64 / rows_per_s.max(1e-9);
         let state = format!(
-            r#"{{"done":{done},"total":{total},"batch":{},"batches":{},"committed":{committed},"quarantined":{quarantined},"last_pass":{pass:.2},"rows_per_s":{rows_per_s:.3},"eta_s":{eta:.1},"elapsed_s":{elapsed:.3},"updated_epoch":{}}}"#,
+            r#"{{"done":{done},"total":{total},"batch":{},"batches":{batches},"committed":{committed},"quarantined":{quarantined},"last_pass":{pass:.2},"rows_per_s":{rows_per_s:.3},"eta_s":{eta:.1},"elapsed_s":{elapsed:.3},"updated_epoch":{}}}"#,
             i + 1,
-            rows.chunks(batch).len(),
             now_epoch()
         );
-        if let Err(e) = std::fs::write(state_path, &state) {
+        if let Err(e) = write_atomic(state_path, state.as_bytes()) {
             eprintln!("write {state_path}: {e}");
             std::process::exit(1)
         }
         image.identity.version += 1;
         image.append_ledger("feed.batch", format!("batch={} rows={} committed={c}", i + 1, chunk.len()));
+        unsaved += 1;
+        if should_save(i + 1, batches) {
+            if let Err(e) = image.save_atomic(Path::new(image_path)) {
+                eprintln!("save {image_path}: {e}");
+                std::process::exit(1)
+            }
+            unsaved = 0;
+        }
+    }
+    // Flush when the time budget stopped the loop between two periodic saves.
+    if unsaved > 0 {
         if let Err(e) = image.save_atomic(Path::new(image_path)) {
             eprintln!("save {image_path}: {e}");
             std::process::exit(1)
         }
     }
     println!(
-        "fed {total} rows in {:.1}s: {} batches committed, {} quarantined",
-        started.elapsed().as_secs_f64(),
-        committed,
-        quarantined
+        "fed {rows_done}/{total} rows in {:.1}s: {committed} batches with a commit, {quarantined} quarantined",
+        started.elapsed().as_secs_f64()
     );
 }
 
@@ -1952,23 +2040,21 @@ fn progress_cmd(args: &[String]) {
     println!("feed progress: http://127.0.0.1:{port}/");
     for stream in listener.incoming() {
         let Ok(mut stream) = stream else { continue };
-        let state = state.clone();
-        std::thread::spawn(move || {
-            let mut buf = [0u8; 2048];
-            let n = stream.read(&mut buf).unwrap_or(0);
-            let req = String::from_utf8_lossy(&buf[..n]);
-            let path = req.split_whitespace().nth(1).unwrap_or("/");
-            let (ctype, body) = match path {
-                "/state" => ("application/json", std::fs::read_to_string(&state).unwrap_or_else(|_| "{}".into())),
-                "/bench" => ("application/json", latest_bench(std::path::Path::new("reports"))),
-                _ => ("text/html; charset=utf-8", PROGRESS_HTML.to_string()),
-            };
-            let resp = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = stream.write_all(resp.as_bytes());
-        });
+        // Requests are tiny and local: handle them inline, no thread per connection.
+        let mut buf = [0u8; 2048];
+        let n = stream.read(&mut buf).unwrap_or(0);
+        let req = String::from_utf8_lossy(&buf[..n]);
+        let path = req.split_whitespace().nth(1).unwrap_or("/");
+        let (ctype, body) = match path {
+            "/state" => ("application/json", std::fs::read_to_string(&state).unwrap_or_else(|_| "{}".into())),
+            "/bench" => ("application/json", latest_bench(std::path::Path::new("reports"))),
+            _ => ("text/html; charset=utf-8", PROGRESS_HTML.to_string()),
+        };
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let _ = stream.write_all(resp.as_bytes());
     }
 }
 
@@ -2023,9 +2109,18 @@ fn json_extract_string(body: &str, key: &str) -> Option<String> {
     None
 }
 
+/// Curl config line for the bearer header. Escaped so the key survives quotes
+/// and backslashes in curl's double-quoted config syntax.
+fn curl_config_header(key: &str) -> String {
+    let escaped = key.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("header = \"Authorization: Bearer {escaped}\"\n")
+}
+
 /// One chat completion against an OpenAI-compatible endpoint. The key comes
 /// from the environment (MOSAIC_API_KEY) and is never written to disk.
 fn llm_complete(base_url: &str, model: &str, prompt: &str) -> Option<String> {
+    use std::io::Write;
+
     let key = std::env::var("MOSAIC_API_KEY").ok()?;
     let body = format!(
         "{{\"model\":\"{}\",\"messages\":[{{\"role\":\"user\",\"content\":\"{}\"}}],\"temperature\":0,\"max_tokens\":512}}",
@@ -2033,10 +2128,19 @@ fn llm_complete(base_url: &str, model: &str, prompt: &str) -> Option<String> {
         json_escape(prompt)
     );
     let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
-    let out = Command::new("curl")
-        .args(["-s", "-m", "120", &url, "-H", &format!("Authorization: Bearer {key}"), "-H", "Content-Type: application/json", "-d", &body])
-        .output()
+    // The key goes through curl's stdin config, never argv: argv is world-readable.
+    let mut child = Command::new("curl")
+        .args(["-s", "-m", "120", &url, "-H", "Content-Type: application/json", "-d", &body, "--config", "-"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
         .ok()?;
+    {
+        let mut stdin = child.stdin.take()?;
+        let _ = stdin.write_all(curl_config_header(&key).as_bytes());
+    }
+    let out = child.wait_with_output().ok()?;
     let text = String::from_utf8_lossy(&out.stdout).to_string();
     json_extract_string(&text, "content")
         .filter(|c| !c.trim().is_empty())
@@ -2124,5 +2228,55 @@ fn llm_propose_method(image: &mut MindImage, name: &str, chunk: &[String], base_
     } else {
         image.append_ledger("feed.llm_quarantine", format!("dataset={name} pass={pass:.2} method={}", expr.to_text()));
         (false, pass)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn write_atomic_replaces_the_file_and_leaves_no_temp() {
+        let dir = std::env::temp_dir().join(format!("mosaic-cli-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        std::fs::write(&path, b"old").unwrap();
+        write_atomic(path.to_str().unwrap(), b"new").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+        assert_eq!(
+            std::fs::read_dir(&dir).unwrap().count(),
+            1,
+            "no temp file left"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn vram_counts_only_processes_in_the_tree() {
+        let apps = "100, 512\n200, 300\n300, 128\n";
+        let tree = BTreeSet::from([100u32, 300u32]);
+        assert_eq!(vram_in_tree(apps, &tree), 640);
+        assert_eq!(vram_in_tree("", &tree), 0);
+        assert_eq!(
+            vram_in_tree("bad line\n42, 10\n", &BTreeSet::from([42u32])),
+            10
+        );
+    }
+
+    #[test]
+    fn curl_config_header_escapes_the_key() {
+        assert_eq!(
+            curl_config_header("k\"1\\2"),
+            "header = \"Authorization: Bearer k\\\"1\\\\2\"\n"
+        );
+    }
+
+    #[test]
+    fn feed_saves_periodically_and_at_the_end() {
+        assert!(!should_save(1, 100));
+        assert!(should_save(FEED_SAVE_EVERY, 100));
+        assert!(should_save(100, 100), "the last batch always saves");
+        assert!(should_save(1, 1));
     }
 }
