@@ -23,7 +23,7 @@ Model: granite-4.0-h-1b Q4_K_M, 856 MiB, 1.46B params (llama-bench).
 | 10 | IFEval | measured probe (check subset) | strict 0.167 on 12 supported prompts (coverage 0.6) | `scripts/eval_ifeval.py --n 20 ...` -> `reports/eval-ifeval-20261217-193853`. Documented check subset; unsupported prompts excluded, not counted. |
 | 11 | HumanEval | measured probe, 3 runs | pass@1 0.60 at n=10; runs 0.60/0.60/0.60, spread 0.00. Earlier n=5 probe was 0.80 (small sample) | `scripts/eval_humaneval.py --n 10 ...`; artifacts `reports/eval-humaneval-20261218-111323`, `-111732`, `-112121` |
 | 12 | LongBench | measured probe | mean F1 0.0049 (10 items, triviaqa, context truncated to 12000 chars, empty baseline 0.0) | `scripts/eval_longbench.py --n 10 ...` -> `reports/eval-longbench-triviaqa-20261217-205019`. Truncation is a real limitation |
-| 13 | LoCoMo | measured probe | mean F1 0.0, exact match 0.0, evidence recall@10 0.425 (20 items, categories 1-4, empty baseline 0) | `scripts/eval_locomo.py --n 20 ...` -> `reports/eval-locomo-20261217-200304`. Mirrored data (MIT tag), original Snap LoCoMo, research use |
+| 13 | LoCoMo | measured probe, 3 runs | mean F1 0.0, exact match 0.0, evidence recall@10 0.425; runs identical, spread 0.00 (20 items, categories 1-4, empty baseline 0) | `scripts/eval_locomo.py --n 20 ...`; artifacts `reports/eval-locomo-20261217-200304`, `-20261218-112430`, `-112759`. Mirrored data, research use |
 | 14 | ARC-AGI | measured probe | exact match 0.0 (0/20); correct output shape 14/20; echo-input baseline 0.0 | `scripts/eval_arc_agi.py --n 20 ...` -> `reports/eval-arc-agi-20261217-194438` |
 | 15 | SWE-bench Verified | harness validated; model patch evaluated | gold: 1/1 resolved, 0 errors, 13m52s. Model patch (granite, 47-line diff): 0 resolved / 1 unresolved, 0 errors, 1m55s | gold `reports/gold.mosaic-20261217-215110.json`; model `reports/compact-mosaic__granite-4.0-h-1b.mosaic-20261217-230050.json` |
 
@@ -37,6 +37,7 @@ baseline yet.
 - ARC-Challenge: 0.725 / 0.725 / 0.725, spread 0.00.
 - HellaSwag: 0.50 / 0.50 / 0.50, spread 0.00.
 - HumanEval (n=10): 0.60 / 0.60 / 0.60, spread 0.00.
+- LoCoMo: F1 0.0 / 0.0 / 0.0, evidence recall 0.425 in all three, spread 0.00.
 - GSM8K: 0.65 / 0.65 / 0.65, spread 0.00.
 
 ## Dev metrics (105-metric harness)

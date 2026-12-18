@@ -53,7 +53,7 @@ contradictions side by side.
 |---|---|---|
 | L1 | Does a memory-augmented state beat a flat observation hash? | No bucket-accuracy gain at equal steps (so far: no gain) |
 | L2 | Does method memory beat the exact table? | **Killed 2026-12-18**: byte masks, structural masks, learned metric and slot descriptor all failed to beat exact (0.87) on held-out DoorKey episodes |
-| L3 | Does Q-learning with curiosity solve DoorKey? | 2/1000 successes so far; kill at 2000 episodes without a rising trend |
+| L3 | Does Q-learning with curiosity solve DoorKey? | **Killed 2026-12-18**: 2000 episodes, 4 successes (0.002), return windows flat at 0.0 with isolated spikes - no rising trend |
 | L4 | Does a multi-task family (DoorKey 5x5/6x6/8x8) reward compositional methods? | No transfer gain over exact |
 | L5 | Does an object-centric slot descriptor beat raw region bytes for NN? | **Killed 2026-12-18**: no accuracy gain (0.844 vs 0.841) |
 | L6 | Does the metacognitive controller improve learning progress per step? | Not better than round-robin tasks |

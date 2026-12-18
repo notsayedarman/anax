@@ -302,3 +302,9 @@ timing on a throttled laptop.
   stored as a verified Skill facet with a ledger record. 5 tests.
 - Dev metrics: `mosaic-cli measure -- CMD` fills a BenchRecord (wall time, peak RSS, peak
   VRAM) for any subprocess. VRAM is GPU-wide, so it includes other processes.
+- LoCoMo three runs folded: F1 0.0 / 0.0 / 0.0, exact match 0.0, evidence recall@10 0.425
+  in all three, spread 0.00. Six benchmarks now have three runs (MMLU, HellaSwag, PIQA,
+  ARC, GSM8K, HumanEval, LoCoMo).
+- L3 killed: DoorKey with curiosity, 2000 episodes -> 4 successes (0.002), return windows
+  flat at 0.0 with isolated spikes. No rising trend; per the design record's criterion the
+  line is closed.
