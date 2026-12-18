@@ -11,8 +11,8 @@ Status: M9/M10. Every item is known and recorded rather than hidden.
 - Senses are small frozen models: SmolVLM-256M, Whisper base, Kokoro-82M, SigLIP2, Silero VAD.
   The vision check of the drawing organ is unreliable at 256M (it misread a formula sheet
   as a document).
-- The reranker organ (Qwen3-Reranker-0.6B) loads but returns degenerate rank scores through
-  llama-embedding, so it is not in the pool.
+- The reranker organ (Qwen3-Reranker-0.6B) only works through llama-server's /v1/rerank;
+  llama-embedding's rank pooling returns degenerate scores.
 - Method-memory line is closed: four schemes (byte masks, structural masks, learned metric,
   slot descriptor) did not beat the exact transition table on DoorKey.
 - The learner is a prototype: Q-learning reaches 0.50 success on Empty-5x5 (return

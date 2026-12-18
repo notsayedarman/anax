@@ -89,10 +89,12 @@ vision, hearing, speech, JEPA and e5-small embedding all in RAM at the same time
   generator failed to start (exit 1, peak 1898 MiB). The one-heavy-thing-hot pooling rule is
   real, not theoretical.
 
-- Seven-organ pool (`reports/vram-pooled-20261218-114725`): adds Silero VAD via
-  whisper.cpp. Peak VRAM 1968 MiB, peak RAM 10401 MiB (upper bound: an ARC-AGI repeat
-  chain ran concurrently), 75 samples, all seven exits 0. PASS with ~80 MiB headroom.
-  Reranker still absent: Qwen3-Reranker-0.6B loads, but llama-embedding rank pooling gives degenerate 0.000 scores.
+- Eight-organ pool (`reports/vram-pooled-20261218-115843`): generator on GPU; vision,
+  hearing, speech, JEPA, embedding, Silero VAD and the Qwen3-Reranker-0.6B served by
+  llama-server in RAM. The rerank endpoint returns 0.998 for a relevant document and
+  0.00001 for an irrelevant one (llama-embedding's rank pooling was degenerate). Peak
+  VRAM 1967 MiB, peak RAM 10269 MiB (upper bound: an ARC-AGI repeat chain ran
+  concurrently), 102 samples, all nine processes exit 0. PASS with ~81 MiB headroom.
 - Reserve policy check (`scripts/vram_envelope.sh` with ctx 1024/2048/4096): peak VRAM
   1684 / 1694 / 1712 MiB. Context size barely matters; the weights dominate. A 512 MiB
   reserve (1536 MiB usable) is infeasible for this generator on the GPU. Measured headroom

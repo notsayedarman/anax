@@ -333,3 +333,8 @@ timing on a throttled laptop.
   `llama-embedding --pooling rank` returns degenerate 0.000 scores for every token with
   both the raw and the chat-wrapped prompt, so it is NOT added to the pool. Needs a
   rerank-capable server path or a runner fix. The seven-organ envelope stands without it.
+- Eight-organ pooled envelope (`reports/vram-pooled-20261218-115843`): adds the
+  Qwen3-Reranker-0.6B via llama-server. Rerank endpoint: 0.998 relevant vs 0.00001
+  irrelevant (llama-embedding rank pooling was degenerate). Peak VRAM 1967 MiB, all nine
+  processes exit 0, PASS (~81 MiB headroom). RAM peak 10269 MiB is an upper bound because a
+  repeat chain ran concurrently. The full selected organ slate is now in one pool.
