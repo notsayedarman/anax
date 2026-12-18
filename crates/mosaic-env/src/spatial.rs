@@ -209,6 +209,15 @@ impl SpatialMemory {
         best.map(|(p, _)| p)
     }
 
+    /// Shortest known path to the nearest cell matching `pred` (empty when
+    /// the start itself matches).
+    pub fn path_to_where(
+        &self,
+        pred: &dyn Fn(isize, isize, MapCell) -> bool,
+    ) -> Option<Vec<(isize, isize)>> {
+        self.bfs(&|x, y| self.cell(x, y).is_some_and(|c| pred(x, y, c)))
+    }
+
     /// Shortest known path to the nearest passable cell that touches
     /// unexplored space, or to the agent itself when it is already at one.
     pub fn path_to_frontier(&self) -> Option<Vec<(isize, isize)>> {
@@ -575,6 +584,16 @@ mod tests {
             Some(&(7, 7)),
             "detours around and reaches the goal"
         );
+    }
+
+    #[test]
+    fn path_to_where_pins_one_cell() {
+        let mut m = SpatialMemory::new(16, 16);
+        m.observe(0, (5, 5), &open_view(), 7, 7, 3);
+        let path = m.path_to_where(&|x, y, _| (x, y) == (8, 5)).expect("cell known");
+        assert_eq!(path.first(), Some(&(6, 5)));
+        assert_eq!(path.last(), Some(&(8, 5)));
+        assert_eq!(m.path_to_where(&|x, y, _| (x, y) == (5, 5)), Some(vec![]), "start matches");
     }
 
     #[test]

@@ -968,6 +968,9 @@ fn map_episode(
     let start_y = obs.pos.1 as isize;
     let mut reference: Option<(u8, u8, (isize, isize))> = None;
     let mut pre_steps = 0usize;
+    // Committed door cell: re-picking the nearest door every step flips
+    // between equidistant doors and wastes the budget.
+    let mut door_focus: Option<(isize, isize)> = None;
     loop {
         mem.observe(obs.direction, obs.pos, &obs.image, 7, 7, 3);
         // MiniGrid draws the carried object in the agent's own view cell:
@@ -1171,7 +1174,7 @@ fn map_episode(
                         }
                     }
                 }
-                None => match door_explore(&mem, rng) {
+                None => match door_explore(&mem, rng, &mut door_focus) {
                     Some(a) => {
                         why = "door-explore";
                         a
@@ -1291,41 +1294,58 @@ fn adjacent_ball(
 /// Prefer unexplored space behind a known unlocked door over a plain
 /// frontier: in a rooms maze the nearest frontier is often inside the current
 /// room, and crossing a door is what discovers a new room.
-fn door_explore(mem: &mosaic_env::spatial::SpatialMemory, rng: &mut mosaic_env::Rng) -> Option<u8> {
+fn door_explore(
+    mem: &mosaic_env::spatial::SpatialMemory,
+    rng: &mut mosaic_env::Rng,
+    focus: &mut Option<(isize, isize)>,
+) -> Option<u8> {
     use mosaic_env::spatial::{OBJ_DOOR, OBJ_UNSEEN};
-    let path = mem.path_to_adjacent_where(&|x, y, c| {
-        c.obj == OBJ_DOOR
-            && c.state <= 1
-            && [(1, 0), (-1, 0), (0, 1), (0, -1)]
-                .iter()
-                .any(|(dx, dy)| {
-                    mem.cell(x + dx, y + dy)
-                        .is_some_and(|n| n.obj == OBJ_UNSEEN)
-                })
-    })?;
-    match path.first() {
-        Some(&step) => Some(mem.next_action(Some(step))),
-        None => {
-            let (x, y) = mem.pos();
-            let door = [(1, 0), (-1, 0), (0, 1), (0, -1)]
-                .iter()
-                .map(|(dx, dy)| (x + dx, y + dy))
-                .find(|(nx, ny)| {
-                    mem.cell(*nx, *ny)
-                        .is_some_and(|c| c.obj == OBJ_DOOR && c.state <= 1)
-                });
-            let (fx, fy) = mosaic_env::spatial::forward(mem.dir());
-            match door {
-                Some(d) if (x + fx, y + fy) == d => {
-                    if mem.cell(d.0, d.1).unwrap().state == 0 {
-                        Some(2)
-                    } else {
-                        Some(5)
-                    }
+    // One door at a time: keep it until it is open, unreachable, or crossed.
+    if !focus.is_some_and(|p| {
+        mem.cell(p.0, p.1)
+            .is_some_and(|c| c.obj == OBJ_DOOR && c.state <= 1)
+    }) {
+        *focus = None;
+    }
+    if focus.is_none() {
+        *focus = mem
+            .path_to_where(&|x, y, c| {
+                c.obj == OBJ_DOOR
+                    && c.state <= 1
+                    && [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                        .iter()
+                        .any(|(dx, dy)| {
+                            mem.cell(x + dx, y + dy).is_some_and(|n| n.obj == OBJ_UNSEEN)
+                        })
+            })
+            .and_then(|p| p.last().copied());
+    }
+    let door = (*focus)?;
+    match mem.path_to_where(&|x, y, _| (x, y) == door) {
+        Some(path) => match path.first() {
+            Some(&step) => Some(mem.next_action(Some(step))),
+            None => {
+                // Standing on the door: enter the unexplored side, then let
+                // the next door be chosen.
+                *focus = None;
+                let (x, y) = mem.pos();
+                let unknown: Vec<(isize, isize)> = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                    .iter()
+                    .map(|(dx, dy)| (x + dx, y + dy))
+                    .filter(|(nx, ny)| {
+                        mem.cell(*nx, *ny).is_some_and(|c| c.obj == OBJ_UNSEEN)
+                    })
+                    .collect();
+                if unknown.is_empty() {
+                    Some(rng.below(7) as u8)
+                } else {
+                    Some(mem.next_action(Some(unknown[rng.below(unknown.len())])))
                 }
-                Some(d) => Some(mem.next_action(Some(d))),
-                None => Some(rng.below(7) as u8),
             }
+        },
+        None => {
+            *focus = None;
+            Some(rng.below(7) as u8)
         }
     }
 }

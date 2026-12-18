@@ -57,8 +57,10 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   0.430 vs 0.478, DoorKey-8x8 0.369 vs 0.478, LockedRoom 0.551 vs 0.403. Memory wins 2 of 5:
   no consistent gain.
 - ObstructedMaze, three seeds x thirty episodes at the environment's own step budget (latest:
-  `reports/spatial-drop-loop-20261218-214421`): map navigation 1.000 on 1Dl and 1Dlh; 0.367 on 2Dlhb-v1, 0.400 on 1Q-v1,
-  0.578 on Full-v1 (seed ranges 0.333-0.400, 0.333-0.467, 0.533-0.633). Three traced churn
+  `reports/spatial-door-focus-20261218-221553`): map navigation 1.000 on 1Dl and 1Dlh; 0.333 on 2Dlhb-v1, 0.344 on 1Q-v1,
+  0.689 on Full-v1 (seed ranges 0.233-0.467, 0.300-0.400, 0.600-0.733). Committed door
+  exploration (walk to one door cell exactly) lifted Full from 0.578; the other two are
+  within noise. Three traced churn
   bugs fixed: re-targeting dropped keys, pressing pickup while carrying another object
   (3563 failing pickups), and retrying a drop with nothing to drop (3480 blocked forward
   moves). Full rose from 0.122 to 0.578 across the fixes; 2Dlhb and 1Q gains are smaller.
