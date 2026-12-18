@@ -106,6 +106,9 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   Full-v1 (10 episodes x 3 seeds each), below the heuristic policy's 0.533 / 0.433 / 0.100.
   Reverted. The optimistic plan (doors assumed to stay open, balls and boxes unmodelled)
   leads the executor into routes it cannot follow.
+- Bounded full-mechanics planner (doors exact with matching key, pushed balls, toggled
+  boxes) consulted only when the policy stalls: 0.533 / 0.433 / 0.100, identical to the
+  heuristic on 10 episodes x 3 seeds. Reverted: the stall path did not change any episode.
 - SWE-bench Verified model patch: 0/1 resolved (gold harness: 1/1).
 
 ## Open
