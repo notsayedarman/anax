@@ -325,3 +325,7 @@ timing on a throttled laptop.
   `eval`, so every constant was pruned at arity >= 1 and rules with constants were
   unreachable. It now uses the raw expression semantics. Regression test added
   (`induces_affine_rule_with_constants`).
+- Seven-organ pooled envelope (`reports/vram-pooled-20261218-114725`): generator on GPU;
+  vision, hearing, speech, JEPA, embedding and Silero VAD in RAM. Peak VRAM 1968 MiB,
+  all seven exits 0, PASS under 2048 MiB (~80 MiB headroom). RAM peak 10401 MiB is an
+  upper bound because a repeat chain ran concurrently. Reranker still absent.
