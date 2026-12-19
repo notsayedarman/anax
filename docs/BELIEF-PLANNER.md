@@ -1,6 +1,13 @@
 # Belief-space planner over the remembered map
 
-Status: design only (MRQ entry). Not implemented. Kill criterion below.
+Status: stage 1 measured and killed. The full MCTS approximation is not built.
+
+Stage 1 (one-step information-gain action selection: descend the optimistic
+distance field to the target, preferring moves that reveal unknown cells) was
+implemented and measured on 30 episodes x 3 seeds at the environment step
+budget: 2Dlhb 0.211, 1Q 0.233, Full 0.433, against 0.367 / 0.422 / 0.678. It
+fails the kill criterion and was reverted. The full MCTS approximation is not
+attempted on this evidence.
 Owner: W6 (experience, creative and agent loops).
 
 ## Question

@@ -67,7 +67,9 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   0.333 and 1Q from 0.344. Three traced churn fixes and committed door exploration took
   Full from 0.122 to its current level. Earlier 400-step caps cut episodes short, and the
   ten-episode means were optimistic. A route-cycle door blacklist was worse overall
-  (0.344 / 0.445 / 0.433) and was reverted.
+  (0.344 / 0.445 / 0.433) and was reverted. Stage 1 of the belief planner (one-step
+  information-gain action selection) was also worse (0.211 / 0.233 / 0.433) and was killed
+  per its own criterion (`docs/BELIEF-PLANNER.md`).
 - Failure classification at the environment step budget, 90 episodes per env
   (`reports/spatial-failure-modes-budget-20261218-212154`): every failed multi-room episode
   is an exploration gap (the mission target was never seen); execution gaps are zero
