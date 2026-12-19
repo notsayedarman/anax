@@ -189,6 +189,35 @@ stretch, wave. Intensity scales cooldowns. Seeded RNG per session. No backend ca
 - The 3D fidelity is limited by the procedural model: the palette, silhouette and accessories
   follow the reference; the face is stylized, not a portrait match.
 
+## Settled at the builder check (my calls, correctable)
+
+- **Overlay target on this machine.** Hyprland native Wayland first, with the XWayland
+  fallback implemented and tested if feasible. Always-on-top on Hyprland uses compositor
+  rules; click-through uses the input region where supported. GNOME limits stay documented.
+- **One window per monitor.** Character canvas and chat/settings panels are layered HTML in
+  the same transparent webview. Separate panel windows are a later change.
+- **Cursor position on Wayland.** `hyprctl cursorpos` when the compositor provides it
+  (Hyprland here), else eye/head tracking only while the pointer is over the window.
+- **Platform code.** Linux implementation now; Windows and macOS overlay code stays behind
+  `cfg` stubs with a documented design and limits, never claimed as tested.
+- **Input mode.** Interactive by default. Click-through is opt-in from the context menu and
+  a global shortcut (Tauri global-shortcut plugin), with a tray icon as the escape hatch.
+- **Voice scope.** v1 captures the microphone with the browser WebAudio API (frontend),
+  draws the waveform, plays audio, and drives lip sync from the analyser. Speech-to-text and
+  text-to-speech go through adapters to the existing `sense --kind hearing|speech` commands
+  when the backend is available; offline degrades to typed chat. No new voice backend.
+
+## Open questions for the user
+
+1. **Which existing backend serves the companion's chat?** The workspace has `mosaic-cli
+   ask` (numeric methods against a Mind Image), `sense --kind text` (one-shot llama-cli),
+   `plan` (task agent), and a configured OpenAI-compatible endpoint, but no streaming
+   conversational endpoint. Default proposal: the `CompanionTransport` adapter with two
+   implementations, OpenAI-compatible HTTP when configured, else `sense --kind text`
+   one-shot, both behind the same interface so streaming is added later without rework.
+2. **Should the companion speak through the existing Kokoro speech path in v1**, or is
+   typed chat with lip sync on recorded/streamed audio enough?
+
 ## Milestones
 
 1. Scaffold `apps/companion` (Tauri 2 + React + Three.js), overlay window, transparent desktop.
