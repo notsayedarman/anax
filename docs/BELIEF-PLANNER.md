@@ -1,6 +1,7 @@
 # Belief-space planner over the remembered map
 
-Status: stage 1 measured and killed. The full MCTS approximation is not built.
+Status: stage 1 killed; stage 2 (flat Monte Carlo action selection) implemented and
+passing its kill criterion (0.422 / 0.422 / 0.722 vs 0.367 / 0.422 / 0.678).
 
 Stage 1 (one-step information-gain action selection: descend the optimistic
 distance field to the target, preferring moves that reveal unknown cells) was

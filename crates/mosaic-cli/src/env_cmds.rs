@@ -1303,6 +1303,18 @@ impl mosaic_core::agent_loop::Policy<MiniGridEnv> for MapPolicy {
                 self.drop_avoid = true;
             }
         }
+        // Stuck with nothing new learned: let the Monte Carlo approximation
+        // choose instead of a random action.
+        if self.idle > 20 {
+            self.idle = 0;
+            if let Some(a) =
+                self.mem
+                    .mcts_action(&|_, _, c| is_target(c), key_color, &mut self.rng, 60, 20)
+            {
+                action = a;
+                why = "mcts";
+            }
+        }
         if self.trace {
             let tgt_step = self
                 .mem
@@ -1312,8 +1324,9 @@ impl mosaic_core::agent_loop::Policy<MiniGridEnv> for MapPolicy {
             let (fx, fy) = mosaic_env::spatial::forward(self.mem.dir());
             let front = self.mem.cell(self.mem.pos().0 + fx, self.mem.pos().1 + fy);
             eprintln!(
-                "step={} pos={:?} dir={} target={target:?} key={key_color:?} carry={carrying:?} drop={} reloc={:?} tgt_step={tgt_step:?} frontier={frontier:?} focus={:?} front={front:?} want={want:?} why={why} action={action}",
+                "step={} idle={} pos={:?} dir={} target={target:?} key={key_color:?} carry={carrying:?} drop={} reloc={:?} tgt_step={tgt_step:?} frontier={frontier:?} focus={:?} front={front:?} want={want:?} why={why} action={action}",
                 self.steps,
+                self.idle,
                 self.mem.pos(),
                 self.mem.dir(),
                 self.drop_pending,

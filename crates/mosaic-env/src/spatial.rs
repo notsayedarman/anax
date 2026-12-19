@@ -209,6 +209,208 @@ impl SpatialMemory {
         best.map(|(p, _)| p)
     }
 
+    /// Flat Monte Carlo action choice over the remembered map. Each primitive
+    /// action is followed by random rollouts in an optimistic determinization:
+    /// unknown cells are free and reveal information, locked doors open with a
+    /// matching carried key, balls are pushed and boxes revealed. The score is
+    /// target progress plus expected information gain.
+    pub fn mcts_action(
+        &self,
+        target: &dyn Fn(isize, isize, MapCell) -> bool,
+        carried: Option<u8>,
+        rng: &mut crate::Rng,
+        rollouts: usize,
+        depth: usize,
+    ) -> Option<u8> {
+        use std::collections::BTreeSet;
+        let mut locks: Vec<(isize, isize, u8)> = Vec::new();
+        let mut boxes: Vec<(isize, isize)> = Vec::new();
+        let mut targets: Vec<(isize, isize)> = Vec::new();
+        for x in 0..self.width as isize {
+            for y in 0..self.height as isize {
+                let c = self.cells[x as usize * self.height + y as usize];
+                match c.obj {
+                    OBJ_DOOR if c.state == 2 && locks.len() < 64 => locks.push((x, y, c.color)),
+                    OBJ_BOX if boxes.len() < 64 => boxes.push((x, y)),
+                    _ => {}
+                }
+                if c.obj != OBJ_UNSEEN && target(x, y, c) {
+                    targets.push((x, y));
+                }
+            }
+        }
+        if targets.is_empty() {
+            // The mission object is not known yet: explore instead, valuing
+            // frontier cells as targets.
+            for x in 0..self.width as isize {
+                for y in 0..self.height as isize {
+                    if self.passable(x, y)
+                        && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(dx, dy)| {
+                            self.cell(x + dx, y + dy)
+                                .is_some_and(|c| c.obj == OBJ_UNSEEN)
+                        })
+                    {
+                        targets.push((x, y));
+                    }
+                }
+            }
+        }
+        if targets.is_empty() {
+            return None;
+        }
+        let goal = |x: isize, y: isize| {
+            targets
+                .iter()
+                .any(|(tx, ty)| (x - tx).abs() + (y - ty).abs() <= 1)
+        };
+        let near = |x: isize, y: isize| {
+            targets
+                .iter()
+                .map(|(tx, ty)| (x - tx).abs() + (y - ty).abs())
+                .min()
+                .unwrap_or(0) as f32
+        };
+        let lock_at = |p: (isize, isize)| locks.iter().position(|l| (l.0, l.1) == p);
+        let box_at = |p: (isize, isize)| boxes.iter().position(|b| *b == p);
+        // One rollout from (cell, dir, carried code, opened locks, revealed boxes).
+        let rollout =
+            |start: ((isize, isize), u8, u16, u64, u64), rng: &mut crate::Rng| -> f32 {
+                let ((mut x, mut y), mut dir, mut carried, mut opened, mut revealed) = start;
+                let mut gained: BTreeSet<(isize, isize)> = BTreeSet::new();
+                let mut score = 0.0f32;
+                for _ in 0..depth {
+                    if goal(x, y) {
+                        score += 10.0;
+                        break;
+                    }
+                    match rng.below(7) as u8 {
+                        0 => dir = (dir + 3) % 4,
+                        1 => dir = (dir + 1) % 4,
+                        2 => {
+                            let (fx, fy) = forward(dir);
+                            let n = (x + fx, y + fy);
+                            let Some(c) = self.cell(n.0, n.1) else { continue };
+                            match c.obj {
+                                OBJ_UNSEEN => {} // optimistic: free to enter
+                                OBJ_WALL => continue,
+                                OBJ_DOOR => {
+                                    if let Some(i) = lock_at(n) {
+                                        let bit = 1u64 << i;
+                                        if c.state == 2
+                                            && opened & bit == 0
+                                            && carried != c.color as u16 + 1
+                                        {
+                                            continue;
+                                        }
+                                        opened |= bit;
+                                    }
+                                }
+                                OBJ_BALL => {
+                                    let n2 = (n.0 + fx, n.1 + fy);
+                                    if !self
+                                        .cell(n2.0, n2.1)
+                                        .is_some_and(|c2| c2.obj == OBJ_BALL)
+                                    {
+                                        // optimistic push
+                                    } else {
+                                        continue;
+                                    }
+                                }
+                                OBJ_BOX => {
+                                    if let Some(i) = box_at(n) {
+                                        let bit = 1u64 << i;
+                                        if revealed & bit == 0 {
+                                            revealed |= bit;
+                                            continue;
+                                        }
+                                    }
+                                }
+                                _ if !self.passable(n.0, n.1) => continue,
+                                _ => {}
+                            }
+                            (x, y) = n;
+                            for dx in -2..=2isize {
+                                for dy in -2..=2isize {
+                                    let q = (x + dx, y + dy);
+                                    if !gained.contains(&q)
+                                        && self.cell(q.0, q.1).is_some_and(|c| c.obj == OBJ_UNSEEN)
+                                    {
+                                        gained.insert(q);
+                                        score += 1.0;
+                                    }
+                                }
+                            }
+                            score -= 0.2 * near(x, y);
+                        }
+                        3 => {
+                            let (fx, fy) = forward(dir);
+                            if let Some(c) = self.cell(x + fx, y + fy) {
+                                if c.obj == OBJ_KEY && carried == 0 {
+                                    carried = c.color as u16 + 1;
+                                } else if c.obj == OBJ_BOX
+                                    && let Some(i) = box_at((x + fx, y + fy))
+                                {
+                                    revealed |= 1u64 << i;
+                                }
+                            }
+                        }
+                        4 => carried = 0,
+                        5 => {
+                            let (fx, fy) = forward(dir);
+                            let n = (x + fx, y + fy);
+                            if let Some(c) = self.cell(n.0, n.1) {
+                                if c.obj == OBJ_DOOR {
+                                    if let Some(i) = lock_at(n) {
+                                        let bit = 1u64 << i;
+                                        if c.state == 2 && carried == c.color as u16 + 1 {
+                                            opened |= bit;
+                                        }
+                                    }
+                                } else if c.obj == OBJ_BOX
+                                    && let Some(i) = box_at(n)
+                                {
+                                    revealed |= 1u64 << i;
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                score
+            };
+        let start = (
+            self.pos,
+            self.dir,
+            carried.map(|c| c as u16 + 1).unwrap_or(0),
+            0u64,
+            0u64,
+        );
+        let mut best = (0u8, f32::MIN);
+        for a in 0..3u8 {
+            let mut total = 0.0f32;
+            for _ in 0..(rollouts / 3).max(1) {
+                let mut sim = start;
+                match a {
+                    0 => sim.1 = (sim.1 + 3) % 4,
+                    1 => sim.1 = (sim.1 + 1) % 4,
+                    _ => {
+                        let (fx, fy) = forward(sim.1);
+                        let n = (sim.0.0 + fx, sim.0.1 + fy);
+                        if self.cell(n.0, n.1).is_some_and(|c| c.obj == OBJ_WALL) {
+                            continue;
+                        }
+                        sim.0 = n;
+                    }
+                }
+                total += rollout(sim, rng);
+            }
+            if total > best.1 {
+                best = (a, total);
+            }
+        }
+        Some(best.0)
+    }
+
     /// Shortest known path to the nearest cell matching `pred` (empty when
     /// the start itself matches).
     pub fn path_to_where(
@@ -612,6 +814,23 @@ mod tests {
             Some(&(7, 7)),
             "detours around and reaches the goal"
         );
+    }
+
+    #[test]
+    fn mcts_action_is_bounded_and_needs_a_target() {
+        let mut m = SpatialMemory::new(16, 16);
+        let mut img = open_view();
+        put(&mut img, 5, 4, OBJ_GOAL, 0);
+        m.observe(0, (5, 5), &img, 7, 7, 3);
+        let mut rng = crate::Rng::new(3);
+        let target = |_: isize, _: isize, c: MapCell| c.obj == OBJ_GOAL;
+        for _ in 0..5 {
+            let a = m.mcts_action(&target, None, &mut rng, 30, 10).unwrap();
+            assert!(a < 3, "only turn/move actions: {a}");
+        }
+        // Without a known mission target it explores: frontier cells are targets.
+        let a = m.mcts_action(&|_, _, _| false, None, &mut rng, 30, 10).unwrap();
+        assert!(a < 3);
     }
 
     #[test]

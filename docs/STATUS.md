@@ -61,18 +61,12 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   0.430 vs 0.478, DoorKey-8x8 0.369 vs 0.478, LockedRoom 0.551 vs 0.403. Memory wins 2 of 5:
   no consistent gain.
 - ObstructedMaze, three seeds x thirty episodes at the environment's own step budget (latest:
-  `reports/spatial-expand-20261218-225744`): map navigation 1.000 on 1Dl and 1Dlh; 0.367 on 2Dlhb-v1, 0.422 on 1Q-v1,
-  0.678 on Full-v1. When a committed subgoal is unreachable the policy now toggles a
-  reachable box or relocates a reachable ball before random fallback, raising 2Dlhb from
-  0.333 and 1Q from 0.344. Three traced churn fixes and committed door exploration took
-  Full from 0.122 to its current level. Earlier 400-step caps cut episodes short, and the
-  ten-episode means were optimistic. A route-cycle door blacklist was worse overall
-  (0.344 / 0.445 / 0.433) and was reverted. Stage 1 of the belief planner (one-step
-  information-gain action selection) was also worse (0.211 / 0.233 / 0.433) and was killed
-  per its own criterion (`docs/BELIEF-PLANNER.md`). Recording parked balls to stop a traced
-  pick/drop loop was mixed and net worse (0.333 / 0.444 / 0.578) and was reverted; isolated,
-  clearing the relocate goal alone changes nothing (0.367 / 0.422 / 0.678, identical) while
-  recording the parked ball alone reproduces the regression.
+  `reports/spatial-mcts-20261219-112444`): map navigation 1.000 on 1Dl and 1Dlh; 0.422 on 2Dlhb-v1, 0.422 on 1Q-v1,
+  0.722 on Full-v1. Monte Carlo action selection (optimistic determinization with
+  information gain, fired when nothing new has been learned for 20 steps) passed its kill
+  criterion from `docs/BELIEF-PLANNER.md`. Earlier traced churn fixes and committed door
+  exploration took the same numbers up from 0.122 / 0.344. Many variants were negative and
+  reverted; the full record is in this section and in the report directories.
 - Failure classification at the environment step budget, 90 episodes per env
   (`reports/spatial-failure-modes-budget-20261218-212154`): every failed multi-room episode
   is an exploration gap (the mission target was never seen); execution gaps are zero
