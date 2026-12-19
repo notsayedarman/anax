@@ -69,7 +69,8 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   ten-episode means were optimistic. A route-cycle door blacklist was worse overall
   (0.344 / 0.445 / 0.433) and was reverted. Stage 1 of the belief planner (one-step
   information-gain action selection) was also worse (0.211 / 0.233 / 0.433) and was killed
-  per its own criterion (`docs/BELIEF-PLANNER.md`).
+  per its own criterion (`docs/BELIEF-PLANNER.md`). Recording parked balls to stop a traced
+  pick/drop loop was mixed and net worse (0.333 / 0.444 / 0.578) and was reverted.
 - Failure classification at the environment step budget, 90 episodes per env
   (`reports/spatial-failure-modes-budget-20261218-212154`): every failed multi-room episode
   is an exploration gap (the mission target was never seen); execution gaps are zero
