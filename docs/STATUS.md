@@ -119,7 +119,9 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   view descriptor gives the same zeros. No evidence the map helps a tabular learner. Map
   distance as a shaping potential (`--shaping map`) also gives 0 successes, including 1000
   episodes on one seed. Linear function approximation over the same map and object
-  descriptors: 0 successes in 1000 episodes x 3 seeds each.
+  descriptors: 0 successes in 1000 episodes x 3 seeds each. REINFORCE with a softmax
+  linear policy over the map descriptor plus map shaping: 0 successes in 300 episodes x 3
+  seeds and in 1000 episodes on one seed.
 - A* planner over (cell, carried key) driving the subgoal choice: 0.000 on 2Dlhb-v1, 1Q-v1 and
   Full-v1 (10 episodes x 3 seeds each), below the heuristic policy's 0.533 / 0.433 / 0.100.
   Reverted. The optimistic plan (doors assumed to stay open, balls and boxes unmodelled)

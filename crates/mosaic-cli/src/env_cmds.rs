@@ -510,6 +510,7 @@ pub(crate) fn learn_cmd(args: &[String]) {
     };
     const ACTIONS: usize = 7;
     let linear = args.iter().any(|a| a == "--linear");
+    let pg = args.iter().any(|a| a == "--pg");
     let features = |state: &[u8]| -> Vec<f32> {
         let mut f: Vec<f32> = state.iter().map(|b| *b as f32 / 255.0).collect();
         f.push(1.0);
@@ -526,6 +527,9 @@ pub(crate) fn learn_cmd(args: &[String]) {
     ))
     .len();
     let mut lq = LinearQ::new(n_features, ACTIONS, alpha, gamma);
+    let mut policy = mosaic_env::policy_gradient::SoftmaxPolicy::new(n_features, ACTIONS, 0.01);
+    // (features, action, shaped reward) of the current episode.
+    let mut trajectory: Vec<(Vec<f32>, u8, f32)> = Vec::new();
     let mut rng = Rng::new(seed);
     let curiosity: f32 = flag(args, "--curiosity")
         .and_then(|v| v.parse().ok())
@@ -555,7 +559,9 @@ pub(crate) fn learn_cmd(args: &[String]) {
             let s = desc_hash(&state);
             let feats = features(&state);
             let explore = (rng.next_u64() as f64) / (u64::MAX as f64) < epsilon;
-            let a = if explore {
+            let a = if pg {
+                policy.sample(&feats, &mut rng)
+            } else if explore {
                 rng.below(ACTIONS) as u8
             } else if linear {
                 lq.best_action(&feats, ACTIONS)
@@ -588,7 +594,9 @@ pub(crate) fn learn_cmd(args: &[String]) {
             } else {
                 0.0
             };
-            if linear {
+            if pg {
+                trajectory.push((feats.clone(), a, shaped + bonus));
+            } else if linear {
                 let next_feats = features(&next);
                 lq.update(&feats, a, shaped + bonus, next_state.map(|_| next_feats.as_slice()), ACTIONS);
             } else {
@@ -602,6 +610,14 @@ pub(crate) fn learn_cmd(args: &[String]) {
                     successes += 1;
                 }
                 break;
+            }
+        }
+        if pg {
+            // REINFORCE: discounted return to go, newest first.
+            let mut g = 0.0f32;
+            for (feats, a, r) in trajectory.drain(..).rev() {
+                g = r + gamma * g;
+                policy.update(&feats, a, g);
             }
         }
         progress.push(ret);
