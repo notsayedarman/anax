@@ -1,0 +1,73 @@
+.glass-panel {
+  position: relative;
+  padding: 22px 24px 18px;
+  color: #eaf6ff;
+  background: linear-gradient(150deg, rgba(120, 200, 255, 0.16), rgba(20, 60, 140, 0.3) 55%, rgba(10, 30, 80, 0.34));
+  border: 1px solid rgba(150, 210, 255, 0.45);
+  border-radius: 16px;
+  box-shadow:
+    0 0 0 1px rgba(230, 200, 120, 0.35) inset,
+    0 18px 60px rgba(0, 20, 60, 0.55),
+    0 0 40px rgba(110, 200, 255, 0.18);
+  backdrop-filter: blur(14px);
+}
+
+.gold-frame {
+  position: absolute;
+  inset: 7px;
+  border: 1px solid rgba(235, 205, 130, 0.55);
+  border-radius: 12px;
+  pointer-events: none;
+}
+
+.glass-title {
+  margin: 2px 0 14px;
+  text-align: center;
+  font-size: 15px;
+  letter-spacing: 0.28em;
+  font-weight: 500;
+  color: #ffe9b8;
+  text-transform: uppercase;
+  text-shadow: 0 0 14px rgba(255, 220, 140, 0.35);
+}
+
+.crystal-emblem {
+  width: 46px;
+  height: 46px;
+  filter: drop-shadow(0 0 12px rgba(120, 220, 255, 0.8));
+}
+
+.status-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 7px 0;
+  font-size: 13.5px;
+}
+
+.status-row .k {
+  color: rgba(210, 232, 255, 0.72);
+  font-style: italic;
+}
+
+.status-row .v {
+  color: #ffffff;
+  text-shadow: 0 0 10px rgba(140, 220, 255, 0.5);
+}
+
+.bar {
+  height: 7px;
+  border-radius: 5px;
+  margin: 4px 0 9px;
+  background: rgba(10, 40, 90, 0.6);
+  border: 1px solid rgba(120, 190, 255, 0.35);
+  overflow: hidden;
+}
+
+.bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #59c9ff, #b7f0ff);
+  box-shadow: 0 0 12px rgba(110, 220, 255, 0.9);
+}
