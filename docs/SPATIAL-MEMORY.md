@@ -35,11 +35,12 @@ On top of the map:
 | task | result |
 |---|---|
 | Empty, DoorKey-5x5/8x8, MultiRoom, LockedRoom, ObstructedMaze-1Dl/1Dlh, MemoryS13/S17Random | navigation 1.000 |
-| ObstructedMaze-2Dlhb / 1Q / Full | 0.533 / 0.433 / 0.100 |
+| ObstructedMaze-2Dlhb / 1Q / Full (30 episodes x 3 seeds, env step budget) | 0.367 / 0.422 / 0.678 |
 | Mind Image save/reload | identical cells, pose, descriptor, goal path; `image verify` PASS |
 | Cross-process resume | same outcome, 2-4 fewer steps on successful episodes |
-| Descriptor vs equal-byte view descriptor | no consistent gain (3 of 7 envs; extension and all-object variants also negative) |
-| Tabular Q with map state or map shaping | 0 successes |
+| Core agent loop | `mosaic-core::agent_loop` drives the map policy; behavior-preserving |
+| Descriptor vs view descriptor (4 designs) | no consistent gain in any |
+| Learners (tabular Q, linear Q, REINFORCE) | 0 successes each |
 
 ## Reproduce
 
@@ -55,7 +56,7 @@ cargo test -p mosaic-env
 
 - The map is per-episode working memory; persistence is checkpointing, not
   lifelong learning.
-- Multi-room mazes are partially solved (0.1-0.53), not solved.
+- Multi-room mazes are partially solved (0.37-0.68), not solved.
 - The memory descriptor does not beat the view descriptor as a prediction
   state; the evidence says the map helps navigation, not representation.
 - Exact planning over full mechanics is intractable here (state space about
