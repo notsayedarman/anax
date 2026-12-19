@@ -36,6 +36,7 @@ baseline yet.
 |---|---|---|---|
 | SVAMP (maths word problems) | measured probe, 3 runs | 0.825 (33/40, 0-shot, 256 new tokens); runs identical, spread 0.00 | `scripts/repeat_probe.sh 3 ... eval_mcq.py --benchmark svamp --n 40`; first artifact `reports/eval-svamp-20261218-142529` |
 | Arithmetic battery through the Mind Image | measured | 300/300 exact: small ints, large ints, negatives, decimals (75 each) | `ask` on `mind-nemotron.mosaic`; method `(add v0 v1)` |
+| 2D spatial memory (MiniGrid) | measured probe, 3 seeds x 30 episodes | single-room navigation 1.000; multi-room ObstructedMaze 2Dlhb 0.367, 1Q 0.422, Full 0.678; descriptor designs 4, all without consistent gain; learners 3 families, 0 successes | `mosaic-cli map ...`; artifacts `reports/spatial-expand-20261218-225744` and later; summary `docs/SPATIAL-MEMORY.md` |
 
 ## Seeded repeats
 
