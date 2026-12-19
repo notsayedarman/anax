@@ -1,3 +1,4 @@
 [workspace]
 resolver = "2"
 members = ["crates/mosaic-core", "crates/mosaic-cli", "crates/mosaic-kv", "crates/mosaic-env"]
+exclude = ["apps/companion/src-tauri"]
