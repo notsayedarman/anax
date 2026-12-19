@@ -84,10 +84,8 @@ pub fn primitive_egocentric(dx: i32, dy: i32) -> u8 {
         2 // forward
     } else if right > 0 {
         1 // turn right
-    } else if right < 0 {
-        0 // turn left
     } else {
-        0 // target behind: turn
+        0 // turn left, or target behind: turn
     }
 }
 

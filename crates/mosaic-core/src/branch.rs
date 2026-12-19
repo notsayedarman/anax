@@ -6,16 +6,15 @@
 //! snapshotted read-only, rolled back, and evicted. Writes to one branch are
 //! invisible to the base and to sibling branches.
 
-use crate::image::{Facet, Identity, LedgerRecord, MindImage};
+use crate::image::{Facet, Identity, MindImage};
 use std::collections::BTreeMap;
 
-/// One memory branch: overlay facets and its own ledger on top of the base.
+/// One memory branch: overlay facets on top of the base.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Branch {
     pub id: String,
     pub parent: Option<String>,
     pub overlay: BTreeMap<String, Vec<Facet>>,
-    pub ledger: Vec<LedgerRecord>,
     pub read_only: bool,
 }
 
@@ -59,10 +58,10 @@ impl BranchStore {
         if self.branches.contains_key(&id) {
             return Err(BranchError::AlreadyExists(id));
         }
-        if let Some(p) = &parent {
-            if !self.branches.contains_key(p) {
-                return Err(BranchError::Unknown(p.clone()));
-            }
+        if let Some(p) = &parent
+            && !self.branches.contains_key(p)
+        {
+            return Err(BranchError::Unknown(p.clone()));
         }
         self.branches.insert(
             id.clone(),
@@ -70,7 +69,6 @@ impl BranchStore {
                 id,
                 parent,
                 overlay: BTreeMap::new(),
-                ledger: Vec::new(),
                 read_only: false,
             },
         );
@@ -110,7 +108,6 @@ impl BranchStore {
             return Err(BranchError::ReadOnly(id.into()));
         }
         b.overlay.clear();
-        b.ledger.clear();
         Ok(())
     }
 
@@ -182,7 +179,7 @@ mod tests {
         s.fork("b", None).unwrap();
         s.write("a", "beliefs", facet(1, "x")).unwrap();
         assert_eq!(s.view("a").unwrap()["beliefs"].len(), 1);
-        assert!(s.view("b").unwrap().get("beliefs").is_none());
+        assert!(!s.view("b").unwrap().contains_key("beliefs"));
         assert!(s.base().compartments.is_empty());
     }
 

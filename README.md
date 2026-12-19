@@ -4,7 +4,7 @@ A portable, versioned mind: a fixed Runtime loads a Mind Image (`.mosaic`), host
 organ models on local GPU and CPU, assimilates datasets into verified hierarchical methods, and
 grows by memory. Project name: Mosaic Runtime.
 
-Status: M1-M8 in progress, M9-M10 open. See `GOAL.md` for the contract,
+Status: M11 in progress; M9 (2 GiB envelope) and M10 (paper) are partial. See `GOAL.md` for the contract,
 `docs/DECISIONS.md` for resolved decisions and `docs/MILESTONES.md` for evidence.
 Setup: `docs/SETUP.md`. Limits: `docs/LIMITATIONS.md`. Benchmarks: `docs/BENCHMARKS.md`.
 
@@ -26,8 +26,8 @@ cargo test --workspace
 # Readiness report: OS, CPU, RAM, GPU, models, runner.
 cargo run -p mosaic-cli -- doctor
 
-# VRAM admission against the 2048 MiB budget with a 512 MiB reserve.
-cargo run -p mosaic-cli -- budget --required-mib 1200 --reserve-mib 512
+# VRAM admission against the 2048 MiB budget with the 64 MiB default reserve.
+cargo run -p mosaic-cli -- budget --required-mib 1200 --reserve-mib 64
 
 # Mind Image: create, inspect, reload-verify.
 cargo run -p mosaic-cli -- image init /tmp/mind.mosaic

@@ -448,12 +448,12 @@ pub(crate) fn methods_cmd(args: &[String]) {
         mn as f32 / steps as f32
     );
     println!(
-        "nn(k=1): n={kn} acc={:?} coverage={:.3}",
+        "nn(k={nn_k}): n={kn} acc={:?} coverage={:.3}",
         ratio(kc, kn),
         kn as f32 / steps as f32
     );
     println!(
-        "nn_weighted(k=1): n={wn} acc={:?} coverage={:.3}",
+        "nn_weighted(k={nn_k}): n={wn} acc={:?} coverage={:.3}",
         ratio(wc, wn),
         wn as f32 / steps as f32
     );

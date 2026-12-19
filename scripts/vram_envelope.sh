@@ -31,10 +31,12 @@ while kill -0 "$PID" 2>/dev/null; do
   SUM=$((SUM + U)); N=$((N + 1))
   sleep 0.2
 done
-wait "$PID"; RC=$?
+wait "$PID" || RC=$?
+RC=${RC:-0}
 MEAN=$((N > 0 ? SUM / N : 0))
 echo "peak_vram_mib=$MAX mean_vram_mib=$MEAN samples=$N exit=$RC" | tee -a "$OUT/protocol.txt"
-if [ "$MAX" -gt 2048 ]; then echo "FAIL: peak exceeds 2048 MiB"; exit 1; fi
-echo "PASS: peak $MAX MiB <= 2048 MiB"
 tail -n 5 "$OUT/run.txt"
+if [ "$MAX" -gt 2048 ]; then echo "FAIL: peak exceeds 2048 MiB"; exit 1; fi
+if [ "$RC" -ne 0 ]; then echo "FAIL: runner exited $RC"; exit 1; fi
+echo "PASS: peak $MAX MiB <= 2048 MiB and runner exited 0"
 echo "raw: $OUT"

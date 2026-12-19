@@ -21,4 +21,13 @@ describe("glass ui", () => {
     render(<StatusBar label="Memory" value={49} max={100} />);
     expect(screen.getByText("49%")).toBeTruthy();
   });
+
+  it("clamps out-of-range values for display and ARIA", () => {
+    const { rerender } = render(<StatusBar label="Over" value={150} max={100} />);
+    expect(screen.getByText("100%")).toBeTruthy();
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("100");
+    rerender(<StatusBar label="Under" value={-5} max={100} />);
+    expect(screen.getByText("0%")).toBeTruthy();
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("0");
+  });
 });

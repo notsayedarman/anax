@@ -64,6 +64,11 @@ RC8=0; wait "$P8" || RC8=$?
 RC9=0; wait "$P9" || RC9=$?
 
 echo "peak_vram_mib=$MAXV peak_ram_used_mib=$MAXUSED samples=$N exits=$RC1/$RC2/$RC3/$RC4/$RC5/$RC6/$RC7/$RC8/$RC9" | tee -a "$OUT/protocol.txt"
-if [ "$MAXV" -gt 2048 ]; then echo "FAIL: pooled VRAM peak exceeds 2048 MiB"; exit 1; else echo "PASS: pooled VRAM peak $MAXV MiB <= 2048 MiB"; fi
+if [ "$MAXV" -gt 2048 ]; then echo "FAIL: pooled VRAM peak exceeds 2048 MiB"; exit 1; fi
+if [ "$RC1$RC2$RC3$RC4$RC5$RC6$RC7$RC8$RC9" != "000000000" ]; then
+  echo "FAIL: an organ exited nonzero ($RC1/$RC2/$RC3/$RC4/$RC5/$RC6/$RC7/$RC8/$RC9)"
+  exit 1
+fi
+echo "PASS: pooled VRAM peak $MAXV MiB <= 2048 MiB and every organ exited 0"
 tail -n 2 "$OUT/generator.txt"; tail -n 2 "$OUT/vision.txt"
 echo "raw: $OUT"

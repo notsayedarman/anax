@@ -23,6 +23,26 @@ SANDBOX = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "
 TIMEOUT_S = 10
 
 
+def continuation(raw, prompt):
+    """Only the model's continuation: drop the banner and the echoed prompt.
+
+    llama-cli prints its ASCII banner on stdout before anything else, then
+    echoes the prompt after "> ". Everything after the prompt up to the next
+    prompt/perf marker is the completion.
+    """
+    tail = raw
+    for needle in (prompt, prompt.rstrip()):
+        i = raw.find(needle)
+        if i != -1:
+            tail = raw[i + len(needle):]
+            break
+    for marker in ("\n[ Prompt:", "\n> ", "\nExiting..."):
+        j = tail.find(marker)
+        if j != -1:
+            tail = tail[:j]
+    return tail
+
+
 def extract_code(raw, prompt):
     text = raw
     m = re.search(r"```(?:python)?\n(.*?)```", text, re.S)
@@ -86,7 +106,7 @@ def main():
             out = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
             elapsed_ms = round((time.monotonic() - t0) * 1000)
             raw = out.stdout + out.stderr
-            solution = extract_code(raw, prompt) + "\n" + ex["test"] + f"\ncheck({ex['entry_point']})\n"
+            solution = extract_code(continuation(raw, prompt), prompt) + "\n" + ex["test"] + f"\ncheck({ex['entry_point']})\n"
             ok, detail = run_sandboxed(solution)
             base_code = prompt + "\n" + ex["test"] + f"\ncheck({ex['entry_point']})\n"
             base_ok, _ = run_sandboxed(base_code)

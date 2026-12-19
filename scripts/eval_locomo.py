@@ -20,7 +20,7 @@ import re
 import subprocess
 import time
 
-from common import f1, normalize
+from common import clean_output, f1, normalize
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_LLAMA = os.path.join(ROOT, "tools/llama.cpp/build/bin/llama-cli")
@@ -93,8 +93,8 @@ def main():
             t0 = time.monotonic()
             out = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
             elapsed_ms = round((time.monotonic() - t0) * 1000)
-            lines = (out.stdout + out.stderr).strip().splitlines()
-            pred = lines[0].strip() if lines else ""
+            # llama-cli prints its banner on stdout; keep the answer, not the noise.
+            pred = clean_output(out.stdout + out.stderr)
             gold = q["answer"]
             score = f1(pred, gold)
             em = float(normalize(pred) == normalize(gold))

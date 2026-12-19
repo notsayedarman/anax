@@ -4,8 +4,9 @@ Status: M9/M10. Every item is known and recorded rather than hidden.
 
 ## Capability
 
-- Method induction is numeric-expression only (`+ - * /`, variables, constants). Text methods,
-  string transformations and multi-step procedures are not implemented.
+- Method induction covers numeric expressions and a v0 set of text transforms
+  (`crates/mosaic-core/src/text.rs`). Richer text methods, string transformations and
+  multi-step procedures are not implemented.
 - The generator is a 1.46B local organ (granite-4.0-h-1b Q4). It is English-centric and weak
   on reasoning: MMLU 0.40, PIQA 0.475, HellaSwag 0.50. It is not a frontier model.
 - Senses are small frozen models: SmolVLM-256M, Whisper base, Kokoro-82M, SigLIP2, Silero VAD.

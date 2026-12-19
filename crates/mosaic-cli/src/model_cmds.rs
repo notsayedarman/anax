@@ -1,6 +1,11 @@
 use crate::flag;
 use std::process::Command;
 
+/// Cut to at most `max_chars` characters, never inside a UTF-8 sequence.
+fn clip(s: &str, max_chars: usize) -> String {
+    s.chars().take(max_chars).collect()
+}
+
 pub(crate) fn gguf_cmd(args: &[String]) {
     use mosaic_core::gguf::{Gguf, MetaValue};
     let path = flag(args, "--path").unwrap_or_else(|| {
@@ -26,7 +31,7 @@ pub(crate) fn gguf_cmd(args: &[String]) {
             MetaValue::Str(s) => s.clone(),
             other => format!("{other:?}"),
         };
-        println!("  {k} = {}", &s[..s.len().min(120)]);
+        println!("  {k} = {}", clip(&s, 120));
     }
     for t in &g.tensors {
         println!("  tensor {} {:?} {}", t.name, t.dims, t.type_name());
@@ -232,5 +237,15 @@ mod tests {
             vram_in_tree("bad line\n42, 10\n", &BTreeSet::from([42u32])),
             10
         );
+    }
+
+    #[test]
+    fn clip_cuts_on_a_char_boundary() {
+        // Regression: byte slicing at 120 panicked inside a multibyte char.
+        let s = format!("a{}", "é".repeat(60)); // 121 bytes, 61 chars
+        let cut = clip(&s, 60); // 119 bytes: byte index 120 is inside 'é'
+        assert_eq!(cut.chars().count(), 60);
+        assert_eq!(clip(&s, 120), s, "under the cap: unchanged");
+        assert_eq!(clip("short", 120), "short");
     }
 }

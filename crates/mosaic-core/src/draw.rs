@@ -19,13 +19,14 @@ pub fn methods(image: &MindImage) -> Vec<Drawn> {
     let mut out = Vec::new();
     for facets in image.compartments.values() {
         for f in facets {
-            if f.verified && f.kind == FacetKind::Procedure {
-                if let Ok(expr) = Expr::parse(&f.content) {
-                    out.push(Drawn {
-                        name: f.name.clone(),
-                        expr,
-                    });
-                }
+            if f.verified
+                && f.kind == FacetKind::Procedure
+                && let Ok(expr) = Expr::parse(&f.content)
+            {
+                out.push(Drawn {
+                    name: f.name.clone(),
+                    expr,
+                });
             }
         }
     }

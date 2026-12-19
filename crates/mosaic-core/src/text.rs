@@ -39,13 +39,98 @@ impl TextOp {
             TextOp::Lower => "lower".into(),
             TextOp::Trim => "trim".into(),
             TextOp::Reverse => "reverse".into(),
-            TextOp::StripPrefix(p) => format!("strip_prefix[{p}]"),
-            TextOp::StripSuffix(p) => format!("strip_suffix[{p}]"),
-            TextOp::AddPrefix(p) => format!("add_prefix[{p}]"),
-            TextOp::AddSuffix(p) => format!("add_suffix[{p}]"),
-            TextOp::Replace(a, b) => format!("replace[{a}->{b}]"),
+            TextOp::StripPrefix(p) => format!("strip_prefix[{}]", escape_operand(p, false)),
+            TextOp::StripSuffix(p) => format!("strip_suffix[{}]", escape_operand(p, false)),
+            TextOp::AddPrefix(p) => format!("add_prefix[{}]", escape_operand(p, false)),
+            TextOp::AddSuffix(p) => format!("add_suffix[{}]", escape_operand(p, false)),
+            // '-' is escaped too: replace operands are separated by "->".
+            TextOp::Replace(a, b) => format!(
+                "replace[{}->{}]",
+                escape_operand(a, true),
+                escape_operand(b, true)
+            ),
         }
     }
+}
+
+/// Escape the delimiters of the method text. `escape_dash` also escapes '-',
+/// which only `replace[...]` needs because its operands are split on "->".
+fn escape_operand(s: &str, escape_dash: bool) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if matches!(c, '\\' | '|' | '[' | ']') || (escape_dash && c == '-') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Inverse of `escape_operand`. A backslash before an unknown character is
+/// kept, so text written by the old unescaped format still parses.
+fn unescape_operand(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some(n) if matches!(n, '\\' | '|' | '[' | ']' | '-') => out.push(n),
+            Some(n) => {
+                out.push('\\');
+                out.push(n);
+            }
+            None => out.push('\\'),
+        }
+    }
+    out
+}
+
+/// Split a program on unescaped " | ".
+fn split_program(text: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let mut escaped = false;
+    let mut iter = text.char_indices().peekable();
+    while let Some((i, c)) = iter.next() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if c == '\\' {
+            escaped = true;
+            continue;
+        }
+        if c == ' ' && text[i..].starts_with(" | ") {
+            parts.push(&text[start..i]);
+            iter.next(); // '|'
+            iter.next(); // ' '
+            start = i + 3;
+        }
+    }
+    parts.push(&text[start..]);
+    parts
+}
+
+/// Byte index of the first unescaped `pat`.
+fn find_unescaped(text: &str, pat: &str) -> Option<usize> {
+    let mut escaped = false;
+    for (i, c) in text.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if c == '\\' {
+            escaped = true;
+            continue;
+        }
+        if text[i..].starts_with(pat) {
+            return Some(i);
+        }
+    }
+    None
 }
 
 /// A program: operations applied left to right.
@@ -66,12 +151,13 @@ impl TextMethod {
     }
 
     pub fn parse(text: &str) -> Option<Self> {
-        // Strip the tag and exactly one closing bracket: the operand itself may end with ']'.
+        // Strip the tag and exactly one closing bracket: the operand itself may
+        // end with ']', which to_text escapes.
         let inner = |p: &str, tag: &str| -> Option<String> {
-            p.strip_prefix(tag)?.strip_suffix(']').map(str::to_string)
+            Some(unescape_operand(p.strip_prefix(tag)?.strip_suffix(']')?))
         };
         let mut ops = Vec::new();
-        for part in text.split(" | ") {
+        for part in split_program(text) {
             let op = match part {
                 "upper" => TextOp::Upper,
                 "lower" => TextOp::Lower,
@@ -87,8 +173,9 @@ impl TextMethod {
                 p if p.starts_with("add_suffix[") => TextOp::AddSuffix(inner(p, "add_suffix[")?),
                 p if p.starts_with("replace[") => {
                     let inner = p.strip_prefix("replace[")?.strip_suffix(']')?;
-                    let (a, b) = inner.split_once("->")?;
-                    TextOp::Replace(a.into(), b.into())
+                    let i = find_unescaped(inner, "->")?;
+                    let (a, b) = (&inner[..i], &inner[i + 2..]);
+                    TextOp::Replace(unescape_operand(a), unescape_operand(b))
                 }
                 _ => return None,
             };
@@ -133,8 +220,13 @@ fn common_suffix(xs: &[String]) -> String {
     p.chars().rev().collect()
 }
 
+/// One (input, output) pair for text assimilation.
+pub type TextRow = (String, String);
+/// Fit and held-out halves of a split.
+pub type TextSplit = (Vec<TextRow>, Vec<TextRow>);
+
 /// Candidate primitives suggested by the data (bounded).
-pub fn candidate_ops(rows: &[(String, String)]) -> Vec<TextOp> {
+pub fn candidate_ops(rows: &[TextRow]) -> Vec<TextOp> {
     let ins: Vec<String> = rows.iter().map(|r| r.0.clone()).collect();
     let outs: Vec<String> = rows.iter().map(|r| r.1.clone()).collect();
     let mut ops = vec![TextOp::Upper, TextOp::Lower, TextOp::Trim, TextOp::Reverse];
@@ -161,7 +253,7 @@ pub fn candidate_ops(rows: &[(String, String)]) -> Vec<TextOp> {
 }
 
 /// Enumerate programs shortest-first (MDL); return the first that fits all rows.
-pub fn induce_text(rows: &[(String, String)], max_ops: usize) -> Option<TextMethod> {
+pub fn induce_text(rows: &[TextRow], max_ops: usize) -> Option<TextMethod> {
     if rows.is_empty() {
         return None;
     }
@@ -188,7 +280,7 @@ pub fn induce_text(rows: &[(String, String)], max_ops: usize) -> Option<TextMeth
 }
 
 /// Deterministic 70/30 split.
-pub fn split_text(rows: &[(String, String)]) -> (Vec<(String, String)>, Vec<(String, String)>) {
+pub fn split_text(rows: &[TextRow]) -> TextSplit {
     let mut fit = Vec::new();
     let mut held = Vec::new();
     for (i, r) in rows.iter().enumerate() {
@@ -206,7 +298,7 @@ pub fn split_text(rows: &[(String, String)]) -> (Vec<(String, String)>, Vec<(Str
 pub fn assimilate_text(
     image: &mut MindImage,
     dataset: &str,
-    rows: &[(String, String)],
+    rows: &[TextRow],
     max_ops: usize,
 ) -> (bool, f64) {
     let (fit, held) = split_text(rows);
@@ -292,7 +384,7 @@ mod tests {
             TextOp::AddSuffix("!".into()),
         ]);
         assert_eq!(TextMethod::parse(&m.to_text()).unwrap(), m);
-        assert_eq!(TextMethod::parse("bogus").is_none(), true);
+        assert!(TextMethod::parse("bogus").is_none());
     }
 
     #[test]
@@ -303,9 +395,27 @@ mod tests {
             TextOp::Replace("a".into(), "]".into()),
         ] {
             let m = TextMethod(vec![op]);
-            let parsed = TextMethod::parse(&m.to_text()).expect(&m.to_text());
+            let parsed = TextMethod::parse(&m.to_text()).expect("method text must parse");
             assert_eq!(parsed, m, "{}", m.to_text());
             assert_eq!(parsed.apply("x"), m.apply("x"));
+        }
+    }
+
+    #[test]
+    fn operands_with_delimiters_roundtrip() {
+        // Regression: " | " separates ops and "->" separates replace operands,
+        // so operands containing them must be escaped.
+        for op in [
+            TextOp::Replace("x->y".into(), "z".into()),
+            TextOp::Replace("a-b".into(), "c-d".into()),
+            TextOp::AddSuffix(" | x".into()),
+            TextOp::StripPrefix("a|b".into()),
+        ] {
+            let m = TextMethod(vec![op]);
+            let text = m.to_text();
+            let parsed = TextMethod::parse(&text).unwrap_or_else(|| panic!("parse {text}"));
+            assert_eq!(parsed, m, "{text}");
+            assert_eq!(parsed.apply("x"), m.apply("x"), "{text}");
         }
     }
 

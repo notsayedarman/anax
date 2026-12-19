@@ -1,6 +1,7 @@
 # Architecture
 
-Status: M1. Planned interfaces are marked with their milestone; implemented pieces are noted.
+Status: M11. The shape below is from M1 and still accurate; modules added since are listed
+in `crates/mosaic-core/src/lib.rs`.
 
 ## Shape
 

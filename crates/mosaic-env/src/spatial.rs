@@ -145,11 +145,12 @@ impl SpatialMemory {
     }
 
     /// Can the agent stand here, as far as the map knows? Closed doors are
-    /// passable because the policy toggles them; locked doors are not.
+    /// passable because the policy toggles them; locked doors and lava are not
+    /// (stepping on lava ends the episode with no reward).
     pub fn passable(&self, x: isize, y: isize) -> bool {
         match self.cell(x, y) {
             Some(c) => match c.obj {
-                OBJ_EMPTY | OBJ_FLOOR | OBJ_GOAL | OBJ_LAVA => true,
+                OBJ_EMPTY | OBJ_FLOOR | OBJ_GOAL => true,
                 OBJ_DOOR => c.state <= 1,
                 _ => false,
             },
@@ -831,6 +832,19 @@ mod tests {
         // Without a known mission target it explores: frontier cells are targets.
         let a = m.mcts_action(&|_, _, _| false, None, &mut rng, 30, 10).unwrap();
         assert!(a < 3);
+    }
+
+    #[test]
+    fn lava_is_not_passable() {
+        let mut m = SpatialMemory::new(16, 16);
+        let mut img = open_view();
+        put(&mut img, 3, 5, OBJ_LAVA, 0); // right in front of the agent at (5,5)
+        m.observe(0, (5, 5), &img, 7, 7, 3);
+        assert_eq!(m.cell(6, 5).unwrap().obj, OBJ_LAVA);
+        assert!(
+            !m.passable(6, 5),
+            "a path must never route through lava"
+        );
     }
 
     #[test]

@@ -19,10 +19,11 @@ impl MethodSet {
         let mut methods = Vec::new();
         for facets in image.compartments.values() {
             for f in facets {
-                if f.verified && f.kind == FacetKind::Procedure {
-                    if let Ok(e) = Expr::parse(&f.content) {
-                        methods.push((e.arity(), e));
-                    }
+                if f.verified
+                    && f.kind == FacetKind::Procedure
+                    && let Ok(e) = Expr::parse(&f.content)
+                {
+                    methods.push((e.arity(), e));
                 }
             }
         }

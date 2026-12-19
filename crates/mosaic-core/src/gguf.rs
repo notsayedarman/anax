@@ -84,6 +84,7 @@ pub enum GgufError {
     BadValueType(u32),
     BadTensorType(u32),
     TooManyEntries(u64),
+    ArrayTooDeep,
     UnknownTensor(String),
 }
 
@@ -136,9 +137,9 @@ impl<'a> Cursor<'a> {
     }
     fn value(&mut self) -> Result<MetaValue, GgufError> {
         let ty = self.u32()?;
-        self.typed_value(ty)
+        self.typed_value(ty, 0)
     }
-    fn typed_value(&mut self, ty: u32) -> Result<MetaValue, GgufError> {
+    fn typed_value(&mut self, ty: u32, depth: u32) -> Result<MetaValue, GgufError> {
         Ok(match ty {
             0 => MetaValue::U8(self.u8()?),
             1 => MetaValue::I8(self.u8()? as i8),
@@ -150,6 +151,11 @@ impl<'a> Cursor<'a> {
             7 => MetaValue::Bool(self.u8()? != 0),
             8 => MetaValue::Str(self.string()?),
             9 => {
+                // Arrays may nest; cap the depth so a crafted file cannot
+                // overflow the stack.
+                if depth >= 8 {
+                    return Err(GgufError::ArrayTooDeep);
+                }
                 let item_ty = self.u32()?;
                 let len = self.u64()?;
                 if len > self.bytes.len() as u64 {
@@ -157,7 +163,7 @@ impl<'a> Cursor<'a> {
                 }
                 let mut items = Vec::with_capacity(len.min(1 << 20) as usize);
                 for _ in 0..len {
-                    items.push(self.typed_value(item_ty)?);
+                    items.push(self.typed_value(item_ty, depth + 1)?);
                 }
                 MetaValue::Array(items)
             }
@@ -275,8 +281,10 @@ impl Gguf {
                 let end = start.checked_add(bytes).ok_or(GgufError::Truncated)?;
                 let raw = self.data.get(start..end).ok_or(GgufError::Truncated)?;
                 Ok(raw
-                    .chunks_exact(4)
-                    .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|b| f32::from_le_bytes(*b))
                     .collect())
             }
             1 => {
@@ -284,8 +292,10 @@ impl Gguf {
                 let end = start.checked_add(bytes).ok_or(GgufError::Truncated)?;
                 let raw = self.data.get(start..end).ok_or(GgufError::Truncated)?;
                 Ok(raw
-                    .chunks_exact(2)
-                    .map(|b| f16_to_f32(u16::from_le_bytes(b.try_into().unwrap())))
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|b| f16_to_f32(u16::from_le_bytes(*b)))
                     .collect())
             }
             other => Err(GgufError::BadTensorType(other)),
@@ -397,5 +407,45 @@ mod tests {
     fn oversized_offset_is_rejected_not_overflowed() {
         let g = Gguf::parse(gguf_with_tensor(&[2], 0, u64::MAX, &[1.0, 2.0])).unwrap();
         assert_eq!(g.tensor_f32("w").unwrap_err(), GgufError::Truncated);
+    }
+
+    /// Write the body of an array value nested `levels` deep: the item type is
+    /// declared once, then the items follow.
+    fn nested_array(levels: u32, out: &mut Vec<u8>) {
+        if levels <= 1 {
+            out.extend_from_slice(&4u32.to_le_bytes()); // item: u32
+            out.extend_from_slice(&1u64.to_le_bytes()); // one item
+            out.extend_from_slice(&7u32.to_le_bytes());
+        } else {
+            out.extend_from_slice(&9u32.to_le_bytes()); // item: array
+            out.extend_from_slice(&1u64.to_le_bytes());
+            nested_array(levels - 1, out);
+        }
+    }
+
+    fn gguf_with_nested_array(levels: u32) -> Vec<u8> {
+        let mut b = Vec::new();
+        b.extend_from_slice(MAGIC);
+        b.extend_from_slice(&3u32.to_le_bytes());
+        b.extend_from_slice(&0u64.to_le_bytes()); // tensors
+        b.extend_from_slice(&1u64.to_le_bytes()); // kvs
+        b.extend_from_slice(&(1u64).to_le_bytes());
+        b.extend_from_slice(b"k");
+        b.extend_from_slice(&9u32.to_le_bytes()); // the value is an array
+        nested_array(levels, &mut b);
+        while b.len() % 32 != 0 {
+            b.push(0);
+        }
+        b
+    }
+
+    #[test]
+    fn deep_array_nesting_is_rejected() {
+        let eight = Gguf::parse(gguf_with_nested_array(8));
+        assert!(eight.is_ok(), "{:?}", eight.err());
+        assert_eq!(
+            Gguf::parse(gguf_with_nested_array(9)).unwrap_err(),
+            GgufError::ArrayTooDeep
+        );
     }
 }

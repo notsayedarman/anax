@@ -219,23 +219,21 @@ impl Claim {
             } else if let Some(v) = line.strip_prefix("status ") {
                 claim.status = ClaimStatus::from_tag(v).ok_or_else(|| format!("bad status {v}"))?;
             } else if let Some(v) = line.strip_prefix("evidence ") {
-                let mut parts = v.splitn(3, '|');
-                let kind = parts
-                    .next()
-                    .and_then(EvidenceKind::from_tag)
-                    .ok_or("bad evidence kind")?;
-                let reference = parts
-                    .next()
-                    .ok_or("missing evidence reference")?
-                    .to_string();
-                let supports = match parts.next() {
-                    Some("supports") => true,
-                    Some("contradicts") => false,
+                // Parse from the right: the polarity is always the last field,
+                // so a reference may itself contain '|'.
+                let (rest, polarity) =
+                    v.rsplit_once('|').ok_or("missing evidence polarity")?;
+                let (kind, reference) =
+                    rest.split_once('|').ok_or("missing evidence reference")?;
+                let kind = EvidenceKind::from_tag(kind).ok_or("bad evidence kind")?;
+                let supports = match polarity {
+                    "supports" => true,
+                    "contradicts" => false,
                     _ => return Err("bad evidence polarity".into()),
                 };
                 claim.evidence.push(Evidence {
                     kind,
-                    reference,
+                    reference: reference.to_string(),
                     supports,
                 });
             }
@@ -312,6 +310,19 @@ mod tests {
             .with_evidence(EvidenceKind::HumanReview, "m0 review", true)
             .status(ClaimStatus::Supported);
         assert_eq!(Claim::from_text(&c.to_text()).unwrap(), c);
+    }
+
+    #[test]
+    fn evidence_reference_may_contain_a_pipe() {
+        // Regression: the polarity is the last field, so parsing from the
+        // right keeps a '|' inside the reference instead of losing the claim.
+        let c = Claim::new("ambiguous reference")
+            .with_evidence(EvidenceKind::Test, "suite::a|b", true)
+            .with_evidence(EvidenceKind::Source, "x|y", false)
+            .status(ClaimStatus::Contradicted);
+        let text = c.to_text();
+        assert_eq!(Claim::from_text(&text).unwrap(), c);
+        assert!(text.contains("suite::a|b"));
     }
 
     #[test]

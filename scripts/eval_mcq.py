@@ -146,6 +146,7 @@ def main():
 
     model = args.model if os.path.isabs(args.model) else os.path.join(ROOT, args.model)
     items = load_items(args.benchmark, args.n)
+    budgets = sorted({item.get("max_new", 8) for item in items})
     out_dir = os.path.join(
         ROOT, "reports", f"eval-{args.benchmark}-{datetime.datetime.now():%Y%m%d-%H%M%S}"
     )
@@ -155,7 +156,7 @@ def main():
             f"benchmark: {args.benchmark}\n"
             f"runner: {args.llama}\n"
             f"model: {model} ({os.path.getsize(model)} bytes)\n"
-            f"protocol: 0-shot, n={len(items)}, --temp 0, -n 8, threads 4, CPU only\n"
+            f"protocol: 0-shot, n={len(items)}, --temp 0, -n per item {budgets}, threads 4, CPU only\n"
             f"hardware: {os.uname().machine}, i7-8550U, MX150 2048 MiB unused\n"
             f"date: {datetime.datetime.now().isoformat()}\n"
             f"note: probe, not a final claim. One run, no seeds.\n"

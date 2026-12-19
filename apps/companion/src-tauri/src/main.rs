@@ -3,14 +3,9 @@
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![greet, set_click_through, set_always_on_top])
+        .invoke_handler(tauri::generate_handler![set_click_through, set_always_on_top])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
-}
-
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {name}!")
 }
 
 /// Let mouse events pass through the window (click-through mode).

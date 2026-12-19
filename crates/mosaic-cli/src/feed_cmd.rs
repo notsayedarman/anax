@@ -13,7 +13,7 @@ fn now_epoch() -> u64 {
 const FEED_SAVE_EVERY: usize = 20;
 
 fn should_save(batch_done: usize, batches: usize) -> bool {
-    batch_done % FEED_SAVE_EVERY == 0 || batch_done == batches
+    batch_done.is_multiple_of(FEED_SAVE_EVERY) || batch_done == batches
 }
 
 /// Write a small file atomically: temp file next to it, then rename.
@@ -132,11 +132,11 @@ pub(crate) fn feed_cmd(args: &[String]) {
         }
     }
     // Flush when the time budget stopped the loop between two periodic saves.
-    if unsaved > 0 {
-        if let Err(e) = image.save_atomic(Path::new(image_path)) {
-            eprintln!("save {image_path}: {e}");
-            std::process::exit(1)
-        }
+    if unsaved > 0
+        && let Err(e) = image.save_atomic(Path::new(image_path))
+    {
+        eprintln!("save {image_path}: {e}");
+        std::process::exit(1)
     }
     println!(
         "fed {rows_done}/{total} rows in {:.1}s: {committed} batches with a commit, {quarantined} quarantined",
@@ -218,10 +218,10 @@ fn latest_bench(reports: &std::path::Path) -> String {
             if !name.starts_with("eval-") || !rows.exists() {
                 continue;
             }
-            if let Ok(md) = std::fs::metadata(&rows).and_then(|m| m.modified()) {
-                if newest.as_ref().map(|(t, _)| md > *t).unwrap_or(true) {
-                    newest = Some((md, p));
-                }
+            if let Ok(md) = std::fs::metadata(&rows).and_then(|m| m.modified())
+                && newest.as_ref().map(|(t, _)| md > *t).unwrap_or(true)
+            {
+                newest = Some((md, p));
             }
         }
     }
@@ -449,9 +449,11 @@ fn llm_propose_method(image: &mut MindImage, name: &str, chunk: &[String], base_
     };
     let pass = rows.iter().filter(|(i, o)| matches!(expr.eval(i), Some(v) if (v - o).abs() < 1e-9)).count() as f64 / rows.len() as f64;
     if pass >= 0.9 {
+        // File by the method's own arity, and dedupe inside that compartment.
+        let comp = format!("methods/arity{}", expr.arity());
         let duplicate = image
             .compartments
-            .get("methods/arity2")
+            .get(&comp)
             .map(|fs| fs.iter().any(|f| f.verified && f.content == expr.to_text()))
             .unwrap_or(false);
         if duplicate {
@@ -460,7 +462,7 @@ fn llm_propose_method(image: &mut MindImage, name: &str, chunk: &[String], base_
         }
         let id = image.ledger.len() as u64 + 1;
         image.add_facet(
-            "methods/arity2".to_string(),
+            comp,
             mosaic_core::image::Facet {
                 id,
                 kind: mosaic_core::image::FacetKind::Procedure,

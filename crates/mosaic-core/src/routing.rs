@@ -19,16 +19,16 @@ pub struct Route {
 pub fn route(image: &MindImage, inputs: &[f64]) -> Option<Route> {
     for (comp, facets) in &image.compartments {
         for f in facets {
-            if f.verified && f.kind == FacetKind::Procedure {
-                if let Ok(e) = Expr::parse(&f.content) {
-                    if let Some(value) = e.eval(inputs) {
-                        return Some(Route {
-                            compartment: comp.clone(),
-                            method: f.name.clone(),
-                            value,
-                        });
-                    }
-                }
+            if f.verified
+                && f.kind == FacetKind::Procedure
+                && let Ok(e) = Expr::parse(&f.content)
+                && let Some(value) = e.eval(inputs)
+            {
+                return Some(Route {
+                    compartment: comp.clone(),
+                    method: f.name.clone(),
+                    value,
+                });
             }
         }
     }

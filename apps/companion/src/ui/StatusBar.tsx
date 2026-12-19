@@ -8,7 +8,9 @@ export function StatusBar({
   value: number;
   max?: number;
 }) {
-  const pct = max === 0 ? 0 : Math.round((value / max) * 100);
+  const raw = max === 0 ? 0 : Math.round((value / max) * 100);
+  const pct = Math.min(100, Math.max(0, raw));
+  const now = Math.min(max, Math.max(0, value));
   return (
     <div className="status-bar">
       <div className="status-row">
@@ -19,7 +21,7 @@ export function StatusBar({
         className="bar"
         role="progressbar"
         aria-label={label}
-        aria-valuenow={value}
+        aria-valuenow={now}
         aria-valuemin={0}
         aria-valuemax={max}
       >

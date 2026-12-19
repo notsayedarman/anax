@@ -20,12 +20,12 @@ pub struct LearningReport {
 fn current_method(image: &MindImage, arity: usize) -> Option<(String, String)> {
     for (comp, facets) in &image.compartments {
         for f in facets {
-            if f.verified && f.kind == FacetKind::Procedure {
-                if let Ok(e) = Expr::parse(&f.content) {
-                    if e.arity() == arity {
-                        return Some((comp.clone(), f.content.clone()));
-                    }
-                }
+            if f.verified
+                && f.kind == FacetKind::Procedure
+                && let Ok(e) = Expr::parse(&f.content)
+                && e.arity() == arity
+            {
+                return Some((comp.clone(), f.content.clone()));
             }
         }
     }
@@ -68,7 +68,21 @@ pub fn learn_from_feedback(
             .as_ref()
             .map(|e| assimilate::pass_rate(e, &held))
             .unwrap_or(before);
-        if let Some(expr) = &new_expr {
+        let unchanged = match (&new_expr, &old) {
+            (Some(e), Some((_, old_text))) => e.to_text() == *old_text,
+            _ => false,
+        };
+        if unchanged {
+            // The induced method is the committed one: retire nothing, add
+            // nothing, just record the measurement.
+            image.append_ledger(
+                "experience.no_change",
+                format!(
+                    "arity={arity} before={before:.2} method={}",
+                    new_expr.as_ref().unwrap().to_text()
+                ),
+            );
+        } else if let Some(expr) = &new_expr {
             if let Some((_, old_text)) = &old {
                 retire(image, old_text);
             }
@@ -183,8 +197,16 @@ mod tests {
                 verified: true,
             },
         );
+        let facets_before: usize = img.compartments.values().map(Vec::len).sum();
         let reports = learn_from_feedback(&mut img, &additive_feedback(), 5);
         assert_eq!(reports[0].before, 1.0);
         assert_eq!(reports[0].after, 1.0);
+        let facets_after: usize = img.compartments.values().map(Vec::len).sum();
+        assert_eq!(facets_after, facets_before, "a correct method must not be duplicated");
+        assert!(
+            img.compartments["methods/arity2"][0].verified,
+            "the correct method must stay verified"
+        );
+        assert!(img.ledger.iter().any(|r| r.op == "experience.no_change"));
     }
 }

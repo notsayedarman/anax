@@ -18,10 +18,6 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LINE = re.compile(
-    r"pos=\((-?\d+), (-?\d+)\) dir=(\d+).*?action=(\d+)|"
-    r"pos=\((-?\d+), (-?\d+)\) dir=(\d+).*?front=Some\(MapCell \{ obj: (\d+),.*?action=(\d+)"
-)
 
 
 def run(seed, env, max_steps):

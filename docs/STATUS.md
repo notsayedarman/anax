@@ -7,7 +7,7 @@ is proven, what is a probe, what is closed as a negative, and what is still open
 
 ## Test state
 
-`cargo test --workspace`: 105 core + 77 env + 2 KV adapter tests pass.
+`cargo test --workspace`: 111 core + 87 env + 2 KV adapter + 6 CLI tests pass.
 
 ## Acceptance criteria
 

@@ -12,28 +12,14 @@ import argparse
 import datetime
 import json
 import os
-import re
 import subprocess
 import time
 
-from common import f1, normalize
+from common import clean_output, f1, normalize
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_LLAMA = os.path.join(ROOT, "tools/llama.cpp/build/bin/llama-cli")
 MAX_CONTEXT_CHARS = 12000  # ~3000 tokens at 4 chars/token, leaving room for prompt and answer
-
-
-def clean_output(text):
-    """Drop spinner/banner/control noise and llama.cpp log lines; keep the answer."""
-    text = re.sub(r"[^\x20-\x7e\n]", "", text)
-    lines = [l.strip() for l in text.splitlines() if l.strip()]
-    lines = [
-        l
-        for l in lines
-        if "Loading model" not in l
-        and not l.startswith(("llama_", "load_", "print_info", "main:", "build:", "system_info", "ggml_", "common_", "Exiting", "[ Prompt:", ">"))
-    ]
-    return lines[-1] if lines else ""
 
 
 def main():
