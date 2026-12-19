@@ -915,6 +915,12 @@ pub(crate) fn map_cmd(args: &[String]) {
         std::process::exit(1)
     }));
     let mut policy = MapPolicy::new(size, trace, Rng::new(seed));
+    policy.rollouts = flag(args, "--rollouts")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(policy.rollouts);
+    policy.depth = flag(args, "--depth")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(policy.depth);
     let outcome = agent_loop::run(&mut env, &mut policy, episodes, max_steps, seed);
     env.0.close().ok();
     for (ep, (success, steps, known, seen)) in policy.log.iter().enumerate() {
@@ -964,6 +970,9 @@ struct MapPolicy {
     rng: mosaic_env::Rng,
     size: usize,
     trace: bool,
+    /// Monte Carlo budget: rollouts per step and rollout depth.
+    rollouts: usize,
+    depth: usize,
     /// Map to load at the next episode start (resume from the Mind Image).
     pending_start: Option<mosaic_env::spatial::SpatialMemory>,
     // Per-episode state, reset in `begin`.
@@ -995,6 +1004,8 @@ impl MapPolicy {
             rng,
             size,
             trace,
+            rollouts: 60,
+            depth: 20,
             pending_start: None,
             started: false,
             matching: false,
@@ -1309,7 +1320,13 @@ impl mosaic_core::agent_loop::Policy<MiniGridEnv> for MapPolicy {
             self.idle = 0;
             if let Some(a) =
                 self.mem
-                    .mcts_action(&|_, _, c| is_target(c), key_color, &mut self.rng, 60, 20)
+                    .mcts_action(
+                        &|_, _, c| is_target(c),
+                        key_color,
+                        &mut self.rng,
+                        self.rollouts,
+                        self.depth,
+                    )
             {
                 action = a;
                 why = "mcts";

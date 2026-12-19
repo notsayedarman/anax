@@ -64,7 +64,9 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   `reports/spatial-mcts-20261219-112444`): map navigation 1.000 on 1Dl and 1Dlh; 0.422 on 2Dlhb-v1, 0.422 on 1Q-v1,
   0.722 on Full-v1. Monte Carlo action selection (optimistic determinization with
   information gain, fired when nothing new has been learned for 20 steps) passed its kill
-  criterion from `docs/BELIEF-PLANNER.md`. Earlier traced churn fixes and committed door
+  criterion from `docs/BELIEF-PLANNER.md`. A parameter sweep (rollouts 60/120, depth
+  20/30, `reports/spatial-mcts-tune-20261219-113857`) found no setting without a regression: (120,20) was 0.400 / 0.478 /
+  0.733, so the default stays. Earlier traced churn fixes and committed door
   exploration took the same numbers up from 0.122 / 0.344. Many variants were negative and
   reverted; the full record is in this section and in the report directories.
 - Failure classification at the environment step budget, 90 episodes per env
