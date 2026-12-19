@@ -1,10 +1,15 @@
 import { Canvas } from "@react-three/fiber";
+import { useEffect } from "react";
+import { startWindowDrag, tauriWindowApi, useOverlay } from "../interaction/drag";
 
 /// Shell: the character canvas fills the transparent window; UI panels layer
 /// over it later (chat, settings).
 export default function App() {
+  useEffect(() => {
+    useOverlay.getState().bind(tauriWindowApi);
+  }, []);
   return (
-    <div className="overlay">
+    <div className="overlay" onPointerDown={() => startWindowDrag()}>
       <Canvas
         className="scene"
         camera={{ position: [0, 1.2, 4], fov: 35 }}
