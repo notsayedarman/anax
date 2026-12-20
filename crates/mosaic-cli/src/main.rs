@@ -11,6 +11,7 @@ mod serve_cmd;
 mod serve_env;
 mod serve_image;
 mod serve_methods;
+mod serve_sense;
 mod serve_state;
 mod sense_cmd;
 

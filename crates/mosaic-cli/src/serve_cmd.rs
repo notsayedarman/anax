@@ -9,6 +9,7 @@ use crate::serve_branch;
 use crate::serve_env;
 use crate::serve_image;
 use crate::serve_methods;
+use crate::serve_sense;
 use mosaic_core::json::Json;
 use std::collections::BTreeMap;
 use std::io::{BufRead, Read, Write};
@@ -243,6 +244,7 @@ pub fn route(app: &App, req: &Request) -> Result<Reply, ApiError> {
         ("GET", "/api/resource") => serve_branch::resource_json(app).map(ok_json),
         ("POST", "/api/resource/admit") => serve_branch::admit(app, &req.json()?).map(ok_json),
         ("POST", "/api/resource/release") => serve_branch::release(app, &req.json()?).map(ok_json),
+        ("POST", "/api/sense") => serve_sense::sense(app, &req.json()?).map(ok_json),
         ("GET", "/api/events") => Ok(Reply::Sse),
         (_, path) if path.starts_with("/api/") => Err(ApiError::not_found(format!("unknown endpoint {path}"))),
         _ => Err(ApiError::not_found("not found")),
