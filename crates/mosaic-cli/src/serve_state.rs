@@ -177,6 +177,8 @@ impl App {
         rx
     }
 
+    /// Number of connected SSE clients (test and diagnostics helper).
+    #[cfg(test)]
     pub fn subscriber_count(&self) -> usize {
         self.subscribers.lock().unwrap_or_else(|e| e.into_inner()).len()
     }

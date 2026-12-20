@@ -7,6 +7,7 @@ mod image_cmds;
 mod model_cmds;
 mod plan_cmd;
 mod serve_cmd;
+mod serve_image;
 mod serve_state;
 mod sense_cmd;
 

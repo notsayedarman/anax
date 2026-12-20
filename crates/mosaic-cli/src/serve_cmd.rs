@@ -5,6 +5,7 @@
 //! server binds loopback only and validates the Host header.
 
 use crate::serve_state::{ApiError, App, Event, ServeConfig};
+use crate::serve_image;
 use mosaic_core::json::Json;
 use std::collections::BTreeMap;
 use std::io::{BufRead, Read, Write};
@@ -214,6 +215,14 @@ pub fn route(app: &App, req: &Request) -> Result<Reply, ApiError> {
             map.insert("envRunning".into(), Json::Bool(false));
             Ok(ok_json(Json::Obj(map)))
         }
+        ("GET", "/api/state") => Ok(ok_json(serve_image::state_json(app))),
+        ("GET", "/api/image") => serve_image::image_json(app).map(ok_json),
+        ("GET", "/api/methods") => serve_image::methods_json(app).map(ok_json),
+        ("GET", "/api/ledger") => serve_image::ledger(app).map(ok_json),
+        ("POST", "/api/image/open") => serve_image::open(app, &req.json()?).map(ok_json),
+        ("POST", "/api/image/create") => serve_image::create(app, &req.json()?).map(ok_json),
+        ("POST", "/api/image/save") => serve_image::save(app).map(ok_json),
+        ("POST", "/api/image/verify") => serve_image::verify(app).map(ok_json),
         ("GET", "/api/events") => Ok(Reply::Sse),
         (_, path) if path.starts_with("/api/") => Err(ApiError::not_found(format!("unknown endpoint {path}"))),
         _ => Err(ApiError::not_found("not found")),
