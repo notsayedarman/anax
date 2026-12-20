@@ -60,34 +60,29 @@ pub fn workspace_path(workspace: &Path, raw: &str) -> Result<PathBuf, ApiError> 
         .canonicalize()
         .map_err(|e| ApiError::bad_request(format!("workspace {}: {e}", workspace.display())))?;
     let joined = root.join(relative);
-    if joined.exists() {
-        let real = joined
-            .canonicalize()
-            .map_err(|e| ApiError::bad_request(format!("{}: {e}", joined.display())))?;
-        if !real.starts_with(&root) {
-            return Err(ApiError::new(
-                403,
-                "forbidden",
-                "path escapes the workspace",
-            ));
-        }
-        return Ok(real);
+    // Walk up to the deepest existing ancestor: a path that does not exist
+    // yet is allowed, but the existing part must still be inside the root.
+    let mut existing = joined.as_path();
+    let mut rest: Vec<std::ffi::OsString> = Vec::new();
+    while !existing.exists() {
+        let name = existing
+            .file_name()
+            .ok_or_else(|| ApiError::bad_request("path names no file"))?;
+        rest.push(name.to_os_string());
+        existing = existing
+            .parent()
+            .ok_or_else(|| ApiError::bad_request("path has no ancestor"))?;
     }
-    let parent = joined.parent().unwrap_or(&root);
-    let parent = parent
+    let mut resolved = existing
         .canonicalize()
-        .map_err(|e| ApiError::bad_request(format!("{}: {e}", joined.display())))?;
-    if !parent.starts_with(&root) {
-        return Err(ApiError::new(
-            403,
-            "forbidden",
-            "path escapes the workspace",
-        ));
+        .map_err(|e| ApiError::bad_request(format!("{}: {e}", existing.display())))?;
+    if !resolved.starts_with(&root) {
+        return Err(ApiError::new(403, "forbidden", "path escapes the workspace"));
     }
-    let name = joined
-        .file_name()
-        .ok_or_else(|| ApiError::bad_request("path names no file"))?;
-    Ok(parent.join(name))
+    for name in rest.iter().rev() {
+        resolved.push(name);
+    }
+    Ok(resolved)
 }
 
 /// The effective image of the active view: the base, or the base with the
@@ -304,6 +299,10 @@ pub fn create(app: &App, body: &Json) -> Result<Json, ApiError> {
     if path.exists() {
         return Err(ApiError::conflict(format!("{} already exists", path.display())));
     }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| ApiError::internal(format!("create {}: {e}", parent.display())))?;
+    }
     let mut image = MindImage::new("compact-mosaic", 1);
     image.append_ledger("init", format!("path: {}", path.display()));
     journal::save_durable(&image, &path)
@@ -501,10 +500,9 @@ mod tests {
         let ws = temp_workspace("paths");
         std::fs::create_dir_all(ws.join("a")).unwrap();
         assert!(workspace_path(&ws, "a/b.mosaic").is_ok());
-        assert_eq!(
-            workspace_path(&ws, "missing/b.mosaic").unwrap_err().status,
-            400,
-            "the parent directory must exist"
+        assert!(
+            workspace_path(&ws, "not/yet/created.mosaic").is_ok(),
+            "a path under directories that do not exist yet must resolve"
         );
         for bad in ["/etc/passwd", "../x", "a/../../x", ""] {
             assert_eq!(
@@ -538,6 +536,15 @@ mod tests {
         let full = image_json(&app).unwrap();
         assert!(full.get("compartments").is_some());
         assert_eq!(full.get("ledger").and_then(Json::as_array).map(<[Json]>::len), Some(1));
+        std::fs::remove_dir_all(&ws).unwrap();
+    }
+
+    #[test]
+    fn create_in_a_new_nested_directory_works() {
+        let ws = temp_workspace("nested");
+        let app = app_in(&ws);
+        create(&app, &path_body("a/b/mind.mosaic")).unwrap();
+        assert!(ws.join("a/b/mind.mosaic").exists());
         std::fs::remove_dir_all(&ws).unwrap();
     }
 

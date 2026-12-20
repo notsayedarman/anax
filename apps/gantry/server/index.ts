@@ -61,10 +61,30 @@ async function readBody(request: IncomingMessage, maxBytes: number): Promise<str
   for await (const chunk of request) {
     const buffer = chunk as Buffer;
     size += buffer.length;
-    if (size > maxBytes) throw new Error("body too large");
+    if (size > maxBytes) throw new HttpBodyError(413, "body too large");
     chunks.push(buffer);
   }
   return Buffer.concat(chunks).toString("utf8");
+}
+
+class HttpBodyError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** Read and parse a JSON body, mapping client mistakes to 4xx. */
+async function readJson(request: IncomingMessage): Promise<Record<string, unknown>> {
+  const text = await readBody(request, config.maxBodyBytes);
+  if (!text.trim()) return {};
+  try {
+    return JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    throw new HttpBodyError(400, "invalid JSON body");
+  }
 }
 
 function hostAllowed(host: string, port: number): boolean {
@@ -175,7 +195,9 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
   let boundPort = options.port ?? config.port;
   const server = createServer((request, response) => {
     void handle(request, response).catch((error: unknown) => {
-      if (!response.headersSent) json(response, 500, errorBody("internal", String(error)));
+      const status = error instanceof HttpBodyError ? error.status : 500;
+      const code = status === 413 ? "too_large" : status === 400 ? "bad_request" : "internal";
+      if (!response.headersSent) json(response, status, errorBody(code, String(error)));
       else response.end();
     });
   });
@@ -211,7 +233,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
         return;
       }
       if (request.method === "POST") {
-        const body = JSON.parse((await readBody(request, config.maxBodyBytes)) || "{}") as { title?: string };
+        const body = (await readJson(request)) as { title?: string };
         json(response, 201, { ok: true, session: sessions.create(typeof body.title === "string" ? body.title : undefined) });
         return;
       }
@@ -226,12 +248,12 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
           return;
         }
         if (request.method === "POST" && action === "fork") {
-          const body = JSON.parse((await readBody(request, config.maxBodyBytes)) || "{}") as { at?: number };
+          const body = (await readJson(request)) as { at?: number };
           json(response, 201, { ok: true, session: sessions.fork(id, typeof body.at === "number" ? body.at : undefined) });
           return;
         }
         if (request.method === "POST" && action === "message") {
-          const body = JSON.parse((await readBody(request, config.maxBodyBytes)) || "{}") as { text?: string };
+          const body = (await readJson(request)) as { text?: string };
           if (typeof body.text !== "string" || !body.text.trim()) {
             json(response, 400, errorBody("bad_request", "text is required"));
             return;
@@ -249,7 +271,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     }
     const permissionMatch = url.pathname.match(/^\/api\/permissions\/([^/]+)$/);
     if (permissionMatch && request.method === "POST") {
-      const body = JSON.parse((await readBody(request, config.maxBodyBytes)) || "{}") as { decision?: string; allowSession?: boolean };
+      const body = (await readJson(request)) as { decision?: string; allowSession?: boolean };
       if (body.decision !== "allow" && body.decision !== "deny") {
         json(response, 400, errorBody("bad_request", "decision must be allow or deny"));
         return;

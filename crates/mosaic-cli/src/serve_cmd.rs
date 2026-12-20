@@ -136,7 +136,13 @@ pub fn read_request(reader: &mut impl BufRead) -> Result<Request, HttpError> {
         return Err(HttpError::TooLarge("body too large".into()));
     }
     let mut body = vec![0u8; len];
-    reader.read_exact(&mut body)?;
+    reader.read_exact(&mut body).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::UnexpectedEof {
+            HttpError::BadRequest("body shorter than Content-Length".into())
+        } else {
+            HttpError::Io(e)
+        }
+    })?;
     Ok(Request { method, path, query, headers, body })
 }
 
@@ -288,6 +294,8 @@ fn write_sse_head(stream: &mut TcpStream) -> std::io::Result<()> {
 /// detect a dead peer.
 fn stream_events(app: &App, mut stream: TcpStream) -> std::io::Result<()> {
     let rx = app.subscribe();
+    // A stalled reader must not pin the connection thread forever.
+    stream.set_write_timeout(Some(Duration::from_secs(30)))?;
     write_sse_head(&mut stream)?;
     loop {
         match rx.recv_timeout(Duration::from_secs(15)) {
@@ -405,7 +413,7 @@ mod tests {
     fn rejects_truncated_body() {
         let raw = "POST /x HTTP/1.1\r\nHost: h\r\nContent-Length: 10\r\n\r\nshort";
         let e = read_request(&mut Cursor::new(raw.as_bytes())).unwrap_err();
-        assert!(matches!(e, HttpError::Io(_)));
+        assert_eq!(e.status(), 400, "a truncated body is a client error, not a server error");
     }
 
     #[test]

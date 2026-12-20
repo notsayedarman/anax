@@ -49,6 +49,17 @@ describe("gantry server", () => {
     expect(fork.session.forkedFrom).toBe(created.session.id);
   });
 
+  it("rejects an oversized or malformed body with a 4xx", async () => {
+    const base = await start();
+    const tooLarge = await fetch(`${base}/api/sessions`, {
+      method: "POST",
+      body: "x".repeat(1024 * 1024 + 10),
+    });
+    expect(tooLarge.status).toBe(413);
+    const malformed = await fetch(`${base}/api/sessions`, { method: "POST", body: "{not json" });
+    expect(malformed.status).toBe(400);
+  });
+
   it("rejects unknown permission requests and unknown endpoints", async () => {
     const base = await start();
     const permission = await fetch(`${base}/api/permissions/nope`, {
