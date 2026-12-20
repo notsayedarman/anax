@@ -17,6 +17,7 @@ pub mod gguf;
 pub mod image;
 pub mod jepa;
 pub mod journal;
+pub mod json;
 pub mod kv;
 pub mod metrics;
 pub mod planner;
