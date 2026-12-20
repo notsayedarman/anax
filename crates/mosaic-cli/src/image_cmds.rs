@@ -74,7 +74,7 @@ pub(crate) fn image(args: &[String]) {
                     std::process::exit(1);
                 }
             };
-            let b = MindImage::decode(&a.encode()).unwrap();
+            let b = MindImage::decode(&a.encode().unwrap()).unwrap();
             let probes = mosaic_core::routing::default_probes();
             let ra = mosaic_core::routing::routing_fingerprint(&a, &probes);
             let rb = mosaic_core::routing::routing_fingerprint(&b, &probes);
@@ -101,7 +101,7 @@ pub(crate) fn image(args: &[String]) {
 }
 
 /// CSV rows: comma-separated numbers, last column is the observed output.
-fn parse_rows(path: &str) -> Vec<Example> {
+pub(crate) fn parse_rows(path: &str) -> Vec<Example> {
     let text = std::fs::read_to_string(path).unwrap_or_else(|e| {
         eprintln!("read {path}: {e}");
         std::process::exit(1)
@@ -181,6 +181,13 @@ pub(crate) fn assimilate_cmd(args: &[String]) {
         elapsed.as_millis(),
         image.identity.version
     );
+    if args.iter().any(|a| a == "--chunks") {
+        let cc = assimilate::compare_method_vs_chunks(&ds, max_nodes);
+        println!(
+            "chunks: method_bytes={} method_held_out={:.3} best_chunk={:?} fit={} held={}",
+            cc.method_bytes, cc.method_held_out, cc.best_chunk, cc.fit_rows, cc.held_rows
+        );
+    }
 }
 
 pub(crate) fn ask(args: &[String]) {
@@ -263,8 +270,8 @@ pub(crate) fn ablate(args: &[String]) {
         "protocol: synthetic method set, seed=0x2545F4914F6CDD1D, methods={methods}, arities={arities}, queries={nq}, repeats={repeats}, CPU only, interleaved A/B, medians"
     );
     println!(
-        "methods={} queries={} agree={}",
-        c.methods, c.queries, c.agree
+        "methods={} queries={} agree={} method_bytes={} index_bytes={}",
+        c.methods, c.queries, c.agree, c.method_bytes, c.index_bytes
     );
     println!(
         "flat:         evals={} median_ns={}",
@@ -273,6 +280,10 @@ pub(crate) fn ablate(args: &[String]) {
     println!(
         "hierarchical: evals={} median_ns={}",
         c.hierarchical_evals, c.hierarchical_median_ns
+    );
+    println!(
+        "arity_index:  evals={} median_ns={}",
+        c.indexed_evals, c.indexed_median_ns
     );
     println!(
         "eval_ratio_flat_over_hier={:.3}",

@@ -6,6 +6,7 @@
 
 use crate::serve_state::{ApiError, App, Event, ServeConfig};
 use crate::serve_image;
+use crate::serve_methods;
 use mosaic_core::json::Json;
 use std::collections::BTreeMap;
 use std::io::{BufRead, Read, Write};
@@ -223,6 +224,14 @@ pub fn route(app: &App, req: &Request) -> Result<Reply, ApiError> {
         ("POST", "/api/image/create") => serve_image::create(app, &req.json()?).map(ok_json),
         ("POST", "/api/image/save") => serve_image::save(app).map(ok_json),
         ("POST", "/api/image/verify") => serve_image::verify(app).map(ok_json),
+        ("POST", "/api/assimilate") => serve_methods::assimilate(app, &req.json()?).map(ok_json),
+        ("POST", "/api/assimilate-text") => {
+            serve_methods::assimilate_text_cmd(app, &req.json()?).map(ok_json)
+        }
+        ("POST", "/api/ask") => serve_methods::ask(app, &req.json()?).map(ok_json),
+        ("POST", "/api/apply-text") => serve_methods::apply_text(app, &req.json()?).map(ok_json),
+        ("POST", "/api/ablate") => serve_methods::ablate(app, &req.json()?).map(ok_json),
+        ("POST", "/api/draw") => serve_methods::draw(app, &req.json()?).map(ok_json),
         ("GET", "/api/events") => Ok(Reply::Sse),
         (_, path) if path.starts_with("/api/") => Err(ApiError::not_found(format!("unknown endpoint {path}"))),
         _ => Err(ApiError::not_found("not found")),
