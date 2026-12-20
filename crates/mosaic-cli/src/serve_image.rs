@@ -90,46 +90,103 @@ pub fn workspace_path(workspace: &Path, raw: &str) -> Result<PathBuf, ApiError> 
     Ok(parent.join(name))
 }
 
-/// The effective image of the active view (base now; branch in Task 6).
+/// The effective image of the active view: the base, or the base with the
+/// branch's overlay applied. Branch writes are not in the base ledger.
 pub fn view(state: &State) -> Option<MindImage> {
-    state.image.clone()
+    let store = state.store.as_ref()?;
+    match &state.active {
+        crate::serve_state::Active::Base => Some(store.base().clone()),
+        crate::serve_state::Active::Branch(id) => {
+            let compartments = store.view(id).ok()?;
+            let mut image = store.base().clone();
+            image.compartments = compartments;
+            Some(image)
+        }
+    }
 }
 
-/// Apply one mutation to a copy, persist it durably, publish it, emit an event.
-/// A failure leaves the active image untouched.
+/// Apply one mutation to the active view, persist it, publish it, emit an event.
+///
+/// On the base, the mutation is saved durably and replaces the base image.
+/// On a branch, only facets the mutation added are written to the overlay;
+/// the base file is never touched. A failure leaves everything untouched.
 pub fn mutate(
     app: &App,
     f: impl FnOnce(&mut MindImage) -> Result<u64, ApiError>,
 ) -> Result<u64, ApiError> {
-    let (path, mut image) = {
-        let state = app.state();
-        let path = state
-            .image_path
-            .clone()
-            .ok_or_else(|| ApiError::conflict("no image is open"))?;
-        let image = state
-            .image
-            .clone()
-            .ok_or_else(|| ApiError::conflict("no image is open"))?;
-        (path, image)
-    };
-    let seq = f(&mut image)?;
-    journal::save_durable(&image, &path)
-        .map_err(|e| ApiError::internal(format!("saving {}: {e}", path.display())))?;
-    {
-        let mut state = app.state();
-        state.image = Some(image.clone());
-        state.image_path = Some(path.clone());
+    use crate::serve_state::Active;
+    let mut state = app.state();
+    let path = state
+        .image_path
+        .clone()
+        .ok_or_else(|| ApiError::conflict("no image is open"))?;
+    let active = state.active.clone();
+    match active.clone() {
+        Active::Base => {
+            let mut image = state
+                .store
+                .as_ref()
+                .ok_or_else(|| ApiError::conflict("no image is open"))?
+                .base()
+                .clone();
+            let seq = f(&mut image)?;
+            journal::save_durable(&image, &path)
+                .map_err(|e| ApiError::internal(format!("saving {}: {e}", path.display())))?;
+            state.store.as_mut().expect("checked above").set_base(image.clone());
+            app.emit(Event::new(
+                "image.changed",
+                obj(vec![
+                    ("path", Json::Str(path.display().to_string())),
+                    ("version", Json::Num(image.identity.version as f64)),
+                    ("ledgerSeq", Json::Num(seq as f64)),
+                    ("scope", Json::Str("base".into())),
+                ]),
+            ));
+            Ok(seq)
+        }
+        Active::Branch(id) => {
+            let before = state
+                .store
+                .as_ref()
+                .ok_or_else(|| ApiError::conflict("no image is open"))?
+                .view(&id)
+                .map_err(|e| ApiError::conflict(format!("branch {id}: {e:?}")))?;
+            let mut image = state
+                .store
+                .as_ref()
+                .expect("checked above")
+                .base()
+                .clone();
+            image.compartments = before.clone();
+            f(&mut image)?;
+            let store = state.store.as_mut().expect("checked above");
+            for (compartment, facets) in &image.compartments {
+                for facet in facets {
+                    let existed = before
+                        .get(compartment)
+                        .is_some_and(|known| known.iter().any(|k| k == facet));
+                    if !existed {
+                        store
+                            .write(&id, compartment, facet.clone())
+                            .map_err(|e| ApiError::conflict(format!("branch {id}: {e:?}")))?;
+                    }
+                }
+            }
+            let seq = state.branch_seq.entry(id.clone()).or_insert(0);
+            *seq += 1;
+            let seq = *seq;
+            app.emit(Event::new(
+                "image.changed",
+                obj(vec![
+                    ("path", Json::Str(path.display().to_string())),
+                    ("branch", Json::Str(id)),
+                    ("overlaySeq", Json::Num(seq as f64)),
+                    ("scope", Json::Str("branch".into())),
+                ]),
+            ));
+            Ok(seq)
+        }
     }
-    app.emit(Event::new(
-        "image.changed",
-        obj(vec![
-            ("path", Json::Str(path.display().to_string())),
-            ("version", Json::Num(image.identity.version as f64)),
-            ("ledgerSeq", Json::Num(seq as f64)),
-        ]),
-    ));
-    Ok(seq)
 }
 
 fn facet_json(f: &Facet) -> Json {
@@ -221,7 +278,9 @@ pub fn open(app: &App, body: &Json) -> Result<Json, ApiError> {
     {
         let mut state = app.state();
         state.image_path = Some(path.clone());
-        state.image = Some(image.clone());
+        state.store = Some(mosaic_core::branch::BranchStore::new(image.clone()));
+        state.active = crate::serve_state::Active::Base;
+        state.branch_seq.clear();
     }
     app.emit(Event::new(
         "image.opened",
@@ -252,7 +311,9 @@ pub fn create(app: &App, body: &Json) -> Result<Json, ApiError> {
     {
         let mut state = app.state();
         state.image_path = Some(path.clone());
-        state.image = Some(image.clone());
+        state.store = Some(mosaic_core::branch::BranchStore::new(image.clone()));
+        state.active = crate::serve_state::Active::Base;
+        state.branch_seq.clear();
     }
     app.emit(Event::new(
         "image.created",
@@ -268,9 +329,19 @@ pub fn create(app: &App, body: &Json) -> Result<Json, ApiError> {
 pub fn save(app: &App) -> Result<Json, ApiError> {
     let (path, image) = {
         let state = app.state();
+        if !matches!(state.active, crate::serve_state::Active::Base) {
+            return Err(ApiError::conflict(
+                "cannot save while a memory branch is active",
+            ));
+        }
         (
             state.image_path.clone().ok_or_else(|| ApiError::conflict("no image is open"))?,
-            state.image.clone().ok_or_else(|| ApiError::conflict("no image is open"))?,
+            state
+                .store
+                .as_ref()
+                .ok_or_else(|| ApiError::conflict("no image is open"))?
+                .base()
+                .clone(),
         )
     };
     journal::save_durable(&image, &path)
@@ -364,15 +435,20 @@ pub fn ledger(app: &App) -> Result<Json, ApiError> {
 /// `GET /api/state`
 pub fn state_json(app: &App) -> Json {
     let state = app.state();
-    let image = state.image.as_ref();
-    let budget = mosaic_core::budget::VramBudget {
-        total_mib: app.config.vram_mib,
-        reserve_mib: app.config.reserve_mib,
-    };
+    let image = state.store.as_ref().map(|s| s.base());
+    let budget = state.budget;
     obj(vec![
         ("workspace", Json::Str(app.config.workspace.display().to_string())),
         ("imagePath", state.image_path.as_ref().map(|p| Json::Str(p.display().to_string())).unwrap_or(Json::Null)),
         ("imageLoaded", Json::Bool(image.is_some())),
+        (
+            "active",
+            match &state.active {
+                crate::serve_state::Active::Base => Json::Str("base".into()),
+                crate::serve_state::Active::Branch(id) => Json::Str(id.clone()),
+            },
+        ),
+        ("branches", Json::Num(state.store.as_ref().map(|s| s.ids().len()).unwrap_or(0) as f64)),
         ("identity", image.map(identity_json).unwrap_or(Json::Null)),
         ("methods", Json::Num(image.map(count_methods).unwrap_or(0) as f64)),
         ("ledgerRecords", Json::Num(image.map(|i| i.ledger.len()).unwrap_or(0) as f64)),
@@ -382,6 +458,7 @@ pub fn state_json(app: &App) -> Json {
                 ("totalMib", Json::Num(budget.total_mib as f64)),
                 ("reserveMib", Json::Num(budget.reserve_mib as f64)),
                 ("availableMib", Json::Num(budget.available_mib() as f64)),
+                ("usedMib", Json::Num(state.residency.used_vram_mib() as f64)),
             ]),
         ),
     ])
@@ -482,7 +559,7 @@ mod tests {
         assert!(open(&app, &path_body("bad.mosaic")).is_err());
         let state = app.state();
         assert_eq!(state.image_path.as_deref(), Some(ws.join("good.mosaic").as_path()));
-        assert!(state.image.is_some());
+        assert!(state.store.is_some());
         drop(state);
         std::fs::remove_dir_all(&ws).unwrap();
     }

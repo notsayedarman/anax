@@ -4,7 +4,8 @@
 //! Every request is handled on its own thread; the state is a mutex. The
 //! server binds loopback only and validates the Host header.
 
-use crate::serve_state::{ApiError, App, Event, ServeConfig};
+use crate::serve_state::{ApiError, App, ServeConfig};
+use crate::serve_branch;
 use crate::serve_env;
 use crate::serve_image;
 use crate::serve_methods;
@@ -237,6 +238,11 @@ pub fn route(app: &App, req: &Request) -> Result<Reply, ApiError> {
         ("POST", "/api/env/step") => serve_env::step(app, &req.json()?).map(ok_json),
         ("POST", "/api/env/close") => serve_env::close(app).map(ok_json),
         ("POST", "/api/env/map-image") => serve_env::map_image(app, &req.json()?).map(ok_json),
+        ("GET", "/api/branch") => serve_branch::branch_json(app).map(ok_json),
+        ("POST", "/api/branch") => serve_branch::branch_op(app, &req.json()?).map(ok_json),
+        ("GET", "/api/resource") => serve_branch::resource_json(app).map(ok_json),
+        ("POST", "/api/resource/admit") => serve_branch::admit(app, &req.json()?).map(ok_json),
+        ("POST", "/api/resource/release") => serve_branch::release(app, &req.json()?).map(ok_json),
         ("GET", "/api/events") => Ok(Reply::Sse),
         (_, path) if path.starts_with("/api/") => Err(ApiError::not_found(format!("unknown endpoint {path}"))),
         _ => Err(ApiError::not_found("not found")),
@@ -309,7 +315,8 @@ pub fn handle_conn(app: &App, mut stream: TcpStream) {
                 let _ = write_json_response(&mut stream, status, &body);
             }
             Ok(Reply::Sse) => {
-                let _ = stream_events(app, stream.try_clone().unwrap_or_else(|_| stream));
+                let stream = stream.try_clone().unwrap_or(stream);
+                let _ = stream_events(app, stream);
             }
             Err(e) => {
                 let _ = write_json_response(&mut stream, e.status, &e.body());

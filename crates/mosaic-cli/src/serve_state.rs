@@ -1,6 +1,5 @@
 //! Shared state for the `mosaic-cli serve` runtime API.
 
-use mosaic_core::image::MindImage;
 use mosaic_core::json::Json;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -125,17 +124,56 @@ impl ApiError {
     }
 }
 
+/// Which memory state reads and writes target.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Active {
+    #[default]
+    Base,
+    Branch(String),
+}
+
 /// Runtime state owned by one server process. One image, one environment.
-#[derive(Debug, Default)]
 pub struct State {
     pub image_path: Option<PathBuf>,
-    pub image: Option<MindImage>,
+    pub store: Option<mosaic_core::branch::BranchStore>,
+    pub active: Active,
+    /// Monotonic overlay sequence per branch (branch writes have no base ledger).
+    pub branch_seq: BTreeMap<String, u64>,
+    pub budget: mosaic_core::budget::VramBudget,
+    pub residency: mosaic_core::residency::ResidencyTable,
     pub env: Option<crate::serve_env::EnvSession>,
 }
 
+impl std::fmt::Debug for State {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("State")
+            .field("image_path", &self.image_path)
+            .field("image_loaded", &self.store.is_some())
+            .field("active", &self.active)
+            .field("env", &self.env)
+            .finish_non_exhaustive()
+    }
+}
+
 impl State {
+    pub fn new(config: &ServeConfig) -> Self {
+        let budget = mosaic_core::budget::VramBudget {
+            total_mib: config.vram_mib,
+            reserve_mib: config.reserve_mib,
+        };
+        State {
+            image_path: None,
+            store: None,
+            active: Active::Base,
+            branch_seq: BTreeMap::new(),
+            budget,
+            residency: mosaic_core::residency::ResidencyTable::new(budget),
+            env: None,
+        }
+    }
+
     pub fn image_loaded(&self) -> bool {
-        self.image.is_some()
+        self.store.is_some()
     }
 }
 
@@ -148,9 +186,10 @@ pub struct App {
 
 impl App {
     pub fn new(config: ServeConfig) -> Self {
+        let state = State::new(&config);
         App {
             config,
-            state: Mutex::new(State::default()),
+            state: Mutex::new(state),
             subscribers: Mutex::new(Vec::new()),
         }
     }

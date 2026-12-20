@@ -6,6 +6,7 @@ mod feed_cmd;
 mod image_cmds;
 mod model_cmds;
 mod plan_cmd;
+mod serve_branch;
 mod serve_cmd;
 mod serve_env;
 mod serve_image;

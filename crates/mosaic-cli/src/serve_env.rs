@@ -188,7 +188,14 @@ pub fn map_image(app: &App, body: &Json) -> Result<Json, ApiError> {
             journal::save_durable(&image, &image_path)
                 .map_err(|e| ApiError::internal(format!("save {}: {e}", image_path.display())))?;
             if state.image_path.as_deref() == Some(image_path.as_path()) {
-                state.image = Some(image);
+                if !matches!(state.active, crate::serve_state::Active::Base) {
+                    return Err(ApiError::conflict(
+                        "cannot save the map into the base image while a branch is active",
+                    ));
+                }
+                if let Some(store) = state.store.as_mut() {
+                    store.set_base(image);
+                }
             }
             drop(state);
             app.emit(Event::new(

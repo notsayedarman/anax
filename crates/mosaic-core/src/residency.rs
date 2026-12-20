@@ -281,6 +281,11 @@ impl ResidencyTable {
     pub fn evict(&mut self, name: &str) -> Option<Residency> {
         self.objects.remove(name)
     }
+
+    /// Every placed object, sorted by name.
+    pub fn objects(&self) -> Vec<(String, Residency)> {
+        self.objects.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+    }
 }
 
 #[cfg(test)]

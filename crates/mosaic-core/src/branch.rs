@@ -10,11 +10,16 @@ use crate::image::{Facet, Identity, MindImage};
 use std::collections::BTreeMap;
 
 /// One memory branch: overlay facets on top of the base.
+///
+/// A branch is a fork-time snapshot. `overlay` holds the inherited overlay of
+/// its ancestors at fork time plus its own writes, so later writes to a parent
+/// never appear here. `initial` is the overlay at fork time; rollback restores it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Branch {
     pub id: String,
     pub parent: Option<String>,
     pub overlay: BTreeMap<String, Vec<Facet>>,
+    initial: BTreeMap<String, Vec<Facet>>,
     pub read_only: bool,
 }
 
@@ -44,6 +49,12 @@ impl BranchStore {
         &self.base
     }
 
+    /// Replace the base image. Branch overlays and their parent links survive;
+    /// the store's identity becomes the new base's identity.
+    pub fn set_base(&mut self, base: MindImage) {
+        self.base = base;
+    }
+
     /// The one canonical identity, shared by every branch.
     pub fn identity(&self) -> &Identity {
         &self.base.identity
@@ -63,12 +74,30 @@ impl BranchStore {
         {
             return Err(BranchError::Unknown(p.clone()));
         }
+        // Snapshot semantics: materialize the ancestors' overlay now.
+        let mut inherited: BTreeMap<String, Vec<Facet>> = BTreeMap::new();
+        let mut chain: Vec<&Branch> = Vec::new();
+        let mut cur = parent.clone();
+        while let Some(cid) = cur {
+            let b = self
+                .branches
+                .get(&cid)
+                .ok_or_else(|| BranchError::Unknown(cid.clone()))?;
+            cur = b.parent.clone();
+            chain.push(b);
+        }
+        for b in chain.iter().rev() {
+            for (name, facets) in &b.overlay {
+                inherited.entry(name.clone()).or_default().extend(facets.clone());
+            }
+        }
         self.branches.insert(
             id.clone(),
             Branch {
                 id,
                 parent,
-                overlay: BTreeMap::new(),
+                overlay: inherited.clone(),
+                initial: inherited,
                 read_only: false,
             },
         );
@@ -98,7 +127,8 @@ impl BranchStore {
         Ok(())
     }
 
-    /// Discard everything written since the branch was created.
+    /// Discard everything written since the branch was created: restores the
+    /// overlay captured at fork time.
     pub fn rollback(&mut self, id: &str) -> Result<(), BranchError> {
         let b = self
             .branches
@@ -107,11 +137,20 @@ impl BranchStore {
         if b.read_only {
             return Err(BranchError::ReadOnly(id.into()));
         }
-        b.overlay.clear();
+        b.overlay = b.initial.clone();
         Ok(())
     }
 
+    /// Remove a branch. Refused (returns None) while another branch names it as
+    /// parent: evicting it would strand the child's view forever.
     pub fn evict(&mut self, id: &str) -> Option<Branch> {
+        if self
+            .branches
+            .values()
+            .any(|b| b.parent.as_deref() == Some(id))
+        {
+            return None;
+        }
         self.branches.remove(id)
     }
 
@@ -119,24 +158,21 @@ impl BranchStore {
         self.branches.get(id)
     }
 
-    /// Effective facets of a branch: base compartments with the overlay applied,
-    /// then each ancestor's overlay from the root down.
+    /// Every branch id, sorted.
+    pub fn ids(&self) -> Vec<String> {
+        self.branches.keys().cloned().collect()
+    }
+
+    /// Effective facets of a branch: base compartments plus this branch's own
+    /// overlay (which already contains the ancestors' overlay at fork time).
     pub fn view(&self, id: &str) -> Result<BTreeMap<String, Vec<Facet>>, BranchError> {
-        let mut chain: Vec<&Branch> = Vec::new();
-        let mut cur = Some(id.to_string());
-        while let Some(cid) = cur {
-            let b = self
-                .branches
-                .get(&cid)
-                .ok_or_else(|| BranchError::Unknown(cid.clone()))?;
-            cur = b.parent.clone();
-            chain.push(b);
-        }
+        let b = self
+            .branches
+            .get(id)
+            .ok_or_else(|| BranchError::Unknown(id.into()))?;
         let mut view = self.base.compartments.clone();
-        for b in chain.iter().rev() {
-            for (name, facets) in &b.overlay {
-                view.entry(name.clone()).or_default().extend(facets.clone());
-            }
+        for (name, facets) in &b.overlay {
+            view.entry(name.clone()).or_default().extend(facets.clone());
         }
         Ok(view)
     }
@@ -206,12 +242,49 @@ mod tests {
     }
 
     #[test]
+    fn child_is_a_fork_time_snapshot_of_the_parent() {
+        let mut s = BranchStore::new(base());
+        s.fork("a", None).unwrap();
+        s.write("a", "beliefs", facet(1, "at-fork")).unwrap();
+        s.fork("b", Some("a".into())).unwrap();
+        s.write("a", "beliefs", facet(2, "after-fork")).unwrap();
+        let b = s.view("b").unwrap();
+        assert_eq!(b["beliefs"].len(), 1, "post-fork parent write must not leak");
+        assert_eq!(b["beliefs"][0].name, "at-fork");
+    }
+
+    #[test]
+    fn rollback_restores_the_fork_time_overlay() {
+        let mut s = BranchStore::new(base());
+        s.fork("a", None).unwrap();
+        s.write("a", "beliefs", facet(1, "inherited")).unwrap();
+        s.fork("b", Some("a".into())).unwrap();
+        s.write("b", "beliefs", facet(2, "own")).unwrap();
+        s.rollback("b").unwrap();
+        let b = s.view("b").unwrap();
+        assert_eq!(b["beliefs"].len(), 1);
+        assert_eq!(b["beliefs"][0].name, "inherited");
+    }
+
+    #[test]
     fn evict_removes_branch() {
         let mut s = BranchStore::new(base());
         s.fork("a", None).unwrap();
         assert!(s.evict("a").is_some());
         assert!(s.get("a").is_none());
         assert_eq!(s.rollback("a"), Err(BranchError::Unknown("a".into())));
+    }
+
+    #[test]
+    fn evict_refuses_while_a_child_names_the_branch() {
+        let mut s = BranchStore::new(base());
+        s.fork("a", None).unwrap();
+        s.fork("b", Some("a".into())).unwrap();
+        assert!(s.evict("a").is_none(), "b still names a as parent");
+        assert!(s.get("a").is_some());
+        assert!(s.view("b").is_ok());
+        assert!(s.evict("b").is_some());
+        assert!(s.evict("a").is_some());
     }
 
     #[test]
@@ -241,5 +314,19 @@ mod tests {
             1,
             "the child's write stays in the child"
         );
+    }
+
+    #[test]
+    fn set_base_keeps_branches_and_their_overlays() {
+        let mut s = BranchStore::new(base());
+        s.fork("a", None).unwrap();
+        s.write("a", "beliefs", facet(1, "x")).unwrap();
+        let mut new_base = base();
+        new_base.identity.version = 2;
+        new_base.append_ledger("update", "v2");
+        s.set_base(new_base);
+        assert_eq!(s.base().identity.version, 2);
+        assert_eq!(s.identity().version, 2);
+        assert_eq!(s.view("a").unwrap()["beliefs"].len(), 1);
     }
 }

@@ -511,6 +511,8 @@ pub(crate) fn learn_cmd(args: &[String]) {
     const ACTIONS: usize = 7;
     let linear = args.iter().any(|a| a == "--linear");
     let pg = args.iter().any(|a| a == "--pg");
+    let use_rmax = args.iter().any(|a| a == "--rmax");
+    let mut rmax = mosaic_env::rmax::RMax::new(ACTIONS, gamma);
     let features = |state: &[u8]| -> Vec<f32> {
         let mut f: Vec<f32> = state.iter().map(|b| *b as f32 / 255.0).collect();
         f.push(1.0);
@@ -544,7 +546,9 @@ pub(crate) fn learn_cmd(args: &[String]) {
         });
         let mut smem = mosaic_env::spatial::SpatialMemory::new(32, 32);
         let mut ret = 0.0f32;
+        let mut steps = 0usize;
         for _ in 0..max_steps {
+            steps += 1;
             let state =
                 describe_with_memory(&desc_mode, &mut smem, obs.direction, obs.pos, &obs.image);
             let map_potential = |mem: &mosaic_env::spatial::SpatialMemory| -> f32 {
@@ -559,7 +563,9 @@ pub(crate) fn learn_cmd(args: &[String]) {
             let s = desc_hash(&state);
             let feats = features(&state);
             let explore = (rng.next_u64() as f64) / (u64::MAX as f64) < epsilon;
-            let a = if pg {
+            let a = if use_rmax {
+                rmax.best_action(s)
+            } else if pg {
                 policy.sample(&feats, &mut rng)
             } else if explore {
                 rng.below(ACTIONS) as u8
@@ -596,6 +602,8 @@ pub(crate) fn learn_cmd(args: &[String]) {
             };
             if pg {
                 trajectory.push((feats.clone(), a, shaped + bonus));
+            } else if use_rmax {
+                rmax.observe(s, a, if step.done { s } else { next_hash }, step.reward, step.done);
             } else if linear {
                 let next_feats = features(&next);
                 lq.update(&feats, a, shaped + bonus, next_state.map(|_| next_feats.as_slice()), ACTIONS);
@@ -605,6 +613,9 @@ pub(crate) fn learn_cmd(args: &[String]) {
             wm.observe(s, a, next_hash, step.reward);
             ret += step.reward;
             obs = step.observation;
+            if use_rmax && (step.done || steps.is_multiple_of(25)) {
+                rmax.replan(20);
+            }
             if step.done {
                 if step.reward > 0.0 {
                     successes += 1;
@@ -632,9 +643,10 @@ pub(crate) fn learn_cmd(args: &[String]) {
         }
     }
     env.close().ok();
+    let q_entries = if use_rmax { rmax.known_pairs() } else { q.len() };
     println!(
         "episodes={episodes} q_entries={} successes={successes} success_rate={:.3}",
-        q.len(),
+        q_entries,
         successes as f32 / episodes as f32
     );
     println!("return_windows(25)={:?}", progress.windows());
@@ -921,6 +933,7 @@ pub(crate) fn map_cmd(args: &[String]) {
     policy.depth = flag(args, "--depth")
         .and_then(|v| v.parse().ok())
         .unwrap_or(policy.depth);
+    policy.frontier_gain = args.iter().any(|a| a == "--frontier-gain");
     let outcome = agent_loop::run(&mut env, &mut policy, episodes, max_steps, seed);
     env.0.close().ok();
     for (ep, (success, steps, known, seen)) in policy.log.iter().enumerate() {
@@ -973,6 +986,8 @@ struct MapPolicy {
     /// Monte Carlo budget: rollouts per step and rollout depth.
     rollouts: usize,
     depth: usize,
+    /// Explore toward the frontier with the most unseen neighbours.
+    frontier_gain: bool,
     /// Map to load at the next episode start (resume from the Mind Image).
     pending_start: Option<mosaic_env::spatial::SpatialMemory>,
     // Per-episode state, reset in `begin`.
@@ -1006,6 +1021,7 @@ impl MapPolicy {
             trace,
             rollouts: 60,
             depth: 20,
+            frontier_gain: false,
             pending_start: None,
             started: false,
             matching: false,
@@ -1170,7 +1186,7 @@ impl mosaic_core::agent_loop::Policy<MiniGridEnv> for MapPolicy {
         let mut action = if self.matching && self.reference.is_none() && self.pre_steps < 150 {
             why = "memory-pre";
             self.pre_steps += 1;
-            explore(&self.mem, &mut self.rng)
+            explore(&self.mem, &mut self.rng, self.frontier_gain)
         } else if self.matching {
             match self.reference {
                 Some((o, col, rp)) => {
@@ -1181,10 +1197,10 @@ impl mosaic_core::agent_loop::Policy<MiniGridEnv> for MapPolicy {
                         2,
                     ) {
                         Some(a) => a,
-                        None => explore(&self.mem, &mut self.rng),
+                        None => explore(&self.mem, &mut self.rng, self.frontier_gain),
                     }
                 }
-                None => explore(&self.mem, &mut self.rng),
+                None => explore(&self.mem, &mut self.rng, self.frontier_gain),
             }
         } else if self.drop_pending {
             why = "drop";
@@ -1216,7 +1232,7 @@ impl mosaic_core::agent_loop::Policy<MiniGridEnv> for MapPolicy {
                 None => {
                     self.drop_pending = false;
                     self.drop_avoid = false;
-                    explore(&self.mem, &mut self.rng)
+                    explore(&self.mem, &mut self.rng, self.frontier_gain)
                 }
             }
         } else if let Some(a) = go_adjacent(&self.mem, &|_, _, c| is_target(c), on_arrival) {
@@ -1242,7 +1258,7 @@ impl mosaic_core::agent_loop::Policy<MiniGridEnv> for MapPolicy {
                     }
                     None => {
                         self.relocate = None;
-                        explore(&self.mem, &mut self.rng)
+                        explore(&self.mem, &mut self.rng, self.frontier_gain)
                     }
                 }
             }
@@ -1282,7 +1298,7 @@ impl mosaic_core::agent_loop::Policy<MiniGridEnv> for MapPolicy {
                                             want = Some(OBJ_BALL);
                                             a
                                         }
-                                        None => explore(&self.mem, &mut self.rng),
+                                        None => explore(&self.mem, &mut self.rng, self.frontier_gain),
                                     }
                                 }
                             }
@@ -1294,7 +1310,7 @@ impl mosaic_core::agent_loop::Policy<MiniGridEnv> for MapPolicy {
                         why = "door-explore";
                         a
                     }
-                    None => explore(&self.mem, &mut self.rng),
+                    None => explore(&self.mem, &mut self.rng, self.frontier_gain),
                 },
             }
         };
@@ -1380,9 +1396,20 @@ impl mosaic_core::agent_loop::Policy<MiniGridEnv> for MapPolicy {
 
 /// Frontier-directed exploration: follow the path to the edge of the known
 /// map, or step into a random unknown neighbour when already at the edge.
-fn explore(mem: &mosaic_env::spatial::SpatialMemory, rng: &mut mosaic_env::Rng) -> u8 {
+/// With `frontier_gain`, the target is the reachable frontier with the most
+/// unseen neighbours instead of the nearest one.
+fn explore(
+    mem: &mosaic_env::spatial::SpatialMemory,
+    rng: &mut mosaic_env::Rng,
+    frontier_gain: bool,
+) -> u8 {
     use mosaic_env::spatial::OBJ_UNSEEN;
-    match mem.path_to_frontier() {
+    let path = if frontier_gain {
+        mem.path_to_frontier_gain()
+    } else {
+        mem.path_to_frontier()
+    };
+    match path {
         Some(path) => match path.first() {
             Some(&step) => mem.next_action(Some(step)),
             None => {
