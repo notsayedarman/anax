@@ -12,6 +12,7 @@ pub mod controller;
 pub mod qlearning;
 pub mod options;
 pub mod policy_gradient;
+pub mod rmax;
 pub mod spatial;
 pub mod world_model;
 
@@ -73,18 +74,23 @@ pub struct MiniGrid {
 
 impl MiniGrid {
     /// Spawn the bridge for one environment id.
+    ///
+    /// The bridge script is resolved against the repository root derived from
+    /// this crate's manifest when it exists, so the caller's working directory
+    /// does not matter (it is still inherited by the child otherwise).
     pub fn launch(env_id: &str) -> std::io::Result<Self> {
-        let mut child = Command::new("uv")
-            .args([
-                "run",
-                "--python",
-                "3.12",
-                "--with",
-                "minigrid",
-                "python",
-                "scripts/minigrid_bridge.py",
-                env_id,
-            ])
+        let mut command = Command::new("uv");
+        command.args(["run", "--python", "3.12", "--with", "minigrid", "python"]);
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let script = root.join("scripts/minigrid_bridge.py");
+        if script.exists() {
+            command.current_dir(&root);
+            command.arg(&script);
+        } else {
+            command.arg("scripts/minigrid_bridge.py");
+        }
+        let mut child = command
+            .arg(env_id)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())

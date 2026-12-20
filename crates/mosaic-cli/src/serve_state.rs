@@ -130,6 +130,7 @@ impl ApiError {
 pub struct State {
     pub image_path: Option<PathBuf>,
     pub image: Option<MindImage>,
+    pub env: Option<crate::serve_env::EnvSession>,
 }
 
 impl State {

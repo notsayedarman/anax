@@ -5,6 +5,7 @@
 //! server binds loopback only and validates the Host header.
 
 use crate::serve_state::{ApiError, App, Event, ServeConfig};
+use crate::serve_env;
 use crate::serve_image;
 use crate::serve_methods;
 use mosaic_core::json::Json;
@@ -213,7 +214,7 @@ pub fn route(app: &App, req: &Request) -> Result<Reply, ApiError> {
             map.insert("version".into(), Json::Str(env!("CARGO_PKG_VERSION").into()));
             map.insert("workspace".into(), Json::Str(app.config.workspace.display().to_string()));
             map.insert("imageLoaded".into(), Json::Bool(state.image_loaded()));
-            map.insert("envRunning".into(), Json::Bool(false));
+            map.insert("envRunning".into(), Json::Bool(state.env.is_some()));
             Ok(ok_json(Json::Obj(map)))
         }
         ("GET", "/api/state") => Ok(ok_json(serve_image::state_json(app))),
@@ -232,6 +233,10 @@ pub fn route(app: &App, req: &Request) -> Result<Reply, ApiError> {
         ("POST", "/api/apply-text") => serve_methods::apply_text(app, &req.json()?).map(ok_json),
         ("POST", "/api/ablate") => serve_methods::ablate(app, &req.json()?).map(ok_json),
         ("POST", "/api/draw") => serve_methods::draw(app, &req.json()?).map(ok_json),
+        ("POST", "/api/env/open") => serve_env::open(app, &req.json()?).map(ok_json),
+        ("POST", "/api/env/step") => serve_env::step(app, &req.json()?).map(ok_json),
+        ("POST", "/api/env/close") => serve_env::close(app).map(ok_json),
+        ("POST", "/api/env/map-image") => serve_env::map_image(app, &req.json()?).map(ok_json),
         ("GET", "/api/events") => Ok(Reply::Sse),
         (_, path) if path.starts_with("/api/") => Err(ApiError::not_found(format!("unknown endpoint {path}"))),
         _ => Err(ApiError::not_found("not found")),
