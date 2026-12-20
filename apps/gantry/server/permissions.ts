@@ -55,11 +55,13 @@ export class PermissionBroker {
   private pending = new Map<string, Pending>();
   private allowed = new Set<ToolClass>();
   private counter = 0;
+  private emit: (request: PermissionRequest) => void;
+  private timeoutMs: number;
 
-  constructor(
-    private emit: (request: PermissionRequest) => void,
-    private timeoutMs = 5 * 60 * 1000,
-  ) {}
+  constructor(emit: (request: PermissionRequest) => void, timeoutMs = 5 * 60 * 1000) {
+    this.emit = emit;
+    this.timeoutMs = timeoutMs;
+  }
 
   classify(tool: string): ToolClass {
     return classifyTool(tool);

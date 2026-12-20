@@ -8,8 +8,10 @@ import type { ActionEntry } from "../shared/protocol.ts";
  */
 export class ActionLog {
   private counter = 0;
+  private path: string;
 
-  constructor(private path: string) {
+  constructor(path: string) {
+    this.path = path;
     mkdirSync(dirname(path), { recursive: true });
     // Continue numbering across restarts so ids stay unique.
     if (existsSync(path)) {

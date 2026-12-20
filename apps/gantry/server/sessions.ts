@@ -10,7 +10,11 @@ const ID = /^[A-Za-z0-9_-]+$/;
  * then one line per part. A fork copies the metadata and a prefix of parts.
  */
 export class SessionStore {
-  constructor(private dir: string) {}
+  private dir: string;
+
+  constructor(dir: string) {
+    this.dir = dir;
+  }
 
   private ensure(): void {
     mkdirSync(this.dir, { recursive: true });

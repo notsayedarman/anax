@@ -53,7 +53,11 @@ function partToLine(part: AgentPart): string {
  * stops asking for tools. Every part is persisted and emitted as it happens.
  */
 export class Agent {
-  constructor(private deps: AgentDeps) {}
+  private deps: AgentDeps;
+
+  constructor(deps: AgentDeps) {
+    this.deps = deps;
+  }
 
   async run(sessionId: string, text: string): Promise<void> {
     const { sessions, emit, broker, config } = this.deps;

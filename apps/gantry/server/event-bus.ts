@@ -7,9 +7,12 @@ import type { BusEvent } from "../shared/protocol.ts";
 export class EventBus {
   private events: BusEvent[] = [];
   private next = 1;
+  private limit: number;
   private subscribers = new Set<(event: BusEvent) => void>();
 
-  constructor(private limit = 1000) {}
+  constructor(limit = 1000) {
+    this.limit = limit;
+  }
 
   publish(type: string, data: unknown): BusEvent {
     const event: BusEvent = { seq: this.next++, type, data };

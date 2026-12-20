@@ -1,12 +1,13 @@
 /** Typed client for the Compact Mosaic runtime API and its SSE feed. */
 
 export class RuntimeError extends Error {
-  constructor(
-    public status: number,
-    public code: string,
-    message: string,
-  ) {
+  status: number;
+  code: string;
+
+  constructor(status: number, code: string, message: string) {
     super(message);
+    this.status = status;
+    this.code = code;
     this.name = "RuntimeError";
   }
 }
@@ -14,10 +15,13 @@ export class RuntimeError extends Error {
 export type RuntimeEvent = { event: string; data: unknown };
 
 export class RuntimeClient {
-  constructor(
-    private baseUrl: string,
-    private fetchFn: typeof fetch = fetch,
-  ) {}
+  private baseUrl: string;
+  private fetchFn: typeof fetch;
+
+  constructor(baseUrl: string, fetchFn: typeof fetch = fetch) {
+    this.baseUrl = baseUrl;
+    this.fetchFn = fetchFn;
+  }
 
   private url(path: string): string {
     return `${this.baseUrl.replace(/\/$/, "")}${path}`;
