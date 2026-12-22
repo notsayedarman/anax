@@ -13,6 +13,9 @@ number of OS-specific adapters; nothing claims support that has not been checked
 | Linux | aarch64 | check ok | tested under QEMU | Docker QEMU run on 2026-12-22: 157 core + 97 env tests pass on rust 1.88 (the declared MSRV); CI repeats it |
 | macOS | x86_64 | check ok | untested | `cargo check --target x86_64-apple-darwin` |
 | macOS | arm64 | check ok | tested in CI | GitHub `macos-latest` is `aarch64-apple-darwin`; the suite passes there (run 51081837146) |
+| Linux (Fedora) | x86_64 | supported | tested in a container | Fedora 45's own rust 1.100.1: engine suite passes |
+| Linux (Alpine, musl) | x86_64 | supported | tested in a container | `rust:alpine` musl build: engine suite passes |
+| Linux | riscv64 | check ok | untested | `cargo check --target riscv64gc-unknown-linux-gnu` (engine crates) |
 | Windows | x86_64 | check ok | tested in CI | Suite plus the daemon lifecycle test over TCP (`engine_windows.rs`) pass on `x86_64-pc-windows-msvc` |
 | Other Rust targets | any | expected where Rust and llama.cpp build | untested | - |
 
@@ -55,7 +58,12 @@ named here.
 | `scripts/install.sh` | Linux and macOS shells (bash); Windows: use `cargo build --release` and copy `anax.exe` |
 | Manual `cargo build --release -p anax-cli` | Any platform with Rust 1.88+ |
 | Completions | bash, zsh, fish, PowerShell, elvish (`anax completions`) |
-| Package managers | None yet (no Homebrew, winget, AUR or deb package) - listed as future work |
+| Debian package | Built, installed with `dpkg -i` and run in Debian 12 (verified) |
+| Package managers | None published yet (AUR/Homebrew/winget need registry accounts) |
+
+The released x86_64 binary is glibc-linked. musl distributions (Alpine) and other
+architectures build from source; both were verified for the engine crates (Alpine in a
+container, riscv64 by `cargo check`).
 
 ## CI
 
