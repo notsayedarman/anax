@@ -51,14 +51,14 @@ impl MetaValue {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TensorInfo {
+pub struct TensorDescriptor {
     pub name: String,
     pub dims: Vec<u64>,
     pub ty: u32,
     pub offset: u64,
 }
 
-impl TensorInfo {
+impl TensorDescriptor {
     /// Element count, or none when the dimensions overflow.
     pub fn elements(&self) -> Option<u64> {
         self.dims.iter().try_fold(1u64, |acc, d| acc.checked_mul(*d))
@@ -93,7 +93,7 @@ pub enum GgufError {
 pub struct Gguf {
     pub version: u32,
     pub metadata: BTreeMap<String, MetaValue>,
-    pub tensors: Vec<TensorInfo>,
+    pub tensors: Vec<TensorDescriptor>,
     data: Vec<u8>,
     data_start: usize,
 }
@@ -237,7 +237,7 @@ impl Gguf {
             }
             let ty = c.u32()?;
             let offset = c.u64()?;
-            tensors.push(TensorInfo {
+            tensors.push(TensorDescriptor {
                 name,
                 dims,
                 ty,
@@ -264,7 +264,7 @@ impl Gguf {
         })
     }
 
-    pub fn tensor(&self, name: &str) -> Option<&TensorInfo> {
+    pub fn tensor(&self, name: &str) -> Option<&TensorDescriptor> {
         self.tensors.iter().find(|t| t.name == name)
     }
 
