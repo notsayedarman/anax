@@ -119,6 +119,9 @@ pub struct State {
     /// Override for the device's free VRAM (tests, or a deployment that knows
     /// better). None means probe the driver at admission time.
     pub device_free_override: Option<u32>,
+    /// Measured high-water marks per organ: (peak VRAM MiB, peak RSS KiB).
+    /// Admission for an organ uses its recorded VRAM peak.
+    pub organ_peaks: std::collections::BTreeMap<String, (u32, u64)>,
 }
 
 impl std::fmt::Debug for State {
@@ -147,6 +150,7 @@ impl State {
             residency: xenarch_core::residency::ResidencyTable::new(budget),
             env: None,
             device_free_override: None,
+            organ_peaks: Default::default(),
         }
     }
 

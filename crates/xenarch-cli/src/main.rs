@@ -5,6 +5,7 @@
 //! residency) go to the engine daemon over its local Unix socket.
 
 mod agent_cmds;
+mod complete;
 mod config;
 mod daemon;
 mod daemon_branch;
@@ -482,6 +483,12 @@ fn socket_only(flags: &EngineFlags) -> daemon_state::EngineConfig {
 }
 
 fn main() -> anyhow::Result<()> {
+    // A closed pipe (`xenarch ... | head`) should end the process quietly,
+    // like any Unix tool, instead of panicking inside println!.
+    #[cfg(unix)]
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
     run(Cli::parse())
 }
 
@@ -1019,7 +1026,7 @@ fn shell_interactive(exe: &Path, prefix: &[&str], quiet: bool) -> anyhow::Result
     if let Some(parent) = history.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let mut editor = rustyline::DefaultEditor::new()?;
+    let mut editor = complete::editor()?;
     let _ = editor.load_history(&history);
     if !quiet {
         println!("Line editing on. History: {}", history.display());

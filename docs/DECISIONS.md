@@ -245,3 +245,19 @@ journal), M3 (thresholds) and M5 (JEPA).
   open an unsigned or differently signed image.
 - `ed25519-dalek` is the second engine dependency (with `blake3`), justified by the same
   rule: no hand-written cryptography. The repository stays single-user and local.
+
+## D23 - Measured organ peaks gate sense admission (2026-12-22)
+
+- Every sense the daemon runs is measured (peak VRAM, peak RSS, wall time). The peak VRAM
+  becomes that organ's high-water mark; the next invocation is admitted into the residency
+  table against it before the process starts, and refused with numbers if it cannot fit.
+  A first run has no mark and is admitted by the device-free check alone.
+- `resource show` now reports the real free device memory, the engine's own RSS and the
+  per-organ peaks alongside the declared objects. The table is in-memory and resets when
+  the daemon stops.
+- The interactive shell uses rustyline on a terminal: line editing, persistent history and
+  completion generated from the Clap command tree (`complete.rs`). Closed pipes now end the
+  process with SIGPIPE instead of a panic.
+- `scripts/demo_e2e.sh` records the end-to-end demonstration under
+  `reports/demo-e2e-<timestamp>/` (protocol, raw PTY capture, normalized transcript) and
+  fails if a required moment is missing.

@@ -101,6 +101,7 @@ xenarch agent chat "Read /api/health and summarize it" --yes   # tool-calling ch
 xenarch agent sessions list                                   # JSONL sessions
 xenarch events                                               # follow engine events
 xenarch experience --image mind.mosaic --feedback feedback.csv
+scripts/demo_e2e.sh                                  # recorded end-to-end demo artifact
 ```
 
 The agent uses an OpenAI-compatible endpoint (`agent_base_url`, `agent_model`,

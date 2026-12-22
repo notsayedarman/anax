@@ -94,11 +94,70 @@ pub fn sense(app: &App, body: &Json) -> Result<Json, ApiError> {
     let cmd = pool
         .command(kind, input, output_text)
         .map_err(|e| ApiError::bad_request(format!("command: {e:?}")))?;
+
+    // Admit the organ against its measured high-water mark before running it.
+    // The first run of an organ has no mark yet and is admitted by the device
+    // check alone; later runs cannot oversubscribe by a known peak.
+    let organ = format!("{kind:?}").to_lowercase();
+    let admitted_mib = app
+        .state()
+        .organ_peaks
+        .get(&organ)
+        .map(|(vram, _)| *vram)
+        .unwrap_or(0);
+    let mut admitted: Option<String> = None;
+    if admitted_mib > 0 {
+        let object = format!("sense:{organ}");
+        let device_free = app
+            .state()
+            .device_free_override
+            .or_else(crate::daemon_state::probe_device_free_mib);
+        let mut state = app.state();
+        let handle = state
+            .residency
+            .admit(object.clone(), admitted_mib)
+            .map_err(|e| {
+                ApiError::conflict(format!(
+                    "cannot admit {object} ({admitted_mib} MiB): {e:?}"
+                ))
+            })?;
+        state
+            .residency
+            .load_to_host(&handle)
+            .map_err(|e| ApiError::conflict(format!("cannot place {object}: {e:?}")))?;
+        let transfer = match device_free {
+            Some(free) => state
+                .residency
+                .begin_transfer_to_device_with_free(&handle, free),
+            None => state.residency.begin_transfer_to_device(&handle),
+        };
+        if let Err(e) = transfer {
+            state.residency.evict(&object);
+            return Err(ApiError::conflict(format!(
+                "cannot admit {object} ({admitted_mib} MiB): {e:?}"
+            )));
+        }
+        state
+            .residency
+            .complete_transfer(&handle)
+            .map_err(|e| ApiError::conflict(format!("cannot place {object}: {e:?}")))?;
+        admitted = Some(object);
+    }
+
     let mut command = Command::new(&cmd[0]);
     command.args(&cmd[1..]);
     let measured = crate::procstat::run_measured(command, true)
         .map_err(|e| ApiError::internal(format!("spawn {}: {e}", cmd[0])))?;
     pool.release();
+    if let Some(object) = &admitted {
+        app.state().residency.evict(object);
+    }
+    {
+        let mut state = app.state();
+        let peak = state.organ_peaks.entry(organ).or_insert((0, 0));
+        peak.0 = peak.0.max(measured.peak_vram_mib);
+        peak.1 = peak.1.max(measured.peak_rss_kib);
+    }
     Ok(obj(vec![
         ("kind", Json::Str(format!("{kind:?}"))),
         ("exitCode", Json::Num(measured.status.code().unwrap_or(-1) as f64)),
@@ -107,6 +166,7 @@ pub fn sense(app: &App, body: &Json) -> Result<Json, ApiError> {
         ("wallMs", Json::Num(measured.wall.as_millis() as f64)),
         ("peakRssKib", Json::Num(measured.peak_rss_kib as f64)),
         ("peakVramMib", Json::Num(measured.peak_vram_mib as f64)),
+        ("admittedMib", Json::Num(admitted_mib as f64)),
     ]))
 }
 
@@ -193,5 +253,34 @@ mod tests {
         assert_eq!(reply.get("exitCode").and_then(Json::as_f64), Some(0.0));
         assert!(!reply.get("stdout").and_then(Json::as_str).unwrap().is_empty());
         std::fs::remove_dir_all(&ws).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod accounting_tests {
+    use super::*;
+
+    #[test]
+    fn known_organ_peak_over_budget_refuses_before_running() {
+        let dir = std::env::temp_dir().join(format!("xenarch-sense-acc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let app = App::new(crate::daemon_state::EngineConfig::for_test(dir.clone()));
+        app.state().device_free_override = Some(2048);
+        app.state().organ_peaks.insert("text".into(), (5000, 0));
+        let err = sense(
+            &app,
+            &obj(vec![
+                ("kind", Json::Str("text".into())),
+                ("input", Json::Str("hi".into())),
+            ]),
+        )
+        .unwrap_err();
+        assert_eq!(err.status, 409);
+        assert!(
+            err.message.contains("cannot admit sense:text"),
+            "{}",
+            err.message
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

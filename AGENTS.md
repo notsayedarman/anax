@@ -29,8 +29,8 @@ project was named Compact Mosaic: the product is now XenArchy and the CLI is
   `xenarch engine start`, `xenarch runtime branch list`, `xenarch engine stop`. The
   daemon listens on a Unix socket with mode 0600; there is no network listener and no
   browser surface. `xenarch runtime` mirrors every daemon endpoint and `--start`
-  auto-launches the engine; `xenarch shell` is an interactive loop where each line runs
-  as its own `xenarch` process. `xenarch agent chat|sessions` is the CLI agent (tools,
+  auto-launches the engine; `xenarch shell` is an interactive loop (line editing, history,
+  command completion) where each line runs as its own `xenarch` process. `xenarch agent chat|sessions` is the CLI agent (tools,
   permission gate, JSONL sessions), `xenarch events` follows daemon events and
   `xenarch experience` runs feedback learning.
 - MiniGrid commands (`env`, `discover`, `methods`, `learn`, `learn-options`, `learn-multi`,

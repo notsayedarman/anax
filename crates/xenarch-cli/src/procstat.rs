@@ -70,21 +70,24 @@ fn vram_in_tree(compute_apps_csv: &str, tree: &BTreeSet<u32>) -> u32 {
     sum
 }
 
-fn sample(root: u32, peak_rss: &mut u64, peak_vram: &mut u32) {
-    let tree = process_tree(root);
-    let mut rss = 0u64;
-    for pid in &tree {
-        if let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status"))
-            && let Some(rss_kib) = status
+fn rss_kib(pid: u32) -> u64 {
+    std::fs::read_to_string(format!("/proc/{pid}/status"))
+        .ok()
+        .and_then(|status| {
+            status
                 .lines()
                 .find(|l| l.starts_with("VmRSS:"))
                 .and_then(|l| l.split_whitespace().nth(1))
                 .and_then(|v| v.parse::<u64>().ok())
-        {
-            rss += rss_kib;
-        }
-    }
-    *peak_rss = (*peak_rss).max(rss);
+        })
+        .unwrap_or(0)
+}
+
+/// (RSS KiB, VRAM MiB) of `root` and its descendants right now.
+pub fn tree_usage(root: u32) -> (u64, u32) {
+    let tree = process_tree(root);
+    let rss: u64 = tree.iter().map(|pid| rss_kib(*pid)).sum();
+    let mut vram = 0u32;
     if let Ok(out) = Command::new("nvidia-smi")
         .args([
             "--query-compute-apps=pid,used_memory",
@@ -92,8 +95,20 @@ fn sample(root: u32, peak_rss: &mut u64, peak_vram: &mut u32) {
         ])
         .output()
     {
-        *peak_vram = (*peak_vram).max(vram_in_tree(&String::from_utf8_lossy(&out.stdout), &tree));
+        vram = vram_in_tree(&String::from_utf8_lossy(&out.stdout), &tree);
     }
+    (rss, vram)
+}
+
+/// This process's resident set in KiB.
+pub fn self_rss_kib() -> u64 {
+    rss_kib(std::process::id())
+}
+
+fn sample(root: u32, peak_rss: &mut u64, peak_vram: &mut u32) {
+    let (rss, vram) = tree_usage(root);
+    *peak_rss = (*peak_rss).max(rss);
+    *peak_vram = (*peak_vram).max(vram);
 }
 
 /// Spawn `command`, sample its process tree until it exits, and return the
@@ -179,5 +194,16 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(&m.stderr), "oops\n");
         assert!(m.wall >= Duration::from_millis(100));
         assert!(m.peak_rss_kib > 0, "the child's RSS was sampled");
+    }
+
+    #[test]
+    fn tree_usage_sees_a_live_child() {
+        let mut child = Command::new("sh")
+            .args(["-c", "sleep 0.3"])
+            .spawn()
+            .unwrap();
+        let (rss, _vram) = tree_usage(child.id());
+        assert!(rss > 0, "a live child has resident memory");
+        child.wait().unwrap();
     }
 }

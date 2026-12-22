@@ -134,11 +134,34 @@ fn resource_json_of(state: &crate::daemon_state::State) -> Json {
             ])
         })
         .collect();
-    obj(vec![
+    let peaks: Vec<Json> = state
+        .organ_peaks
+        .iter()
+        .map(|(name, (vram, rss))| {
+            obj(vec![
+                ("name", Json::Str(name.clone())),
+                ("peakVramMib", Json::Num(*vram as f64)),
+                ("peakRssKib", Json::Num(*rss as f64)),
+            ])
+        })
+        .collect();
+    let mut pairs = vec![
         ("usedMib", Json::Num(state.residency.used_vram_mib() as f64)),
         ("availableMib", Json::Num(state.residency.available_vram_mib() as f64)),
         ("objects", Json::Arr(objects)),
-    ])
+        ("organPeaks", Json::Arr(peaks)),
+        (
+            "engineRssMib",
+            Json::Num(crate::procstat::self_rss_kib() as f64 / 1024.0),
+        ),
+    ];
+    if let Some(free) = state
+        .device_free_override
+        .or_else(crate::daemon_state::probe_device_free_mib)
+    {
+        pairs.push(("deviceFreeMib", Json::Num(free as f64)));
+    }
+    obj(pairs)
 }
 
 /// `GET /api/resource`
@@ -414,5 +437,32 @@ mod tests {
         );
         assert_eq!(release(&app, &body(vec![("name", Json::Str("nope".into()))])).unwrap_err().status, 404);
         std::fs::remove_dir_all(&ws).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod accounting_tests {
+    use super::*;
+
+    #[test]
+    fn resource_view_reports_peaks_and_engine_rss() {
+        let dir = std::env::temp_dir().join(format!("xenarch-res-acc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let app = App::new(crate::daemon_state::EngineConfig::for_test(dir.clone()));
+        app.state().device_free_override = Some(1500);
+        app.state().organ_peaks.insert("vision".into(), (640, 2048));
+        let reply = resource_json(&app).unwrap();
+        assert_eq!(
+            reply.get("deviceFreeMib").and_then(Json::as_f64),
+            Some(1500.0)
+        );
+        assert!(reply.get("engineRssMib").is_some());
+        let peaks = reply.get("organPeaks").and_then(Json::as_array).unwrap();
+        assert_eq!(peaks.len(), 1);
+        assert_eq!(
+            peaks[0].get("peakVramMib").and_then(Json::as_f64),
+            Some(640.0)
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
