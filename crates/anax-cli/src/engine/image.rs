@@ -606,6 +606,9 @@ mod tests {
         std::fs::remove_dir_all(&ws).unwrap();
     }
 
+    // Creating symlinks on Windows needs a privilege the test runner may not
+    // have; the same rule is covered by the path tests on every platform.
+    #[cfg(unix)]
     #[test]
     fn symlink_escape_is_refused() {
         let ws = temp_workspace("symws");
