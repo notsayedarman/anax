@@ -1013,6 +1013,8 @@ mod tests {
         second.save_atomic(&path).unwrap();
         let old = path.with_extension("mosaic.old");
         assert!(old.exists());
+        // Sealed read-only on Unix only: the Windows attribute blocks deletion.
+        #[cfg(unix)]
         assert!(std::fs::metadata(&old).unwrap().permissions().readonly());
         assert_eq!(MindImage::load(&path).unwrap().identity.version, 2);
         assert_eq!(MindImage::load(&old).unwrap().identity.version, 1);
