@@ -1,0 +1,35 @@
+<template>
+  <style>
+    #root {
+      position: absolute; inset: 0; background: #f4f1e8; color: #191813;
+      font-family: Inter, system-ui, sans-serif; padding: 100px 130px;
+      display: flex; flex-direction: column; justify-content: center; gap: 36px;
+    }
+    #root .kicker { font-family: "Space Mono", monospace; font-size: 28px; letter-spacing: .22em; text-transform: uppercase; color: #7c776a; }
+    #root h2 { font-family: "EB Garamond", Georgia, serif; font-weight: 400; font-size: 80px; line-height: 1.05; letter-spacing: -.02em; }
+    #root .panel { background: #ece8dc; border-left: 5px solid #2d5a4c; padding: 36px 44px; font-family: "Space Mono", monospace; font-size: 28px; line-height: 1.75; color: #56534a; white-space: pre-wrap; }
+    #root .cmd { color: #22463b; }
+    #root .hi { color: #191813; font-weight: 700; }
+    #root .ok { color: #2d5a4c; }
+    #root .note { font-size: 28px; color: #7c776a; }
+  </style>
+  <div id="root" data-composition-id="demo" data-width="1920" data-height="1080">
+    <p class="kicker">07 · Recorded demonstration</p>
+    <h2>Source removed, answer unchanged.</h2>
+    <div class="panel"><span class="line cmd">$ xenarch ask --image demo.mosaic --inputs 3,9</span>
+<span class="line hi">12</span>
+<span class="line cmd">$ mv arith.csv arith.csv.gone</span>
+<span class="line cmd">$ xenarch ask --image demo.mosaic --inputs 7,8</span>
+<span class="line hi">15</span>
+<span class="line ok"># the source is gone; the answers are not</span></div>
+    <p class="note">Recorded by scripts/demo_e2e.sh, which fails if any moment is missing.</p>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#root .kicker", { opacity: 0 }, { opacity: 1, duration: .5 }, .1);
+    tl.fromTo("#root h2", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: .8, ease: "power3.out" }, .2);
+    tl.fromTo("#root .line", { opacity: 0, x: -14 }, { opacity: 1, x: 0, duration: .35, stagger: .55, ease: "power2.out" }, .9);
+    tl.fromTo("#root .note", { opacity: 0 }, { opacity: 1, duration: .6 }, 6.2);
+    window.__timelines["demo"] = tl;
+  </script>
+</template>

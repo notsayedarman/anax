@@ -114,6 +114,10 @@ covers reversible ones; `--dry-run` executes nothing.
 keys navigate, and the print stylesheet exports one slide per page.
 `presentation/xenarchy.pdf` is the 14-page render.
 
+`presentation/xenarchy-presentation.mp4` is a 93 s, 1920x1080 presentation video built with
+HyperFrames from `presentation/video/` (nine scenes, a quiet synthesized ambient bed). The
+editable project is committed; `.hyperframes/` and `renders/` are ignored.
+
 ## Senses (local tooling, gitignored)
 
 - Generator: llama.cpp + a GGUF model in `models/`.

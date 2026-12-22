@@ -1,0 +1,38 @@
+<template>
+  <style>
+    #root {
+      position: absolute; inset: 0; background: #f4f1e8; color: #191813;
+      font-family: Inter, system-ui, sans-serif; padding: 100px 130px;
+      display: flex; flex-direction: column; justify-content: center; gap: 40px;
+    }
+    #root .kicker { font-family: "Space Mono", monospace; font-size: 28px; letter-spacing: .22em; text-transform: uppercase; color: #7c776a; }
+    #root h2 { font-family: "EB Garamond", Georgia, serif; font-weight: 400; font-size: 90px; line-height: 1.03; letter-spacing: -.02em; }
+    #root .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 90px; }
+    #root .col { border-top: 1px solid #a8a294; padding-top: 18px; }
+    #root .col h3 { font-family: "Space Mono", monospace; font-size: 28px; letter-spacing: .18em; text-transform: uppercase; margin-bottom: 14px; }
+    #root .col p { font-family: "EB Garamond", Georgia, serif; font-size: 30px; line-height: 1.45; color: #56534a; }
+    #root .claim h3 { color: #2d5a4c; }
+    #root .not h3 { color: #8a3b32; }
+    #root .final { font-family: "EB Garamond", Georgia, serif; font-size: 40px; line-height: 1.35; color: #191813; max-width: 1500px; }
+    #root .foot { font-family: "Space Mono", monospace; font-size: 28px; letter-spacing: .14em; text-transform: uppercase; color: #7c776a; }
+  </style>
+  <div id="root" data-composition-id="close" data-width="1920" data-height="1080">
+    <p class="kicker">08 · Close</p>
+    <h2>What I claim, and what I do not.</h2>
+    <div class="cols">
+      <div class="col claim"><h3>Claimed</h3><p>A working Rust runtime with a versioned, signed, branchable method image; answers after source removal; reload-identical routing; bit-exact KV restore; a CLI that controls it.</p></div>
+      <div class="col not"><h3>Not claimed</h3><p>A new neural architecture, a trained model, a validated cognitive architecture, a solved learner, or frontier capability from 1B-organ benchmarks.</p></div>
+    </div>
+    <p class="final">One narrow question, measured: does verified method memory beat raw memory at equal bytes?</p>
+    <p class="foot">xenarch · 311 tests · clippy clean · Apache-2.0 · private repository</p>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#root .kicker", { opacity: 0 }, { opacity: 1, duration: .5 }, .1);
+    tl.fromTo("#root h2", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: .8, ease: "power3.out" }, .2);
+    tl.fromTo("#root .col", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: .7, stagger: .9 }, 1.0);
+    tl.fromTo("#root .final", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: .8 }, 2.6);
+    tl.fromTo("#root .foot", { opacity: 0 }, { opacity: 1, duration: .6 }, 3.4);
+    window.__timelines["close"] = tl;
+  </script>
+</template>

@@ -1,0 +1,32 @@
+<template>
+  <style>
+    #root {
+      position: absolute; inset: 0; background: #f4f1e8; color: #191813;
+      font-family: Inter, system-ui, sans-serif; padding: 100px 130px;
+      display: flex; flex-direction: column; justify-content: center; gap: 44px;
+    }
+    #root .kicker { font-family: "Space Mono", monospace; font-size: 28px; letter-spacing: .22em; text-transform: uppercase; color: #7c776a; }
+    #root h2 { font-family: "EB Garamond", Georgia, serif; font-weight: 400; font-size: 88px; line-height: 1.06; letter-spacing: -.02em; max-width: 1500px; }
+    #root .rows { display: flex; flex-direction: column; }
+    #root .row { display: grid; grid-template-columns: 260px 1fr; gap: 50px; align-items: baseline; padding: 26px 0; border-top: 1px solid #d4cec0; }
+    #root .row:last-child { border-bottom: 1px solid #d4cec0; }
+    #root .tag { font-family: "Space Mono", monospace; font-size: 28px; letter-spacing: .18em; text-transform: uppercase; color: #2d5a4c; }
+    #root .txt { font-family: "EB Garamond", Georgia, serif; font-size: 40px; color: #56534a; }
+  </style>
+  <div id="root" data-composition-id="problem" data-width="1920" data-height="1080">
+    <p class="kicker">01 · The problem</p>
+    <h2>Most capability lives in weights.<br />Memory is treated as context.</h2>
+    <div class="rows">
+      <div class="row"><span class="tag">Weights</span><span class="txt">Costly to update, hard to inspect.</span></div>
+      <div class="row"><span class="tag">Context</span><span class="txt">Temporary. It disappears at the next restart.</span></div>
+      <div class="row"><span class="tag">Retrieval</span><span class="txt">Returns text, not checked procedures.</span></div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#root .kicker", { opacity: 0 }, { opacity: 1, duration: .5 }, .1);
+    tl.fromTo("#root h2", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: .9, ease: "power3.out" }, .3);
+    tl.fromTo("#root .row", { opacity: 0, x: -24 }, { opacity: 1, x: 0, duration: .7, stagger: 1.6, ease: "power3.out" }, 1.6);
+    window.__timelines["problem"] = tl;
+  </script>
+</template>

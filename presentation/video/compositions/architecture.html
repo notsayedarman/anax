@@ -1,0 +1,78 @@
+<template>
+  <style>
+    #root {
+      position: absolute; inset: 0; background: #f4f1e8; color: #191813;
+      font-family: Inter, system-ui, sans-serif; padding: 80px 130px;
+      display: flex; flex-direction: column; justify-content: center; gap: 28px;
+    }
+    #root .kicker { font-family: "Space Mono", monospace; font-size: 28px; letter-spacing: .22em; text-transform: uppercase; color: #7c776a; }
+    #root h2 { font-family: "EB Garamond", Georgia, serif; font-weight: 400; font-size: 76px; line-height: 1.05; letter-spacing: -.02em; }
+    #root svg { width: 100%; height: auto; max-height: 560px; }
+    #root .note { font-size: 28px; color: #7c776a; }
+  </style>
+  <div id="root" data-composition-id="architecture" data-width="1920" data-height="1080">
+    <p class="kicker">03 · Architecture</p>
+    <h2>One canonical mind, explicit layers.</h2>
+    <svg viewBox="0 0 1660 520" role="img" aria-label="Architecture: CLI to engine daemon to Mind Image store and organ scheduler, over llama.cpp, KV cache, MiniGrid, and SSD storage">
+      <defs>
+        <marker id="arch-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#56534a" /></marker>
+      </defs>
+      <g font-family="Inter, sans-serif" font-size="30" fill="#191813">
+        <g class="node">
+          <rect x="10" y="10" width="340" height="96" fill="#e1eae3" stroke="#2d5a4c" stroke-width="1.5" />
+          <text x="180" y="52" text-anchor="middle">xenarch CLI</text>
+        </g>
+        <g class="node">
+          <rect x="420" y="10" width="340" height="96" fill="#ece8dc" stroke="#a8a294" />
+          <text x="590" y="52" text-anchor="middle">engine daemon</text>
+        </g>
+        <g class="node">
+          <rect x="830" y="10" width="340" height="96" fill="#ece8dc" stroke="#a8a294" />
+          <text x="1000" y="52" text-anchor="middle">Mind Image store</text>
+        </g>
+        <g class="node">
+          <rect x="1240" y="10" width="400" height="96" fill="#ece8dc" stroke="#a8a294" />
+          <text x="1440" y="52" text-anchor="middle">organ scheduler</text>
+        </g>
+
+        <g class="node">
+          <rect x="420" y="190" width="340" height="96" fill="#f4f1e8" stroke="#a8a294" />
+          <text x="590" y="232" text-anchor="middle">llama.cpp / ggml</text>
+        </g>
+        <g class="node">
+          <rect x="830" y="190" width="340" height="96" fill="#f4f1e8" stroke="#a8a294" />
+          <text x="1000" y="232" text-anchor="middle">KV cache · sequence state</text>
+        </g>
+        <g class="node">
+          <rect x="1240" y="190" width="400" height="96" fill="#f4f1e8" stroke="#a8a294" />
+          <text x="1440" y="232" text-anchor="middle">MiniGrid bridge</text>
+        </g>
+
+        <g class="node">
+          <rect x="10" y="400" width="1630" height="100" fill="#ece8dc" stroke="#a8a294" />
+          <text x="825" y="442" text-anchor="middle">SSD · mind.mosaic · objects · refs · index</text>
+        </g>
+
+        <g stroke="#56534a" stroke-width="1.5" fill="none" marker-end="url(#arch-arrow)">
+          <line class="link" x1="350" y1="58" x2="412" y2="58" />
+          <line class="link" x1="760" y1="58" x2="822" y2="58" />
+          <line class="link" x1="1170" y1="58" x2="1232" y2="58" />
+          <line class="link" x1="590" y1="106" x2="590" y2="182" />
+          <line class="link" x1="1000" y1="106" x2="1000" y2="182" />
+          <line class="link" x1="1440" y1="106" x2="1440" y2="182" />
+          <line class="link" x1="590" y1="286" x2="590" y2="392" />
+        </g>
+      </g>
+    </svg>
+    <p class="note">The engine is four Rust crates; llama.cpp and MiniGrid stay behind explicit boundaries.</p>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#root .kicker", { opacity: 0 }, { opacity: 1, duration: .5 }, .1);
+    tl.fromTo("#root h2", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: .8, ease: "power3.out" }, .2);
+    tl.fromTo("#root .node", { opacity: 0 }, { opacity: 1, duration: .6, stagger: .65, ease: "power2.out" }, .8);
+    tl.fromTo("#root .link", { opacity: 0 }, { opacity: 1, duration: .4, stagger: .65 }, 1.0);
+    tl.fromTo("#root .note", { opacity: 0 }, { opacity: 1, duration: .7 }, 6.2);
+    window.__timelines["architecture"] = tl;
+  </script>
+</template>

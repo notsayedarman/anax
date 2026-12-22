@@ -1,0 +1,37 @@
+<template>
+  <style>
+    #root {
+      position: absolute; inset: 0; background: #f4f1e8; color: #191813;
+      font-family: Inter, system-ui, sans-serif; padding: 100px 130px;
+      display: flex; flex-direction: column; justify-content: center; gap: 42px;
+    }
+    #root .kicker { font-family: "Space Mono", monospace; font-size: 28px; letter-spacing: .22em; text-transform: uppercase; color: #7c776a; }
+    #root h2 { font-family: "EB Garamond", Georgia, serif; font-weight: 400; font-size: 82px; line-height: 1.05; letter-spacing: -.02em; }
+    #root .list { display: flex; flex-direction: column; }
+    #root .item { display: grid; grid-template-columns: 60px 1fr; gap: 30px; align-items: baseline; padding: 24px 0; border-top: 1px solid #d4cec0; }
+    #root .item:last-child { border-bottom: 1px solid #d4cec0; }
+    #root .x { font-family: "EB Garamond", Georgia, serif; font-size: 44px; color: #8a3b32; line-height: 1; }
+    #root .what { font-family: "EB Garamond", Georgia, serif; font-size: 38px; color: #191813; }
+    #root .why { font-size: 28px; color: #56534a; margin-top: 4px; }
+    #root .note { font-size: 28px; color: #7c776a; }
+  </style>
+  <div id="root" data-composition-id="negatives" data-width="1920" data-height="1080">
+    <p class="kicker">05 · Negative results</p>
+    <h2>The most credible part: what did not work.</h2>
+    <div class="list">
+      <div class="item"><span class="x">×</span><div><div class="what">Hierarchy looked 2.53x cheaper - an arity index matches it exactly.</div><div class="why">6000 vs 6000 evaluations. The gain is the partition, not hierarchy.</div></div></div>
+      <div class="item"><span class="x">×</span><div><div class="what">Method memory never beat the exact transition table.</div><div class="why">Four schemes: 0.832-0.860 vs exact 0.874 on held-out DoorKey episodes.</div></div></div>
+      <div class="item"><span class="x">×</span><div><div class="what">Five learner families: zero DoorKey successes.</div><div class="why">Tabular Q, linear Q, REINFORCE, options, R-max. Curiosity managed 4 in 2000 episodes.</div></div></div>
+      <div class="item"><span class="x">×</span><div><div class="what">Four allocentric descriptors: no consistent gain.</div><div class="why">One also had a geometry bug, now fixed. The comparison will be rerun.</div></div></div>
+    </div>
+    <p class="note">Each line was closed by its own kill criterion and kept in the record.</p>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#root .kicker", { opacity: 0 }, { opacity: 1, duration: .5 }, .1);
+    tl.fromTo("#root h2", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: .8, ease: "power3.out" }, .2);
+    tl.fromTo("#root .item", { opacity: 0, x: -26 }, { opacity: 1, x: 0, duration: .6, stagger: 1.5, ease: "power3.out" }, 1.2);
+    tl.fromTo("#root .note", { opacity: 0 }, { opacity: 1, duration: .6 }, 7.4);
+    window.__timelines["negatives"] = tl;
+  </script>
+</template>

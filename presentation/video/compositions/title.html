@@ -1,0 +1,30 @@
+<template>
+  <style>
+    #root {
+      position: absolute; inset: 0; background: #f4f1e8; color: #191813;
+      font-family: Inter, system-ui, sans-serif; padding: 110px 130px;
+      display: flex; flex-direction: column; justify-content: center; gap: 30px;
+    }
+    #root .kicker { font-family: "Space Mono", monospace; font-size: 28px; letter-spacing: .24em; text-transform: uppercase; color: #7c776a; }
+    #root h1 { font-family: "EB Garamond", Georgia, serif; font-weight: 400; font-size: 196px; line-height: .95; letter-spacing: -.03em; }
+    #root .lead { font-family: "EB Garamond", Georgia, serif; font-size: 50px; line-height: 1.25; color: #56534a; }
+    #root .rule { height: 1px; width: 640px; background: #d4cec0; }
+    #root .foot { font-family: "Space Mono", monospace; font-size: 28px; letter-spacing: .14em; text-transform: uppercase; color: #7c776a; }
+  </style>
+  <div id="root" data-composition-id="title" data-width="1920" data-height="1080">
+    <p class="kicker">Independent AI systems research · private draft</p>
+    <h1>XenArchy</h1>
+    <p class="lead">A local, memory-centric AI runtime.<br />Verified executable methods in a versioned Mind Image.</p>
+    <div class="rule"></div>
+    <p class="foot">Sayed Arman · 2026-12-22 · Apache-2.0 · one user, one machine, no cloud</p>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#root .kicker", { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: .7, ease: "power3.out" }, .2);
+    tl.fromTo("#root h1", { y: 40, filter: "blur(10px)" }, { y: 0, filter: "blur(0px)", duration: 1.1, ease: "power4.out" }, .2);
+    tl.fromTo("#root .lead", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: .9, ease: "power3.out" }, 1.2);
+    tl.fromTo("#root .rule", { scaleX: 0, transformOrigin: "left center" }, { scaleX: 1, duration: .8, ease: "power2.inOut" }, 1.8);
+    tl.fromTo("#root .foot", { opacity: 0 }, { opacity: 1, duration: .8 }, 2.2);
+    window.__timelines["title"] = tl;
+  </script>
+</template>

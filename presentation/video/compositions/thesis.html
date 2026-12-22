@@ -1,0 +1,29 @@
+<template>
+  <style>
+    #root {
+      position: absolute; inset: 0; background: #f4f1e8; color: #191813;
+      font-family: Inter, system-ui, sans-serif; padding: 110px 130px;
+      display: flex; flex-direction: column; justify-content: center; gap: 46px;
+    }
+    #root .kicker { font-family: "Space Mono", monospace; font-size: 28px; letter-spacing: .22em; text-transform: uppercase; color: #7c776a; }
+    #root .quote { font-family: "EB Garamond", Georgia, serif; font-size: 100px; line-height: 1.08; letter-spacing: -.02em; max-width: 1560px; }
+    #root .steps { display: flex; align-items: center; gap: 26px; font-family: "Space Mono", monospace; font-size: 30px; letter-spacing: .1em; text-transform: uppercase; color: #2d5a4c; }
+    #root .steps i { font-style: normal; color: #56534a; }
+    #root .note { font-family: Inter, sans-serif; font-size: 28px; color: #7c776a; max-width: 1250px; line-height: 1.45; }
+  </style>
+  <div id="root" data-composition-id="thesis" data-width="1920" data-height="1080">
+    <p class="kicker">02 · The thesis under test</p>
+    <p class="quote">“Memory is the architecture;<br />the model is one component.”</p>
+    <div class="steps"><span>induce</span><i>→</i><span>verify</span><i>→</i><span>persist</span><i>→</i><span>route</span></div>
+    <p class="note">No new learning algorithm is claimed. The question is whether this loop is useful, measurable, and honest about what it cannot do.</p>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#root .kicker", { opacity: 0 }, { opacity: 1, duration: .5 }, .1);
+    tl.fromTo("#root .quote", { opacity: 0, y: 34, filter: "blur(8px)" }, { opacity: 1, y: 0, filter: "blur(0px)", duration: 1, ease: "power3.out" }, .3);
+    tl.fromTo("#root .steps span", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: .5, stagger: 1.1, ease: "power2.out" }, 1.8);
+    tl.fromTo("#root .steps i", { opacity: 0 }, { opacity: 1, duration: .4, stagger: 1.1 }, 2.3);
+    tl.fromTo("#root .note", { opacity: 0 }, { opacity: 1, duration: .7 }, 4.2);
+    window.__timelines["thesis"] = tl;
+  </script>
+</template>

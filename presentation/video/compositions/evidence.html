@@ -1,0 +1,33 @@
+<template>
+  <style>
+    #root {
+      position: absolute; inset: 0; background: #f4f1e8; color: #191813;
+      font-family: Inter, system-ui, sans-serif; padding: 100px 130px;
+      display: flex; flex-direction: column; justify-content: center; gap: 40px;
+    }
+    #root .kicker { font-family: "Space Mono", monospace; font-size: 28px; letter-spacing: .22em; text-transform: uppercase; color: #7c776a; }
+    #root h2 { font-family: "EB Garamond", Georgia, serif; font-weight: 400; font-size: 78px; line-height: 1.05; letter-spacing: -.02em; }
+    #root .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 34px 80px; }
+    #root .stat { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid #a8a294; padding-top: 14px; }
+    #root .n { font-family: "EB Garamond", Georgia, serif; font-size: 108px; line-height: 1; }
+    #root .l { font-family: "Space Mono", monospace; font-size: 28px; letter-spacing: .16em; text-transform: uppercase; color: #7c776a; }
+    #root .c { font-size: 28px; color: #56534a; }
+  </style>
+  <div id="root" data-composition-id="evidence" data-width="1920" data-height="1080">
+    <p class="kicker">04 · Measured, not assumed</p>
+    <h2>Full-set numbers, including the unflattering ones.</h2>
+    <div class="grid">
+      <div class="stat"><span class="n">0.396</span><span class="l">HumanEval pass@1</span><span class="c">65 / 164 · whole benchmark · baseline 0.0</span></div>
+      <div class="stat"><span class="n">13.23</span><span class="l">perplexity</span><span class="c">± 0.57 · reproduced exactly</span></div>
+      <div class="stat"><span class="n">1967 MiB</span><span class="l">eight-organ pool</span><span class="c">of 2048 · 81 MiB headroom</span></div>
+      <div class="stat"><span class="n">311</span><span class="l">engine tests</span><span class="c">clippy clean · 2 KV integration tests on the real model</span></div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#root .kicker", { opacity: 0 }, { opacity: 1, duration: .5 }, .1);
+    tl.fromTo("#root h2", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: .8, ease: "power3.out" }, .2);
+    tl.fromTo("#root .stat", { opacity: 0, y: 26 }, { opacity: 1, y: 0, duration: .7, stagger: 1.5, ease: "power3.out" }, 1.2);
+    window.__timelines["evidence"] = tl;
+  </script>
+</template>
