@@ -2,6 +2,7 @@
 name = "anax-core"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
 
 # The zero-dependency convention has one recorded exception: a vetted
 # cryptographic hash. See docs/DECISIONS.md D19.

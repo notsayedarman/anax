@@ -2,6 +2,7 @@
 name = "anax-env"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
 description = "Environment adapters for Compact Mosaic: MiniGrid over a line protocol"
 
 [dependencies]
