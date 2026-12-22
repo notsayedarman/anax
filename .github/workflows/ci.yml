@@ -25,7 +25,7 @@ jobs:
           HOMEBREW_NO_ANALYTICS: "1"
         run: |
           set -euo pipefail
-          TARBALL="$RUNNER_TEMP/anax-src.tar.gz"
+          TARBALL="$RUNNER_TEMP/anax-0.3.0.tar.gz"
           git archive --format=tar.gz --prefix=anax/ HEAD -o "$TARBALL"
           SHA=$(shasum -a 256 "$TARBALL" | cut -d' ' -f1)
           python3 -m http.server 8123 --directory "$RUNNER_TEMP" &
@@ -33,13 +33,13 @@ jobs:
           trap 'kill $SERVER' EXIT
           TAP="$(brew --repository)/Library/Taps/local/homebrew-anax/Formula"
           mkdir -p "$TAP"
-          sed -e "s|^  url .*|  url \"http://127.0.0.1:8123/anax-src.tar.gz\"|" \
+          sed -e "s|^  url .*|  url \"http://127.0.0.1:8123/anax-0.3.0.tar.gz\"|" \
               -e "s|^  sha256 :no_check.*|  sha256 \"$SHA\"|" \
               packaging/homebrew/anax.rb > "$TAP/anax.rb"
           if command -v cargo >/dev/null 2>&1; then
             sed -i '' '/depends_on "rust"/d' "$TAP/anax.rb"
           fi
-          brew install --build-from-source local/anax/anax
+          brew install --verbose --build-from-source local/anax/anax
           anax --version
           brew uninstall anax || true
 
