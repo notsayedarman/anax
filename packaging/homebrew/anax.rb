@@ -1,8 +1,11 @@
+# typed: strict
+# frozen_string_literal: true
+
 # Homebrew formula template.
 # The repository is private, so the URL needs access; pin the real sha256 when
 # a tarball is published. Test: ruby -c anax.rb
 class Anax < Formula
-  desc "A local, memory-centric AI runtime"
+  desc "Local, memory-centric AI runtime"
   homepage "https://github.com/notsayedarman/anax"
   url "https://github.com/notsayedarman/anax/archive/refs/tags/anax-v0.3.0.tar.gz"
   sha256 :no_check # template: replace with the tarball hash once published
