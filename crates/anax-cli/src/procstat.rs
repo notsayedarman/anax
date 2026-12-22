@@ -194,7 +194,9 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(&m.stdout), "hello\n");
         assert_eq!(String::from_utf8_lossy(&m.stderr), "oops\n");
         assert!(m.wall >= Duration::from_millis(100));
-        assert!(m.peak_rss_kib > 0, "the child's RSS was sampled");
+        if cfg!(target_os = "linux") {
+            assert!(m.peak_rss_kib > 0, "the child's RSS was sampled");
+        }
     }
 
     #[cfg(target_os = "linux")]

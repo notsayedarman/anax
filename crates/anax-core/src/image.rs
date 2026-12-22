@@ -865,14 +865,20 @@ impl MindImage {
             None
         };
         replace_file(&tmp, path)?;
-        if let Some(old) = sealed {
-            // Seal the backup only: the live path now points at the new file.
-            if let Ok(meta) = std::fs::metadata(&old) {
-                let mut perms = meta.permissions();
-                perms.set_readonly(true);
-                let _ = std::fs::set_permissions(&old, perms);
-            }
+        // Seal the backup only: the live path now points at the new file.
+        // This is a Unix policy: on Windows the read-only attribute blocks
+        // deletion of the file (including routine temp cleanup), and any
+        // writer can clear it anyway.
+        #[cfg(unix)]
+        if let Some(old) = sealed
+            && let Ok(meta) = std::fs::metadata(&old)
+        {
+            let mut perms = meta.permissions();
+            perms.set_readonly(true);
+            let _ = std::fs::set_permissions(&old, perms);
         }
+        #[cfg(not(unix))]
+        let _ = sealed;
         let dir = path
             .parent()
             .filter(|p| !p.as_os_str().is_empty())

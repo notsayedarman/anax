@@ -674,10 +674,8 @@ mod tests {
         std::fs::write(ws.join("bad.mosaic"), b"not an image").unwrap();
         assert!(open(&app, &path_body("bad.mosaic")).is_err());
         let state = app.state();
-        assert_eq!(
-            state.image_path.as_deref(),
-            Some(ws.join("good.mosaic").as_path())
-        );
+        let expected = std::fs::canonicalize(&ws).unwrap().join("good.mosaic");
+        assert_eq!(state.image_path.as_deref(), Some(expected.as_path()));
         assert!(state.store.is_some());
         drop(state);
         std::fs::remove_dir_all(&ws).unwrap();

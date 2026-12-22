@@ -36,6 +36,7 @@ named here.
 |---|---|---|---|
 | Engine transport | Unix domain socket on Unix; TCP loopback on other platforms, with the address kept in the configured path file (`engine/mod.rs`) | Two transports over one protocol implementation | No Unix socket needed: `anax engine start` works on Windows in principle; untested at runtime |
 | Process measurement | `/proc` (`procstat.rs`) | Linux reads | Other OSes report 0 RSS/VRAM instead of failing |
+| Backup sealing | read-only `.old` image (`image.rs`) | Unix file modes | Windows: the backup is kept but not marked read-only (the attribute blocks deletion) |
 | GPU memory | `nvidia-smi` (`platform::gpu`, `vram_free_mib`) | Optional probe | No GPU or no driver: `None`, budget falls back to 2048 MiB |
 | System RAM | `/proc/meminfo`, `sysctl` (`platform::ram_gib`) | Per-OS probe | Windows: `None`, reported as unknown |
 | OS/CPU name | `/etc/os-release`, `/proc/cpuinfo` (`platform::host`) | Per-OS probe | Falls back to `std::env::consts` |
