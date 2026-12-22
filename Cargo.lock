@@ -13,7 +13,7 @@ dependencies = [
 
 [[package]]
 name = "anax-cli"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anax-core",
  "anax-env",
@@ -33,7 +33,7 @@ dependencies = [
 
 [[package]]
 name = "anax-core"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "blake3",
  "ed25519-dalek",
@@ -41,11 +41,11 @@ dependencies = [
 
 [[package]]
 name = "anax-env"
-version = "0.1.0"
+version = "0.3.0"
 
 [[package]]
 name = "anax-kv"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anax-core",
 ]
