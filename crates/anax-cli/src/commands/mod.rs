@@ -1,6 +1,7 @@
 //! CLI command groups: one file per command family.
 
 pub mod agent;
+pub mod completions;
 pub mod engine;
 pub mod env;
 pub mod feed;

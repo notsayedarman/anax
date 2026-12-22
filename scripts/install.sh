@@ -76,4 +76,5 @@ esac
 echo "anax --help          command tree"
 echo "anax engine start    engine daemon for stateful commands"
 echo "anax shell           interactive shell"
+echo "anax completions <bash|zsh|fish>   shell completion script"
 echo "docs: $ROOT/README.md"

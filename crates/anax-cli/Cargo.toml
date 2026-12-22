@@ -14,6 +14,7 @@ anax-core = { path = "../anax-core" }
 anax-env = { path = "../anax-env" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
+clap_complete = "4"
 libc = "0.2"
 comfy-table = "7"
 crossterm = "0.29"

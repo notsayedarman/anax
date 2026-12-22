@@ -193,6 +193,8 @@ enum Command {
     Shell,
     /// Terminal dashboard over the engine (q quits, tab switches views).
     Tui(EngineFlags),
+    /// Print a shell completion script (bash, zsh, fish, powershell, elvish).
+    Completions { shell: clap_complete::Shell },
 }
 
 #[derive(Subcommand, Debug)]
@@ -680,6 +682,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             }
             commands::tui::run(engine)
         }
+        Command::Completions { shell } => commands::completions::run(shell),
     }
 }
 
