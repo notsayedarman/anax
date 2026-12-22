@@ -10,7 +10,7 @@ number of OS-specific adapters; nothing claims support that has not been checked
 | Platform | Architecture | Build | Run | Evidence |
 |---|---|---|---|---|
 | Linux (Omarchy) | x86_64 | supported | supported, tested | The development machine: full suite |
-| Linux | aarch64 | check ok | untested | `cargo check --target aarch64-unknown-linux-gnu` |
+| Linux | aarch64 | check ok | tested under QEMU | Docker QEMU run on 2026-12-22: 157 core + 97 env tests pass on rust 1.88 (the declared MSRV); CI repeats it |
 | macOS | x86_64 | check ok | untested | `cargo check --target x86_64-apple-darwin` |
 | macOS | arm64 | check ok | tested in CI | GitHub `macos-latest` is `aarch64-apple-darwin`; the suite passes there (run 51081837146) |
 | Windows | x86_64 | check ok | tested in CI | Suite plus the daemon lifecycle test over TCP (`engine_windows.rs`) pass on `x86_64-pc-windows-msvc` |
