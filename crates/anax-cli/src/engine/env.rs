@@ -36,11 +36,26 @@ fn observe(mem: &mut SpatialMemory, obs: &Observation) {
     mem.observe(obs.direction, obs.pos, &obs.image, 7, 7, 3);
 }
 
-fn observation_json(obs: &Observation, mem: &SpatialMemory, reward: f32, done: bool, steps: usize) -> Json {
+fn observation_json(
+    obs: &Observation,
+    mem: &SpatialMemory,
+    reward: f32,
+    done: bool,
+    steps: usize,
+) -> Json {
     obj(vec![
         ("direction", Json::Num(obs.direction as f64)),
-        ("pos", Json::Arr(vec![Json::Num(obs.pos.0 as f64), Json::Num(obs.pos.1 as f64)])),
-        ("image", Json::Arr(obs.image.iter().map(|b| Json::Num(*b as f64)).collect())),
+        (
+            "pos",
+            Json::Arr(vec![
+                Json::Num(obs.pos.0 as f64),
+                Json::Num(obs.pos.1 as f64),
+            ]),
+        ),
+        (
+            "image",
+            Json::Arr(obs.image.iter().map(|b| Json::Num(*b as f64)).collect()),
+        ),
         ("mission", Json::Str(obs.mission.clone())),
         ("reward", Json::Num(reward as f64)),
         ("done", Json::Bool(done)),
@@ -52,9 +67,16 @@ fn observation_json(obs: &Observation, mem: &SpatialMemory, reward: f32, done: b
 
 /// `POST /api/env/open {envId,mapSize?,seed?}`
 pub fn open(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
-    let env_id = body.get("envId").and_then(Json::as_str).unwrap_or("MiniGrid-Empty-5x5-v0").to_string();
+    let env_id = body
+        .get("envId")
+        .and_then(Json::as_str)
+        .unwrap_or("MiniGrid-Empty-5x5-v0")
+        .to_string();
     let size = body_usize(body, "mapSize")?.unwrap_or(32).max(1);
-    let seed = body.get("seed").and_then(Json::as_f64).unwrap_or(0xC0FFEE as f64) as u64;
+    let seed = body
+        .get("seed")
+        .and_then(Json::as_f64)
+        .unwrap_or(0xC0FFEE as f64) as u64;
     let mut state = app.state();
     if state.env.is_some() {
         return Err(ApiError::conflict("an environment session is already open"));
@@ -67,7 +89,15 @@ pub fn open(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
     let mut mem = SpatialMemory::new(size, size);
     observe(&mut mem, &obs);
     let reply = observation_json(&obs, &mem, 0.0, false, 0);
-    state.env = Some(EnvSession { env, mem, env_id, seed, steps: 0, obs, done: false });
+    state.env = Some(EnvSession {
+        env,
+        mem,
+        env_id,
+        seed,
+        steps: 0,
+        obs,
+        done: false,
+    });
     drop(state);
     app.emit(Event::new("env.opened", reply.clone()));
     Ok(reply)
@@ -95,7 +125,13 @@ pub fn step(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
     session.done = step.done;
     session.obs = step.observation.clone();
     observe(&mut session.mem, &session.obs);
-    let reply = observation_json(&session.obs, &session.mem, step.reward, step.done, session.steps);
+    let reply = observation_json(
+        &session.obs,
+        &session.mem,
+        step.reward,
+        step.done,
+        session.steps,
+    );
     drop(state);
     app.emit(Event::new("env.observation", reply.clone()));
     Ok(reply)
@@ -111,15 +147,20 @@ pub fn close(app: &Daemon) -> Result<Json, ApiError> {
     let steps = session.steps;
     drop(state);
     session.env.close().ok();
-    app.emit(Event::new("env.closed", obj(vec![("steps", Json::Num(steps as f64))])));
+    app.emit(Event::new(
+        "env.closed",
+        obj(vec![("steps", Json::Num(steps as f64))]),
+    ));
     Ok(obj(vec![("steps", Json::Num(steps as f64))]))
 }
 
 fn map_facet<'a>(image: &'a MindImage, compartment: &str) -> Option<&'a Facet> {
-    image
-        .compartments
-        .get(compartment)
-        .and_then(|facets| facets.iter().filter(|f| f.name == "minigrid/map").max_by_key(|f| f.id))
+    image.compartments.get(compartment).and_then(|facets| {
+        facets
+            .iter()
+            .filter(|f| f.name == "minigrid/map")
+            .max_by_key(|f| f.id)
+    })
 }
 
 fn signature(mem: &SpatialMemory) -> String {
@@ -139,7 +180,11 @@ pub fn map_image(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
     if matches!(op, "load" | "resume") && app.state().env.is_none() {
         return Err(ApiError::conflict("no environment session is open"));
     }
-    let compartment = body.get("compartment").and_then(Json::as_str).unwrap_or("spatial").to_string();
+    let compartment = body
+        .get("compartment")
+        .and_then(Json::as_str)
+        .unwrap_or("spatial")
+        .to_string();
     let explicit_image = body.get("image").and_then(Json::as_str);
     let image_path = match explicit_image {
         Some(raw) => workspace_path(&app.config.workspace, raw)?,
@@ -157,7 +202,12 @@ pub fn map_image(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
                     .env
                     .as_mut()
                     .ok_or_else(|| ApiError::conflict("no environment session is open"))?;
-                (signature(&session.mem), session.env_id.clone(), session.seed, session.steps)
+                (
+                    signature(&session.mem),
+                    session.env_id.clone(),
+                    session.seed,
+                    session.steps,
+                )
             };
             let mem = state
                 .env
@@ -165,8 +215,9 @@ pub fn map_image(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
                 .map(|s| s.mem.clone())
                 .ok_or_else(|| ApiError::conflict("no environment session is open"))?;
             let mut image = if image_path.exists() {
-                journal::open_durable(&image_path)
-                    .map_err(|e| ApiError::bad_request(format!("open {}: {e}", image_path.display())))?
+                journal::open_durable(&image_path).map_err(|e| {
+                    ApiError::bad_request(format!("open {}: {e}", image_path.display()))
+                })?
             } else {
                 MindImage::new("compact-mosaic", 1)
             };
@@ -213,8 +264,9 @@ pub fn map_image(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
             ]))
         }
         "load" => {
-            let image = MindImage::load(&image_path)
-                .map_err(|e| ApiError::bad_request(format!("load {}: {e}", image_path.display())))?;
+            let image = MindImage::load(&image_path).map_err(|e| {
+                ApiError::bad_request(format!("load {}: {e}", image_path.display()))
+            })?;
             let facet = map_facet(&image, &compartment).ok_or_else(|| {
                 ApiError::not_found(format!("no minigrid/map facet in {compartment}"))
             })?;
@@ -234,8 +286,9 @@ pub fn map_image(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
         }
         "resume" => {
             let max_steps = body_usize(body, "maxSteps")?.unwrap_or(200);
-            let image = MindImage::load(&image_path)
-                .map_err(|e| ApiError::bad_request(format!("load {}: {e}", image_path.display())))?;
+            let image = MindImage::load(&image_path).map_err(|e| {
+                ApiError::bad_request(format!("load {}: {e}", image_path.display()))
+            })?;
             let facet = map_facet(&image, &compartment).ok_or_else(|| {
                 ApiError::not_found(format!("no minigrid/map facet in {compartment}"))
             })?;
@@ -320,9 +373,19 @@ mod tests {
     /// Skip when the Python bridge cannot start (uv or minigrid missing),
     /// the same pattern as the KV tests.
     fn open_or_skip(app: &Daemon, env_id: &str) -> Option<Json> {
-        match open(app, &body(vec![("envId", Json::Str(env_id.into())), ("mapSize", Json::Num(16.0))])) {
+        match open(
+            app,
+            &body(vec![
+                ("envId", Json::Str(env_id.into())),
+                ("mapSize", Json::Num(16.0)),
+            ]),
+        ) {
             Ok(v) => Some(v),
-            Err(e) if e.message.contains("uv") || e.message.contains("python") || e.message.contains("minigrid") => {
+            Err(e)
+                if e.message.contains("uv")
+                    || e.message.contains("python")
+                    || e.message.contains("minigrid") =>
+            {
                 eprintln!("skip: MiniGrid bridge unavailable: {}", e.message);
                 None
             }
@@ -342,9 +405,19 @@ mod tests {
         let stepped = step(&app, &body(vec![("action", Json::Num(2.0))])).unwrap();
         assert_eq!(stepped.get("steps").and_then(Json::as_f64), Some(1.0));
         assert!(stepped.get("mapKnown").and_then(Json::as_f64).unwrap() > 0.0);
-        assert_eq!(step(&app, &body(vec![("action", Json::Num(9.0))])).unwrap_err().status, 400);
+        assert_eq!(
+            step(&app, &body(vec![("action", Json::Num(9.0))]))
+                .unwrap_err()
+                .status,
+            400
+        );
         close(&app).unwrap();
-        assert_eq!(step(&app, &body(vec![("action", Json::Num(2.0))])).unwrap_err().status, 409);
+        assert_eq!(
+            step(&app, &body(vec![("action", Json::Num(2.0))]))
+                .unwrap_err()
+                .status,
+            409
+        );
         std::fs::remove_dir_all(&ws).unwrap();
     }
 
@@ -353,7 +426,10 @@ mod tests {
         let ws = temp_workspace("twice");
         let app = app_in(&ws);
         if open_or_skip(&app, "MiniGrid-Empty-5x5-v0").is_some() {
-            let second = open(&app, &body(vec![("envId", Json::Str("MiniGrid-Empty-5x5-v0".into()))]));
+            let second = open(
+                &app,
+                &body(vec![("envId", Json::Str("MiniGrid-Empty-5x5-v0".into()))]),
+            );
             assert_eq!(second.unwrap_err().status, 409);
             close(&app).unwrap();
         }
@@ -371,23 +447,38 @@ mod tests {
         for _ in 0..5 {
             step(&app, &body(vec![("action", Json::Num(1.0))])).unwrap();
         }
-        let saved = map_image(&app, &body(vec![
-            ("op", Json::Str("save".into())),
-            ("image", Json::Str("mind.mosaic".into())),
-        ]))
+        let saved = map_image(
+            &app,
+            &body(vec![
+                ("op", Json::Str("save".into())),
+                ("image", Json::Str("mind.mosaic".into())),
+            ]),
+        )
         .unwrap();
         assert_eq!(saved.get("op").and_then(Json::as_str), Some("save"));
-        let loaded = map_image(&app, &body(vec![
-            ("op", Json::Str("load".into())),
-            ("image", Json::Str("mind.mosaic".into())),
-        ]))
+        let loaded = map_image(
+            &app,
+            &body(vec![
+                ("op", Json::Str("load".into())),
+                ("image", Json::Str("mind.mosaic".into())),
+            ]),
+        )
         .unwrap();
-        assert!(loaded.get("signature").and_then(Json::as_str).unwrap().contains("known="));
-        let resumed = map_image(&app, &body(vec![
-            ("op", Json::Str("resume".into())),
-            ("image", Json::Str("mind.mosaic".into())),
-            ("maxSteps", Json::Num(20.0)),
-        ]))
+        assert!(
+            loaded
+                .get("signature")
+                .and_then(Json::as_str)
+                .unwrap()
+                .contains("known=")
+        );
+        let resumed = map_image(
+            &app,
+            &body(vec![
+                ("op", Json::Str("resume".into())),
+                ("image", Json::Str("mind.mosaic".into())),
+                ("maxSteps", Json::Num(20.0)),
+            ]),
+        )
         .unwrap();
         assert!(resumed.get("steps").and_then(Json::as_f64).unwrap() > 0.0);
         assert_eq!(resumed.get("done").and_then(Json::as_bool), Some(true));
@@ -399,7 +490,14 @@ mod tests {
     fn map_image_requires_an_environment() {
         let ws = temp_workspace("noenv");
         let app = app_in(&ws);
-        let err = map_image(&app, &body(vec![("op", Json::Str("load".into())), ("image", Json::Str("x.mosaic".into()))])).unwrap_err();
+        let err = map_image(
+            &app,
+            &body(vec![
+                ("op", Json::Str("load".into())),
+                ("image", Json::Str("x.mosaic".into())),
+            ]),
+        )
+        .unwrap_err();
         assert_eq!(err.status, 409);
         std::fs::remove_dir_all(&ws).unwrap();
     }

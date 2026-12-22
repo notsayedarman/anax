@@ -106,7 +106,10 @@ pub enum SignatureStatus {
     /// Signed by the trusted key, with a valid signature.
     Trusted { public_key: [u8; 32] },
     /// Validly signed, but by a different key than the trusted one.
-    Untrusted { public_key: [u8; 32], trusted: [u8; 32] },
+    Untrusted {
+        public_key: [u8; 32],
+        trusted: [u8; 32],
+    },
     /// The signature does not match the content or the embedded key.
     Invalid { public_key: [u8; 32] },
 }
@@ -180,7 +183,9 @@ pub struct Policy {
 
 impl Default for Policy {
     fn default() -> Self {
-        Policy { keep_previous_images: 1 }
+        Policy {
+            keep_previous_images: 1,
+        }
     }
 }
 
@@ -204,14 +209,23 @@ pub enum ImageError {
     BadFacetKind(u8),
     BadVerified(u8),
     DuplicateCompartment,
-    TooLarge { field: &'static str },
-    ChecksumMismatch { expected: String, actual: String },
-    LedgerBroken { seq: u64 },
+    TooLarge {
+        field: &'static str,
+    },
+    ChecksumMismatch {
+        expected: String,
+        actual: String,
+    },
+    LedgerBroken {
+        seq: u64,
+    },
     TrailingBytes,
     /// The stored signature does not match the content.
     BadSignature,
     /// A trusted key is configured and the image is not validly signed by it.
-    UntrustedSignature { public_key: [u8; 32] },
+    UntrustedSignature {
+        public_key: [u8; 32],
+    },
     /// A trusted key is configured and the image is unsigned.
     UnsignedImage,
 }
@@ -239,7 +253,9 @@ impl fmt::Display for ImageError {
                 "image is signed by {}, not by the trusted key",
                 hex(public_key)
             ),
-            ImageError::UnsignedImage => write!(f, "image is unsigned but a trusted key is configured"),
+            ImageError::UnsignedImage => {
+                write!(f, "image is unsigned but a trusted key is configured")
+            }
         }
     }
 }
@@ -371,7 +387,11 @@ impl MindImage {
         // A signature covers an exact state; any mutation drops it.
         self.signature = None;
         let seq = self.ledger.len() as u64;
-        let prev_hash = self.ledger.last().map(|r| r.hash).unwrap_or([0u8; HASH_BYTES]);
+        let prev_hash = self
+            .ledger
+            .last()
+            .map(|r| r.hash)
+            .unwrap_or([0u8; HASH_BYTES]);
         let op = op.into();
         let detail = detail.into();
         let hash = hash_ledger(&prev_hash, seq, &op, &detail);
@@ -402,7 +422,10 @@ impl MindImage {
     /// The last ledger hash, or zero for an empty ledger: the head a
     /// signature binds.
     pub fn ledger_head(&self) -> Hash {
-        self.ledger.last().map(|r| r.hash).unwrap_or([0u8; HASH_BYTES])
+        self.ledger
+            .last()
+            .map(|r| r.hash)
+            .unwrap_or([0u8; HASH_BYTES])
     }
 
     /// The bytes a signature covers: everything before the signature field.
@@ -468,25 +491,28 @@ impl MindImage {
 
     /// Check the stored signature against its own key, and against a trusted
     /// key when one is supplied.
-    pub fn verify_signature(
-        &self,
-        trusted: Option<&[u8; PUBLIC_KEY_BYTES]>,
-    ) -> SignatureStatus {
+    pub fn verify_signature(&self, trusted: Option<&[u8; PUBLIC_KEY_BYTES]>) -> SignatureStatus {
         let Some(sig) = &self.signature else {
             return SignatureStatus::Unsigned;
         };
         let mut w = Writer(Vec::new());
         if self.write_content(&mut w).is_err() {
-            return SignatureStatus::Invalid { public_key: sig.public_key };
+            return SignatureStatus::Invalid {
+                public_key: sig.public_key,
+            };
         }
         let digest = *blake3::hash(&w.0).as_bytes();
         let message = Self::signature_message(&digest, &self.ledger_head());
         let Ok(key) = ed25519_dalek::VerifyingKey::from_bytes(&sig.public_key) else {
-            return SignatureStatus::Invalid { public_key: sig.public_key };
+            return SignatureStatus::Invalid {
+                public_key: sig.public_key,
+            };
         };
         let signature = ed25519_dalek::Signature::from_bytes(&sig.signature);
         if key.verify_strict(&message, &signature).is_err() {
-            return SignatureStatus::Invalid { public_key: sig.public_key };
+            return SignatureStatus::Invalid {
+                public_key: sig.public_key,
+            };
         }
         match trusted {
             Some(t) if *t == sig.public_key => SignatureStatus::Trusted {
@@ -504,10 +530,7 @@ impl MindImage {
 
     /// Load-time policy: a configured trusted key requires a valid signature
     /// from that key. Unsigned or differently signed images are refused.
-    pub fn require_trusted(
-        &self,
-        trusted: &[u8; PUBLIC_KEY_BYTES],
-    ) -> Result<(), ImageError> {
+    pub fn require_trusted(&self, trusted: &[u8; PUBLIC_KEY_BYTES]) -> Result<(), ImageError> {
         match self.verify_signature(Some(trusted)) {
             SignatureStatus::Trusted { .. } => Ok(()),
             SignatureStatus::Untrusted { public_key, .. }
@@ -642,7 +665,9 @@ impl MindImage {
                 mind_id,
                 version: identity_version,
             },
-            policy: Policy { keep_previous_images },
+            policy: Policy {
+                keep_previous_images,
+            },
             compartments,
             ledger,
             signature,
@@ -732,8 +757,10 @@ impl MindImage {
             let mut w = Writer(Vec::new());
             w.u64(*prev_hash);
             w.u64(*seq);
-            w.str(op).map_err(|_| ImageError::LedgerBroken { seq: *seq })?;
-            w.str(detail).map_err(|_| ImageError::LedgerBroken { seq: *seq })?;
+            w.str(op)
+                .map_err(|_| ImageError::LedgerBroken { seq: *seq })?;
+            w.str(detail)
+                .map_err(|_| ImageError::LedgerBroken { seq: *seq })?;
             if fnv1a(&w.0) != *hash {
                 return Err(ImageError::LedgerBroken { seq: *seq });
             }
@@ -758,7 +785,9 @@ impl MindImage {
                 mind_id,
                 version: identity_version,
             },
-            policy: Policy { keep_previous_images },
+            policy: Policy {
+                keep_previous_images,
+            },
             compartments,
             ledger,
             signature: None,
@@ -1174,7 +1203,10 @@ mod signature_tests {
     #[test]
     fn signed_image_roundtrips_and_checks_trust() {
         let (image, public) = signed();
-        assert!(matches!(image.verify_signature(None), SignatureStatus::Signed { .. }));
+        assert!(matches!(
+            image.verify_signature(None),
+            SignatureStatus::Signed { .. }
+        ));
         assert!(matches!(
             image.verify_signature(Some(&public)),
             SignatureStatus::Trusted { .. }
@@ -1200,7 +1232,10 @@ mod signature_tests {
     fn unsigned_image_is_refused_under_a_trusted_key() {
         let image = MindImage::new("compact-mosaic", 1);
         let key = MindImage::verifying_key(&[1u8; 32]);
-        assert_eq!(image.verify_signature(Some(&key)), SignatureStatus::Unsigned);
+        assert_eq!(
+            image.verify_signature(Some(&key)),
+            SignatureStatus::Unsigned
+        );
         assert!(matches!(
             image.require_trusted(&key),
             Err(ImageError::UnsignedImage)

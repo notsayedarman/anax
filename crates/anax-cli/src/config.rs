@@ -4,9 +4,9 @@
 //! defaults every command starts from; flags override it per invocation.
 //! The file is written atomically (temp file, then rename).
 
-use std::path::{Path, PathBuf};
-use anax_core::json::Json;
 use crate::engine::state::EngineConfig;
+use anax_core::json::Json;
+use std::path::{Path, PathBuf};
 
 /// User home, from the environment (no platform database).
 pub fn home() -> PathBuf {

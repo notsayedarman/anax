@@ -21,6 +21,7 @@ pub mod sense;
 pub mod state;
 
 use crate::engine::state::{ApiError, Daemon, EngineConfig};
+use anax_core::json::Json;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -28,7 +29,6 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
-use anax_core::json::Json;
 
 fn obj(pairs: Vec<(&str, Json)>) -> Json {
     Json::Obj(pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
@@ -72,9 +72,7 @@ pub fn dispatch(app: &Daemon, method: &str, path: &str, body: &Json) -> Result<J
         ("POST", "/api/image/save") => image::save(app).map(ok_json),
         ("POST", "/api/image/verify") => image::verify(app).map(ok_json),
         ("POST", "/api/assimilate") => methods::assimilate(app, body).map(ok_json),
-        ("POST", "/api/assimilate-text") => {
-            methods::assimilate_text_cmd(app, body).map(ok_json)
-        }
+        ("POST", "/api/assimilate-text") => methods::assimilate_text_cmd(app, body).map(ok_json),
         ("POST", "/api/ask") => methods::ask(app, body).map(ok_json),
         ("POST", "/api/apply-text") => methods::apply_text(app, body).map(ok_json),
         ("POST", "/api/ablate") => methods::ablate(app, body).map(ok_json),
@@ -89,9 +87,9 @@ pub fn dispatch(app: &Daemon, method: &str, path: &str, body: &Json) -> Result<J
         ("POST", "/api/resource/admit") => branch::admit(app, body).map(ok_json),
         ("POST", "/api/resource/release") => branch::release(app, body).map(ok_json),
         ("POST", "/api/sense") => sense::sense(app, body).map(ok_json),
-        (_, path) if path.starts_with("/api/") => Err(ApiError::not_found(format!(
-            "unknown endpoint {path}"
-        ))),
+        (_, path) if path.starts_with("/api/") => {
+            Err(ApiError::not_found(format!("unknown endpoint {path}")))
+        }
         (_, path) => Err(ApiError::not_found(format!("unknown endpoint {path}"))),
     }
 }
@@ -118,7 +116,10 @@ pub fn handle_conn(app: &Daemon, mut stream: UnixStream) {
         }
         let response = match Json::parse(trimmed) {
             Ok(request) => {
-                let method = request.get("method").and_then(Json::as_str).unwrap_or("GET");
+                let method = request
+                    .get("method")
+                    .and_then(Json::as_str)
+                    .unwrap_or("GET");
                 let path = request.get("path").and_then(Json::as_str).unwrap_or("/");
                 let body = request.get("body").cloned().unwrap_or(Json::Null);
                 if method == "GET" && path == "/api/events" {
@@ -155,16 +156,21 @@ fn stream_events(app: &Daemon, mut stream: UnixStream) {
     loop {
         match events.recv_timeout(Duration::from_secs(15)) {
             Ok(event) => {
-                let line = obj(vec![
-                    ("event", Json::Str(event.name)),
-                    ("data", event.data),
-                ]);
+                let line = obj(vec![("event", Json::Str(event.name)), ("data", event.data)]);
                 if writeln!(stream, "{line}").is_err() || stream.flush().is_err() {
                     return;
                 }
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                if writeln!(stream, "{}", obj(vec![("event", Json::Str("ping".into())), ("data", Json::Null)])).is_err()
+                if writeln!(
+                    stream,
+                    "{}",
+                    obj(vec![
+                        ("event", Json::Str("ping".into())),
+                        ("data", Json::Null)
+                    ])
+                )
+                .is_err()
                     || stream.flush().is_err()
                 {
                     return;
@@ -179,8 +185,7 @@ fn stream_events(app: &Daemon, mut stream: UnixStream) {
 pub fn run_daemon(config: EngineConfig) -> Result<(), String> {
     let socket = config.socket.clone();
     if let Some(parent) = socket.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("create {}: {e}", parent.display()))?;
+        std::fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
         let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
     }
     if socket.exists() {
@@ -189,7 +194,7 @@ pub fn run_daemon(config: EngineConfig) -> Result<(), String> {
                 return Err(format!(
                     "an engine is already listening on {}",
                     socket.display()
-                ))
+                ));
             }
             Err(_) => {
                 // Stale socket from a killed daemon: safe to replace.
@@ -197,8 +202,8 @@ pub fn run_daemon(config: EngineConfig) -> Result<(), String> {
             }
         }
     }
-    let listener = UnixListener::bind(&socket)
-        .map_err(|e| format!("bind {}: {e}", socket.display()))?;
+    let listener =
+        UnixListener::bind(&socket).map_err(|e| format!("bind {}: {e}", socket.display()))?;
     std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))
         .map_err(|e| format!("chmod {}: {e}", socket.display()))?;
     let pid_path = pid_path(&socket);
@@ -222,12 +227,7 @@ pub fn pid_path(socket: &Path) -> std::path::PathBuf {
 
 /// One request to a running daemon. Returns the response body, or the
 /// engine's error message.
-pub fn request(
-    socket: &Path,
-    method: &str,
-    path: &str,
-    body: &Json,
-) -> Result<Json, String> {
+pub fn request(socket: &Path, method: &str, path: &str, body: &Json) -> Result<Json, String> {
     let mut stream = UnixStream::connect(socket)
         .map_err(|e| format!("engine not reachable on {}: {e}", socket.display()))?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(120)));
@@ -309,7 +309,10 @@ mod tests {
         let parsed = Json::parse(reply.trim()).unwrap();
         assert_eq!(parsed.get("status").and_then(Json::as_f64), Some(200.0));
         assert_eq!(
-            parsed.get("body").and_then(|b| b.get("ok")).and_then(Json::as_bool),
+            parsed
+                .get("body")
+                .and_then(|b| b.get("ok"))
+                .and_then(Json::as_bool),
             Some(true)
         );
     }

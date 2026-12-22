@@ -4,7 +4,10 @@ use std::path::Path;
 use std::process::Command;
 
 fn now_epoch() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 /// A save rewrites the whole image, so a long feed saves every this many
@@ -47,25 +50,39 @@ fn save_due(batches_done: usize) -> bool {
 }
 
 pub(crate) fn feed_cmd(args: &[String]) {
-    use std::time::Instant;
     use anax_core::text::assimilate_text;
+    use std::time::Instant;
 
-    let datasets = dataset_list(flag(args, "--dataset"), flag(args, "--manifest"))
-        .unwrap_or_else(|e| {
+    let datasets =
+        dataset_list(flag(args, "--dataset"), flag(args, "--manifest")).unwrap_or_else(|e| {
             eprintln!("{e}");
             std::process::exit(2)
         });
     let image_path = flag(args, "--image").unwrap_or(".mosaic");
     let state_path = flag(args, "--state").unwrap_or("reports/feed-progress.json");
-    let batch: usize = flag(args, "--batch").and_then(|v| v.parse().ok()).unwrap_or(25);
-    let limit: usize = flag(args, "--limit").and_then(|v| v.parse().ok()).unwrap_or(usize::MAX);
-    let max_ops: usize = flag(args, "--max-ops").and_then(|v| v.parse().ok()).unwrap_or(3);
+    let batch: usize = flag(args, "--batch")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(25);
+    let limit: usize = flag(args, "--limit")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(usize::MAX);
+    let max_ops: usize = flag(args, "--max-ops")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3);
     let use_llm = args.iter().any(|a| a == "--llm");
     let base_url: Option<String> = flag(args, "--base-url").map(|v| v.to_string());
-    let model: String = flag(args, "--model").unwrap_or("nvidia/nemotron-3.5-lightning-30b-a3b").to_string();
-    let minutes: f64 = flag(args, "--minutes").and_then(|v| v.parse().ok()).unwrap_or(f64::MAX);
-    let max_nodes: usize = flag(args, "--max-nodes").and_then(|v| v.parse().ok()).unwrap_or(5);
-    let min_held_out: f64 = flag(args, "--min-held-out").and_then(|v| v.parse().ok()).unwrap_or(0.9);
+    let model: String = flag(args, "--model")
+        .unwrap_or("nvidia/nemotron-3.5-lightning-30b-a3b")
+        .to_string();
+    let minutes: f64 = flag(args, "--minutes")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(f64::MAX);
+    let max_nodes: usize = flag(args, "--max-nodes")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(5);
+    let min_held_out: f64 = flag(args, "--min-held-out")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.9);
 
     let mut image = if Path::new(image_path).exists() {
         MindImage::load(Path::new(image_path)).unwrap_or_else(|e| {
@@ -120,28 +137,52 @@ pub(crate) fn feed_cmd(args: &[String]) {
             let (c, pass) = if use_llm {
                 llm_propose_method(&mut image, &name, chunk, base_url.as_deref(), &model)
             } else if is_numeric {
-                use anax_core::assimilate::{self, Example, AdoptionOutcome};
+                use anax_core::assimilate::{self, AdoptionOutcome, Example};
                 let raw: Vec<Example> = chunk
                     .iter()
                     .filter_map(|l| {
-                        let vals: Option<Vec<f64>> = l.split(',').map(|v| v.trim().parse().ok()).collect();
+                        let vals: Option<Vec<f64>> =
+                            l.split(',').map(|v| v.trim().parse().ok()).collect();
                         let vals = vals?;
-                        (vals.len() >= 2).then(|| Example { inputs: vals[..vals.len() - 1].to_vec(), output: *vals.last().unwrap() })
+                        (vals.len() >= 2).then(|| Example {
+                            inputs: vals[..vals.len() - 1].to_vec(),
+                            output: *vals.last().unwrap(),
+                        })
                     })
                     .collect();
                 let ds = assimilate::clean(&name, raw);
                 let outcomes = assimilate::assimilate_with(&ds, max_nodes, min_held_out);
-                let committed_here = outcomes.iter().any(|o| matches!(o, AdoptionOutcome::Committed(_)));
+                let committed_here = outcomes
+                    .iter()
+                    .any(|o| matches!(o, AdoptionOutcome::Committed(_)));
                 let pass = outcomes
                     .iter()
-                    .filter_map(|o| match o { AdoptionOutcome::Committed(m) => Some(m.held_out_pass), _ => None })
+                    .filter_map(|o| match o {
+                        AdoptionOutcome::Committed(m) => Some(m.held_out_pass),
+                        _ => None,
+                    })
                     .fold(0.0f64, f64::max);
                 let _ = assimilate::adopt(&mut image, &name, &outcomes);
                 (committed_here, pass)
             } else {
-                assimilate_text(&mut image, &name, &chunk.iter().filter_map(|l| l.split_once('\t').map(|(a, b)| (a.to_string(), b.to_string()))).collect::<Vec<_>>(), max_ops)
+                assimilate_text(
+                    &mut image,
+                    &name,
+                    &chunk
+                        .iter()
+                        .filter_map(|l| {
+                            l.split_once('\t')
+                                .map(|(a, b)| (a.to_string(), b.to_string()))
+                        })
+                        .collect::<Vec<_>>(),
+                    max_ops,
+                )
             };
-            if c { committed += 1 } else { quarantined += 1 }
+            if c {
+                committed += 1
+            } else {
+                quarantined += 1
+            }
             batch_no += 1;
             let elapsed = started.elapsed().as_secs_f64();
             let rows_per_s = rows_done as f64 / elapsed.max(1e-9);
@@ -159,7 +200,14 @@ pub(crate) fn feed_cmd(args: &[String]) {
                 std::process::exit(1)
             }
             image.identity.version += 1;
-            image.append_ledger("feed.batch", format!("dataset={stem} batch={} rows={} committed={c}", i + 1, chunk.len()));
+            image.append_ledger(
+                "feed.batch",
+                format!(
+                    "dataset={stem} batch={} rows={} committed={c}",
+                    i + 1,
+                    chunk.len()
+                ),
+            );
             unsaved += 1;
             if save_due(batch_no) {
                 if let Err(e) = image.save_atomic(Path::new(image_path)) {
@@ -264,7 +312,18 @@ fn llm_complete(base_url: &str, model: &str, prompt: &str) -> Option<String> {
     let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
     // The key goes through curl's stdin config, never argv: argv is world-readable.
     let mut child = Command::new("curl")
-        .args(["-s", "-m", "120", &url, "-H", "Content-Type: application/json", "-d", &body, "--config", "-"])
+        .args([
+            "-s",
+            "-m",
+            "120",
+            &url,
+            "-H",
+            "Content-Type: application/json",
+            "-d",
+            &body,
+            "--config",
+            "-",
+        ])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
@@ -283,7 +342,13 @@ fn llm_complete(base_url: &str, model: &str, prompt: &str) -> Option<String> {
 
 /// Ask the generator to read a batch of numeric rows and write one method,
 /// then verify it: the model proposes, the checker disposes.
-fn llm_propose_method(image: &mut MindImage, name: &str, chunk: &[String], base_url: Option<&str>, model: &str) -> (bool, f64) {
+fn llm_propose_method(
+    image: &mut MindImage,
+    name: &str,
+    chunk: &[String],
+    base_url: Option<&str>,
+    model: &str,
+) -> (bool, f64) {
     use anax_core::assimilate::Expr;
 
     let rows: Vec<(Vec<f64>, f64)> = chunk
@@ -297,7 +362,11 @@ fn llm_propose_method(image: &mut MindImage, name: &str, chunk: &[String], base_
     if rows.len() < 2 {
         return (false, 0.0);
     }
-    let shown: String = rows.iter().take(8).map(|(i, o)| format!("{i:?} -> {o}\n")).collect();
+    let shown: String = rows
+        .iter()
+        .take(8)
+        .map(|(i, o)| format!("{i:?} -> {o}\n"))
+        .collect();
     let prompt = format!(
         "Examples (input list -> output):\n{shown}\nWrite one arithmetic expression that maps every input list to its output. Use variables v0, v1, ... and constants like c2, with operators add, sub, mul, div. Reply with only the expression, for example: (add v0 v1)\n"
     );
@@ -305,13 +374,30 @@ fn llm_propose_method(image: &mut MindImage, name: &str, chunk: &[String], base_
         Some(url) => match llm_complete(url, model, &prompt) {
             Some(t) => t,
             None => {
-                image.append_ledger("feed.llm_reject", format!("dataset={name} reason=endpoint failure"));
+                image.append_ledger(
+                    "feed.llm_reject",
+                    format!("dataset={name} reason=endpoint failure"),
+                );
                 return (false, 0.0);
             }
         },
         None => {
             let out = Command::new("tools/llama.cpp/build/bin/llama-cli")
-                .args(["-m", "models/granite-4.0-h-1b-Q4_K_M.gguf", "-c", "4096", "-p", &prompt, "-n", "48", "--temp", "0", "--no-warmup", "-t", "4"])
+                .args([
+                    "-m",
+                    "models/granite-4.0-h-1b-Q4_K_M.gguf",
+                    "-c",
+                    "4096",
+                    "-p",
+                    &prompt,
+                    "-n",
+                    "48",
+                    "--temp",
+                    "0",
+                    "--no-warmup",
+                    "-t",
+                    "4",
+                ])
                 .output()
                 .unwrap_or_else(|e| {
                     eprintln!("spawn llama-cli: {e}");
@@ -332,10 +418,17 @@ fn llm_propose_method(image: &mut MindImage, name: &str, chunk: &[String], base_
         })
         .next();
     let Some(expr) = candidate else {
-        image.append_ledger("feed.llm_reject", format!("dataset={name} reason=no parseable expression"));
+        image.append_ledger(
+            "feed.llm_reject",
+            format!("dataset={name} reason=no parseable expression"),
+        );
         return (false, 0.0);
     };
-    let pass = rows.iter().filter(|(i, o)| matches!(expr.eval(i), Some(v) if (v - o).abs() < 1e-9)).count() as f64 / rows.len() as f64;
+    let pass = rows
+        .iter()
+        .filter(|(i, o)| matches!(expr.eval(i), Some(v) if (v - o).abs() < 1e-9))
+        .count() as f64
+        / rows.len() as f64;
     if pass >= 0.9 {
         // File by the method's own arity, and dedupe inside that compartment.
         let comp = format!("methods/arity{}", expr.arity());
@@ -345,7 +438,10 @@ fn llm_propose_method(image: &mut MindImage, name: &str, chunk: &[String], base_
             .map(|fs| fs.iter().any(|f| f.verified && f.content == expr.to_text()))
             .unwrap_or(false);
         if duplicate {
-            image.append_ledger("feed.llm_duplicate", format!("dataset={name} pass={pass:.2} method={}", expr.to_text()));
+            image.append_ledger(
+                "feed.llm_duplicate",
+                format!("dataset={name} pass={pass:.2} method={}", expr.to_text()),
+            );
             return (true, pass);
         }
         let id = image.ledger.len() as u64 + 1;
@@ -359,10 +455,16 @@ fn llm_propose_method(image: &mut MindImage, name: &str, chunk: &[String], base_
                 verified: true,
             },
         );
-        image.append_ledger("feed.llm_commit", format!("dataset={name} pass={pass:.2} method={}", expr.to_text()));
+        image.append_ledger(
+            "feed.llm_commit",
+            format!("dataset={name} pass={pass:.2} method={}", expr.to_text()),
+        );
         (true, pass)
     } else {
-        image.append_ledger("feed.llm_quarantine", format!("dataset={name} pass={pass:.2} method={}", expr.to_text()));
+        image.append_ledger(
+            "feed.llm_quarantine",
+            format!("dataset={name} pass={pass:.2} method={}", expr.to_text()),
+        );
         (false, pass)
     }
 }
@@ -370,7 +472,6 @@ fn llm_propose_method(image: &mut MindImage, name: &str, chunk: &[String], base_
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     #[test]
     fn write_atomic_replaces_the_file_and_leaves_no_temp() {
@@ -411,11 +512,15 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("anax-manifest-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("list.txt");
-        std::fs::write(&path, "# corpus
+        std::fs::write(
+            &path,
+            "# corpus
  a.csv 
 
 b.tsv
-").unwrap();
+",
+        )
+        .unwrap();
         assert_eq!(
             dataset_list(None, path.to_str()).unwrap(),
             vec!["a.csv", "b.tsv"]

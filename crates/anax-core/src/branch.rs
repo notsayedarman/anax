@@ -88,7 +88,10 @@ impl BranchStore {
         }
         for b in chain.iter().rev() {
             for (name, facets) in &b.overlay {
-                inherited.entry(name.clone()).or_default().extend(facets.clone());
+                inherited
+                    .entry(name.clone())
+                    .or_default()
+                    .extend(facets.clone());
             }
         }
         self.branches.insert(
@@ -249,7 +252,11 @@ mod tests {
         s.fork("b", Some("a".into())).unwrap();
         s.write("a", "beliefs", facet(2, "after-fork")).unwrap();
         let b = s.view("b").unwrap();
-        assert_eq!(b["beliefs"].len(), 1, "post-fork parent write must not leak");
+        assert_eq!(
+            b["beliefs"].len(),
+            1,
+            "post-fork parent write must not leak"
+        );
         assert_eq!(b["beliefs"][0].name, "at-fork");
     }
 

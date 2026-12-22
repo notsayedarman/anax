@@ -16,7 +16,9 @@ fn active_json(active: &Active) -> Json {
 fn branch_error(e: BranchError) -> ApiError {
     match e {
         BranchError::Unknown(id) => ApiError::not_found(format!("unknown branch {id}")),
-        BranchError::ReadOnly(id) => ApiError::conflict(format!("branch {id} is a read-only snapshot")),
+        BranchError::ReadOnly(id) => {
+            ApiError::conflict(format!("branch {id} is a read-only snapshot"))
+        }
         BranchError::AlreadyExists(id) => ApiError::conflict(format!("branch {id} already exists")),
     }
 }
@@ -35,7 +37,10 @@ pub fn branch_json(app: &Daemon) -> Result<Json, ApiError> {
             store.get(id).map(|b| {
                 obj(vec![
                     ("id", Json::Str(id.clone())),
-                    ("parent", b.parent.clone().map(Json::Str).unwrap_or(Json::Null)),
+                    (
+                        "parent",
+                        b.parent.clone().map(Json::Str).unwrap_or(Json::Null),
+                    ),
                     ("readOnly", Json::Bool(b.read_only)),
                     (
                         "facets",
@@ -85,9 +90,7 @@ pub fn branch_op(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
             "evict" => {
                 let id = id.ok_or_else(|| ApiError::bad_request("evict needs an id"))?;
                 if store.evict(id).is_none() {
-                    return Err(ApiError::conflict(
-                        "branch is unknown or still has a child",
-                    ));
+                    return Err(ApiError::conflict("branch is unknown or still has a child"));
                 }
                 if matches!(&state.active, Active::Branch(a) if a == id) {
                     state.active = Active::Base;
@@ -147,7 +150,10 @@ fn resource_json_of(state: &crate::engine::state::RuntimeState) -> Json {
         .collect();
     let mut pairs = vec![
         ("usedMib", Json::Num(state.residency.used_vram_mib() as f64)),
-        ("availableMib", Json::Num(state.residency.available_vram_mib() as f64)),
+        (
+            "availableMib",
+            Json::Num(state.residency.available_vram_mib() as f64),
+        ),
         ("objects", Json::Arr(objects)),
         ("organPeaks", Json::Arr(peaks)),
         (
@@ -192,7 +198,9 @@ pub fn admit(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
         .load_to_host(&handle)
         .map_err(|e| ApiError::conflict(format!("{e:?}")))?;
     let transfer = match device_free {
-        Some(free) => state.residency.begin_transfer_to_device_with_free(&handle, free),
+        Some(free) => state
+            .residency
+            .begin_transfer_to_device_with_free(&handle, free),
         None => state.residency.begin_transfer_to_device(&handle),
     };
     if let Err(e) = transfer {
@@ -286,7 +294,8 @@ mod tests {
     }
 
     fn open_new(app: &Daemon) {
-        crate::engine::image::create(app, &obj(vec![("path", Json::Str("mind.mosaic".into()))])).unwrap();
+        crate::engine::image::create(app, &obj(vec![("path", Json::Str("mind.mosaic".into()))]))
+            .unwrap();
     }
 
     fn body(pairs: Vec<(&str, Json)>) -> Json {
@@ -317,8 +326,22 @@ mod tests {
         let app = app_in(&ws);
         open_new(&app);
         let before = std::fs::read(ws.join("mind.mosaic")).unwrap();
-        branch_op(&app, &body(vec![("op", Json::Str("fork".into())), ("id", Json::Str("a".into()))])).unwrap();
-        branch_op(&app, &body(vec![("op", Json::Str("switch".into())), ("id", Json::Str("a".into()))])).unwrap();
+        branch_op(
+            &app,
+            &body(vec![
+                ("op", Json::Str("fork".into())),
+                ("id", Json::Str("a".into())),
+            ]),
+        )
+        .unwrap();
+        branch_op(
+            &app,
+            &body(vec![
+                ("op", Json::Str("switch".into())),
+                ("id", Json::Str("a".into())),
+            ]),
+        )
+        .unwrap();
         add_note(&app, "inside").unwrap();
         assert_eq!(std::fs::read(ws.join("mind.mosaic")).unwrap(), before);
         let state = app.state();
@@ -334,12 +357,41 @@ mod tests {
         let ws = temp_workspace("snap");
         let app = app_in(&ws);
         open_new(&app);
-        branch_op(&app, &body(vec![("op", Json::Str("fork".into())), ("id", Json::Str("a".into()))])).unwrap();
-        branch_op(&app, &body(vec![("op", Json::Str("snapshot".into())), ("id", Json::Str("a".into()))])).unwrap();
-        branch_op(&app, &body(vec![("op", Json::Str("switch".into())), ("id", Json::Str("a".into()))])).unwrap();
+        branch_op(
+            &app,
+            &body(vec![
+                ("op", Json::Str("fork".into())),
+                ("id", Json::Str("a".into())),
+            ]),
+        )
+        .unwrap();
+        branch_op(
+            &app,
+            &body(vec![
+                ("op", Json::Str("snapshot".into())),
+                ("id", Json::Str("a".into())),
+            ]),
+        )
+        .unwrap();
+        branch_op(
+            &app,
+            &body(vec![
+                ("op", Json::Str("switch".into())),
+                ("id", Json::Str("a".into())),
+            ]),
+        )
+        .unwrap();
         assert_eq!(add_note(&app, "x").unwrap_err().status, 409);
         assert_eq!(
-            branch_op(&app, &body(vec![("op", Json::Str("rollback".into())), ("id", Json::Str("a".into()))])).unwrap_err().status,
+            branch_op(
+                &app,
+                &body(vec![
+                    ("op", Json::Str("rollback".into())),
+                    ("id", Json::Str("a".into()))
+                ])
+            )
+            .unwrap_err()
+            .status,
             409
         );
         std::fs::remove_dir_all(&ws).unwrap();
@@ -350,10 +402,31 @@ mod tests {
         let ws = temp_workspace("roll");
         let app = app_in(&ws);
         open_new(&app);
-        branch_op(&app, &body(vec![("op", Json::Str("fork".into())), ("id", Json::Str("a".into()))])).unwrap();
-        branch_op(&app, &body(vec![("op", Json::Str("switch".into())), ("id", Json::Str("a".into()))])).unwrap();
+        branch_op(
+            &app,
+            &body(vec![
+                ("op", Json::Str("fork".into())),
+                ("id", Json::Str("a".into())),
+            ]),
+        )
+        .unwrap();
+        branch_op(
+            &app,
+            &body(vec![
+                ("op", Json::Str("switch".into())),
+                ("id", Json::Str("a".into())),
+            ]),
+        )
+        .unwrap();
         add_note(&app, "x").unwrap();
-        branch_op(&app, &body(vec![("op", Json::Str("rollback".into())), ("id", Json::Str("a".into()))])).unwrap();
+        branch_op(
+            &app,
+            &body(vec![
+                ("op", Json::Str("rollback".into())),
+                ("id", Json::Str("a".into())),
+            ]),
+        )
+        .unwrap();
         let list = branch_json(&app).unwrap();
         let branches = list.get("branches").and_then(Json::as_array).unwrap();
         assert_eq!(branches[0].get("facets").and_then(Json::as_f64), Some(0.0));
@@ -366,16 +439,39 @@ mod tests {
         let app = app_in(&ws);
         open_new(&app);
         for (id, parent) in [("a", None), ("b", Some("a"))] {
-            let mut fields = vec![("op", Json::Str("fork".into())), ("id", Json::Str(id.into()))];
+            let mut fields = vec![
+                ("op", Json::Str("fork".into())),
+                ("id", Json::Str(id.into())),
+            ];
             if let Some(p) = parent {
                 fields.push(("parent", Json::Str(p.into())));
             }
             branch_op(&app, &body(fields)).unwrap();
         }
-        let refuse = branch_op(&app, &body(vec![("op", Json::Str("evict".into())), ("id", Json::Str("a".into()))]));
+        let refuse = branch_op(
+            &app,
+            &body(vec![
+                ("op", Json::Str("evict".into())),
+                ("id", Json::Str("a".into())),
+            ]),
+        );
         assert_eq!(refuse.unwrap_err().status, 409);
-        branch_op(&app, &body(vec![("op", Json::Str("evict".into())), ("id", Json::Str("b".into()))])).unwrap();
-        branch_op(&app, &body(vec![("op", Json::Str("evict".into())), ("id", Json::Str("a".into()))])).unwrap();
+        branch_op(
+            &app,
+            &body(vec![
+                ("op", Json::Str("evict".into())),
+                ("id", Json::Str("b".into())),
+            ]),
+        )
+        .unwrap();
+        branch_op(
+            &app,
+            &body(vec![
+                ("op", Json::Str("evict".into())),
+                ("id", Json::Str("a".into())),
+            ]),
+        )
+        .unwrap();
         std::fs::remove_dir_all(&ws).unwrap();
     }
 
@@ -385,11 +481,33 @@ mod tests {
         let app = app_in(&ws);
         open_new(&app);
         assert_eq!(
-            branch_op(&app, &body(vec![("op", Json::Str("switch".into())), ("id", Json::Str("nope".into()))])).unwrap_err().status,
+            branch_op(
+                &app,
+                &body(vec![
+                    ("op", Json::Str("switch".into())),
+                    ("id", Json::Str("nope".into()))
+                ])
+            )
+            .unwrap_err()
+            .status,
             404
         );
-        branch_op(&app, &body(vec![("op", Json::Str("fork".into())), ("id", Json::Str("a".into()))])).unwrap();
-        branch_op(&app, &body(vec![("op", Json::Str("switch".into())), ("id", Json::Str("a".into()))])).unwrap();
+        branch_op(
+            &app,
+            &body(vec![
+                ("op", Json::Str("fork".into())),
+                ("id", Json::Str("a".into())),
+            ]),
+        )
+        .unwrap();
+        branch_op(
+            &app,
+            &body(vec![
+                ("op", Json::Str("switch".into())),
+                ("id", Json::Str("a".into())),
+            ]),
+        )
+        .unwrap();
         assert_eq!(crate::engine::image::save(&app).unwrap_err().status, 409);
         std::fs::remove_dir_all(&ws).unwrap();
     }
@@ -398,18 +516,44 @@ mod tests {
     fn budget_refuses_oversubscription_and_emits_an_event() {
         let ws = temp_workspace("budget");
         let app = app_in(&ws);
-        admit(&app, &body(vec![("name", Json::Str("big".into())), ("mib", Json::Num(1400.0))])).unwrap();
+        admit(
+            &app,
+            &body(vec![
+                ("name", Json::Str("big".into())),
+                ("mib", Json::Num(1400.0)),
+            ]),
+        )
+        .unwrap();
         let rx = app.subscribe();
-        let refused = admit(&app, &body(vec![("name", Json::Str("more".into())), ("mib", Json::Num(700.0))]));
+        let refused = admit(
+            &app,
+            &body(vec![
+                ("name", Json::Str("more".into())),
+                ("mib", Json::Num(700.0)),
+            ]),
+        );
         assert_eq!(refused.unwrap_err().status, 409);
         let event = rx.try_recv().unwrap();
         assert_eq!(event.name, "budget.refused");
         // The refused object left no state behind.
         let resource = resource_json(&app).unwrap();
         assert_eq!(resource.get("usedMib").and_then(Json::as_f64), Some(1400.0));
-        assert_eq!(resource.get("objects").and_then(Json::as_array).map(<[Json]>::len), Some(1));
+        assert_eq!(
+            resource
+                .get("objects")
+                .and_then(Json::as_array)
+                .map(<[Json]>::len),
+            Some(1)
+        );
         release(&app, &body(vec![("name", Json::Str("big".into()))])).unwrap();
-        admit(&app, &body(vec![("name", Json::Str("more".into())), ("mib", Json::Num(700.0))])).unwrap();
+        admit(
+            &app,
+            &body(vec![
+                ("name", Json::Str("more".into())),
+                ("mib", Json::Num(700.0)),
+            ]),
+        )
+        .unwrap();
         std::fs::remove_dir_all(&ws).unwrap();
     }
 
@@ -418,11 +562,23 @@ mod tests {
         let ws = temp_workspace("devmem");
         let app = app_in(&ws);
         app.state().device_free_override = Some(100);
-        let refused = admit(&app, &body(vec![("name", Json::Str("big".into())), ("mib", Json::Num(700.0))]));
+        let refused = admit(
+            &app,
+            &body(vec![
+                ("name", Json::Str("big".into())),
+                ("mib", Json::Num(700.0)),
+            ]),
+        );
         assert_eq!(refused.unwrap_err().status, 409);
         let resource = resource_json(&app).unwrap();
         assert_eq!(resource.get("usedMib").and_then(Json::as_f64), Some(0.0));
-        assert_eq!(resource.get("objects").and_then(Json::as_array).map(<[Json]>::len), Some(0));
+        assert_eq!(
+            resource
+                .get("objects")
+                .and_then(Json::as_array)
+                .map(<[Json]>::len),
+            Some(0)
+        );
         std::fs::remove_dir_all(&ws).unwrap();
     }
 
@@ -430,12 +586,32 @@ mod tests {
     fn duplicate_admission_is_a_conflict() {
         let ws = temp_workspace("dup");
         let app = app_in(&ws);
-        admit(&app, &body(vec![("name", Json::Str("x".into())), ("mib", Json::Num(10.0))])).unwrap();
+        admit(
+            &app,
+            &body(vec![
+                ("name", Json::Str("x".into())),
+                ("mib", Json::Num(10.0)),
+            ]),
+        )
+        .unwrap();
         assert_eq!(
-            admit(&app, &body(vec![("name", Json::Str("x".into())), ("mib", Json::Num(10.0))])).unwrap_err().status,
+            admit(
+                &app,
+                &body(vec![
+                    ("name", Json::Str("x".into())),
+                    ("mib", Json::Num(10.0))
+                ])
+            )
+            .unwrap_err()
+            .status,
             409
         );
-        assert_eq!(release(&app, &body(vec![("name", Json::Str("nope".into()))])).unwrap_err().status, 404);
+        assert_eq!(
+            release(&app, &body(vec![("name", Json::Str("nope".into()))]))
+                .unwrap_err()
+                .status,
+            404
+        );
         std::fs::remove_dir_all(&ws).unwrap();
     }
 }

@@ -9,9 +9,9 @@ use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 pub mod controller;
-pub mod qlearning;
 pub mod options;
 pub mod policy_gradient;
+pub mod qlearning;
 pub mod rmax;
 pub mod spatial;
 pub mod world_model;

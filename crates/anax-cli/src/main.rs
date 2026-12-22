@@ -435,7 +435,7 @@ enum ImageCmd {
     },
     /// Generate an Ed25519 key pair (mind.key, mind.pub).
     Keygen {
-        /// Directory for the keys (default: <config>/keys).
+        /// Directory for the keys (default: `<config>`/keys).
         #[arg(long)]
         out: Option<PathBuf>,
         /// Replace an existing key.
@@ -445,7 +445,7 @@ enum ImageCmd {
     /// Sign an image with an Ed25519 key.
     Sign {
         path: String,
-        /// Secret key file (default: <config>/keys/mind.key).
+        /// Secret key file (default: `<config>`/keys/mind.key).
         #[arg(long)]
         key: Option<PathBuf>,
     },
@@ -484,8 +484,8 @@ fn run(cli: Cli) -> anyhow::Result<()> {
     }
     if cli.verbose {
         use tracing_subscriber::EnvFilter;
-        let filter = EnvFilter::try_from_default_env()
-            .unwrap_or_else(|_| EnvFilter::new("anax=debug"));
+        let filter =
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("anax=debug"));
         let _ = tracing_subscriber::fmt().with_env_filter(filter).try_init();
     }
     let (json, quiet, verbose) = (cli.json, cli.quiet, cli.verbose);
@@ -697,7 +697,10 @@ fn init(args: InitArgs) -> anyhow::Result<()> {
         std::fs::create_dir_all(&cfg.workspace)?;
         cfg.save()?;
     } else if !is_quiet() {
-        println!("config exists: {} (use --force to overwrite)", path.display());
+        println!(
+            "config exists: {} (use --force to overwrite)",
+            path.display()
+        );
     }
     std::fs::create_dir_all(config::state_dir())?;
     if !is_quiet() {
@@ -767,15 +770,23 @@ fn runtime_cmd(flags: &EngineFlags, cmd: RuntimeCmd) -> anyhow::Result<()> {
                 "/api/image/open",
                 j_obj(vec![("path", Json::Str(path))]),
             ),
-            RuntimeImageCmd::Save => commands::runtime::post(&engine, "/api/image/save", Json::Null),
-            RuntimeImageCmd::Verify => commands::runtime::post(&engine, "/api/image/verify", Json::Null),
+            RuntimeImageCmd::Save => {
+                commands::runtime::post(&engine, "/api/image/save", Json::Null)
+            }
+            RuntimeImageCmd::Verify => {
+                commands::runtime::post(&engine, "/api/image/verify", Json::Null)
+            }
             RuntimeImageCmd::Show => commands::runtime::get(&engine, "/api/image"),
             RuntimeImageCmd::Methods => commands::runtime::get(&engine, "/api/methods"),
             RuntimeImageCmd::Ledger => commands::runtime::get(&engine, "/api/ledger"),
             RuntimeImageCmd::State => commands::runtime::get(&engine, "/api/state"),
         },
         RuntimeCmd::Method { cmd } => match cmd {
-            RuntimeMethodCmd::Assimilate { dataset, max_nodes, min_held_out } => {
+            RuntimeMethodCmd::Assimilate {
+                dataset,
+                max_nodes,
+                min_held_out,
+            } => {
                 let mut pairs = vec![("dataset", Json::Str(dataset))];
                 if let Some(n) = max_nodes {
                     pairs.push(("maxNodes", j_num(n as f64)));
@@ -814,7 +825,13 @@ fn runtime_cmd(flags: &EngineFlags, cmd: RuntimeCmd) -> anyhow::Result<()> {
                 "/api/apply-text",
                 j_obj(vec![("input", Json::Str(input))]),
             ),
-            RuntimeMethodCmd::Ablate { mode, methods, queries, repeats, arities } => {
+            RuntimeMethodCmd::Ablate {
+                mode,
+                methods,
+                queries,
+                repeats,
+                arities,
+            } => {
                 let mut pairs = vec![("mode", Json::Str(mode))];
                 if let Some(v) = methods {
                     pairs.push(("methods", j_num(v as f64)));
@@ -830,13 +847,15 @@ fn runtime_cmd(flags: &EngineFlags, cmd: RuntimeCmd) -> anyhow::Result<()> {
                 }
                 commands::runtime::post(&engine, "/api/ablate", j_obj(pairs))
             }
-            RuntimeMethodCmd::Draw { out } => commands::runtime::post(
-                &engine,
-                "/api/draw",
-                j_obj(vec![("out", Json::Str(out))]),
-            ),
+            RuntimeMethodCmd::Draw { out } => {
+                commands::runtime::post(&engine, "/api/draw", j_obj(vec![("out", Json::Str(out))]))
+            }
         },
-        RuntimeCmd::Sense { kind, input, output } => {
+        RuntimeCmd::Sense {
+            kind,
+            input,
+            output,
+        } => {
             let mut pairs = vec![("kind", Json::Str(kind)), ("input", Json::Str(input))];
             if let Some(out) = output {
                 pairs.push(("output", Json::Str(out)));
@@ -845,11 +864,19 @@ fn runtime_cmd(flags: &EngineFlags, cmd: RuntimeCmd) -> anyhow::Result<()> {
         }
         RuntimeCmd::Branch { cmd } => match cmd {
             BranchCmd::List => commands::runtime::branch(&engine, "list", None, None),
-            BranchCmd::Fork { id, parent } => commands::runtime::branch(&engine, "fork", Some(id), parent),
-            BranchCmd::Snapshot { id } => commands::runtime::branch(&engine, "snapshot", Some(id), None),
-            BranchCmd::Rollback { id } => commands::runtime::branch(&engine, "rollback", Some(id), None),
+            BranchCmd::Fork { id, parent } => {
+                commands::runtime::branch(&engine, "fork", Some(id), parent)
+            }
+            BranchCmd::Snapshot { id } => {
+                commands::runtime::branch(&engine, "snapshot", Some(id), None)
+            }
+            BranchCmd::Rollback { id } => {
+                commands::runtime::branch(&engine, "rollback", Some(id), None)
+            }
             BranchCmd::Evict { id } => commands::runtime::branch(&engine, "evict", Some(id), None),
-            BranchCmd::Switch { id } => commands::runtime::branch(&engine, "switch", Some(id), None),
+            BranchCmd::Switch { id } => {
+                commands::runtime::branch(&engine, "switch", Some(id), None)
+            }
         },
         RuntimeCmd::Resource { cmd } => match cmd {
             ResourceCmd::Show => commands::runtime::resource(&engine, "show", None, None),
@@ -861,9 +888,11 @@ fn runtime_cmd(flags: &EngineFlags, cmd: RuntimeCmd) -> anyhow::Result<()> {
             }
         },
         RuntimeCmd::Env { cmd } => match cmd {
-            EnvCmd::Open { env_id, map_size, seed } => {
-                commands::runtime::env(&engine, "open", Some(env_id), map_size, seed, None)
-            }
+            EnvCmd::Open {
+                env_id,
+                map_size,
+                seed,
+            } => commands::runtime::env(&engine, "open", Some(env_id), map_size, seed, None),
             EnvCmd::Step { action } => {
                 commands::runtime::env(&engine, "step", None, None, None, Some(action))
             }
@@ -894,7 +923,10 @@ fn diagnostics(json: bool) -> anyhow::Result<()> {
     if json {
         let body = Json::Obj(
             [
-                ("version".to_string(), Json::Str(env!("CARGO_PKG_VERSION").into())),
+                (
+                    "version".to_string(),
+                    Json::Str(env!("CARGO_PKG_VERSION").into()),
+                ),
                 ("os".to_string(), Json::Str(readiness.os.clone())),
                 ("cpu".to_string(), Json::Str(readiness.cpu.clone())),
                 (
@@ -911,11 +943,23 @@ fn diagnostics(json: bool) -> anyhow::Result<()> {
                 ),
                 ("models".to_string(), Json::Num(readiness.models as f64)),
                 ("runner".to_string(), Json::Bool(readiness.runner)),
-                ("workspace".to_string(), Json::Str(cfg.workspace.display().to_string())),
-                ("socket".to_string(), Json::Str(cfg.socket.display().to_string())),
+                (
+                    "workspace".to_string(),
+                    Json::Str(cfg.workspace.display().to_string()),
+                ),
+                (
+                    "socket".to_string(),
+                    Json::Str(cfg.socket.display().to_string()),
+                ),
                 ("engineRunning".to_string(), Json::Bool(running.is_some())),
-                ("config".to_string(), Json::Str(config::config_path().display().to_string())),
-                ("log".to_string(), Json::Str(config::log_path().display().to_string())),
+                (
+                    "config".to_string(),
+                    Json::Str(config::config_path().display().to_string()),
+                ),
+                (
+                    "log".to_string(),
+                    Json::Str(config::log_path().display().to_string()),
+                ),
             ]
             .into_iter()
             .collect(),
@@ -926,7 +970,15 @@ fn diagnostics(json: bool) -> anyhow::Result<()> {
     doctor::doctor();
     println!("  cli      anax {}", env!("CARGO_PKG_VERSION"));
     println!("  config   {}", config::config_path().display());
-    println!("  engine   {} at {}", if running.is_some() { "running" } else { "stopped" }, cfg.socket.display());
+    println!(
+        "  engine   {} at {}",
+        if running.is_some() {
+            "running"
+        } else {
+            "stopped"
+        },
+        cfg.socket.display()
+    );
     Ok(())
 }
 

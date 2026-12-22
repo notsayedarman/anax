@@ -35,7 +35,10 @@ pub(crate) fn image(args: &[String]) {
                 "identity {} v{}",
                 img.identity.mind_id, img.identity.version
             );
-            println!("policy keep_previous_images={}", img.policy.keep_previous_images);
+            println!(
+                "policy keep_previous_images={}",
+                img.policy.keep_previous_images
+            );
             print_signature(&img, trusted_key(args).as_ref());
             for (name, facets) in &img.compartments {
                 println!("compartment {name} facets={}", facets.len());
@@ -357,11 +360,15 @@ pub(crate) fn assimilate_text_cmd(args: &[String]) {
 }
 
 pub(crate) fn ablate_image_cmd(args: &[String]) {
-    use anax_core::retrieval::{compare, MethodSet};
+    use anax_core::retrieval::{MethodSet, compare};
 
     let image_path = flag(args, "--image").unwrap_or(".mosaic");
-    let nq: usize = flag(args, "--queries").and_then(|v| v.parse().ok()).unwrap_or(100);
-    let repeats: usize = flag(args, "--repeats").and_then(|v| v.parse().ok()).unwrap_or(20);
+    let nq: usize = flag(args, "--queries")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(100);
+    let repeats: usize = flag(args, "--repeats")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(20);
     let image = MindImage::load(Path::new(image_path)).unwrap_or_else(|e| {
         eprintln!("load {image_path}: {e}");
         std::process::exit(1)
@@ -371,25 +378,52 @@ pub(crate) fn ablate_image_cmd(args: &[String]) {
         eprintln!("no verified methods in {image_path}");
         std::process::exit(1);
     }
-    let arities: Vec<usize> = set.methods.iter().map(|(a, _)| *a).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+    let arities: Vec<usize> = set
+        .methods
+        .iter()
+        .map(|(a, _)| *a)
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
     let mut seed = 0x2545F4914F6CDD1Du64;
     let next = |s: &mut u64| {
-        *s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        *s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         *s
     };
     let queries: Vec<Vec<f64>> = (0..nq)
         .map(|i| {
             let arity = arities[i % arities.len()];
-            (0..arity).map(|_| ((next(&mut seed) >> 40) % 1000) as f64 / 100.0).collect()
+            (0..arity)
+                .map(|_| ((next(&mut seed) >> 40) % 1000) as f64 / 100.0)
+                .collect()
         })
         .collect();
     let c = compare(&set, &queries, repeats);
-    println!("protocol: real methods from {image_path}, arities={arities:?}, queries={nq}, repeats={repeats}, interleaved A/B, medians");
-    println!("methods={} queries={} agree={}", c.methods, c.queries, c.agree);
-    println!("flat:         evals={} median_ns={}", c.flat_evals, c.flat_median_ns);
-    println!("hierarchical: evals={} median_ns={}", c.hierarchical_evals, c.hierarchical_median_ns);
-    println!("eval_ratio_flat_over_hier={:.3}", c.flat_evals as f64 / c.hierarchical_evals.max(1) as f64);
-    println!("time_ratio_flat_over_hier={:.3}", c.flat_median_ns as f64 / c.hierarchical_median_ns.max(1) as f64);
+    println!(
+        "protocol: real methods from {image_path}, arities={arities:?}, queries={nq}, repeats={repeats}, interleaved A/B, medians"
+    );
+    println!(
+        "methods={} queries={} agree={}",
+        c.methods, c.queries, c.agree
+    );
+    println!(
+        "flat:         evals={} median_ns={}",
+        c.flat_evals, c.flat_median_ns
+    );
+    println!(
+        "hierarchical: evals={} median_ns={}",
+        c.hierarchical_evals, c.hierarchical_median_ns
+    );
+    println!(
+        "eval_ratio_flat_over_hier={:.3}",
+        c.flat_evals as f64 / c.hierarchical_evals.max(1) as f64
+    );
+    println!(
+        "time_ratio_flat_over_hier={:.3}",
+        c.flat_median_ns as f64 / c.hierarchical_median_ns.max(1) as f64
+    );
 }
 
 pub(crate) fn apply_text_cmd(args: &[String]) {
@@ -405,12 +439,12 @@ pub(crate) fn apply_text_cmd(args: &[String]) {
         eprintln!("load {image_path}: {e}");
         std::process::exit(1)
     });
-    let method = image
-        .compartments
-        .get("methods/text")
-        .and_then(|facets| {
-            facets.iter().find(|f| f.verified && f.kind == FacetKind::Skill).and_then(|f| TextMethod::parse(&f.content))
-        });
+    let method = image.compartments.get("methods/text").and_then(|facets| {
+        facets
+            .iter()
+            .find(|f| f.verified && f.kind == FacetKind::Skill)
+            .and_then(|f| TextMethod::parse(&f.content))
+    });
     match method {
         Some(m) => println!("{}", m.apply(input)),
         None => {
@@ -419,7 +453,6 @@ pub(crate) fn apply_text_cmd(args: &[String]) {
         }
     }
 }
-
 
 /// Learn from feedback rows: re-induce per arity, verify on held-out
 /// feedback, commit the replacement and retire (never delete) the old method.
@@ -451,7 +484,11 @@ pub(crate) fn experience_cmd(args: &[String]) {
     image.identity.version += 1;
     image.append_ledger(
         "image.save",
-        format!("version={} feedback_rows={}", image.identity.version, rows.len()),
+        format!(
+            "version={} feedback_rows={}",
+            image.identity.version,
+            rows.len()
+        ),
     );
     if let Err(e) = image.save_atomic(Path::new(image_path)) {
         eprintln!("save {image_path}: {e}");
@@ -487,7 +524,9 @@ fn trusted_key(args: &[String]) -> Option<[u8; 32]> {
     if let Some(raw) = flag(args, "--pubkey") {
         let path = Path::new(raw);
         let parsed = if path.exists() {
-            std::fs::read_to_string(path).ok().and_then(|t| hash_from_hex(&t))
+            std::fs::read_to_string(path)
+                .ok()
+                .and_then(|t| hash_from_hex(&t))
         } else {
             hash_from_hex(raw)
         };
@@ -526,7 +565,10 @@ fn print_signature(image: &MindImage, trusted: Option<&[u8; 32]>) -> bool {
             println!("signature: TRUSTED {}", hex(&public_key));
             true
         }
-        SignatureStatus::Untrusted { public_key, trusted } => {
+        SignatureStatus::Untrusted {
+            public_key,
+            trusted,
+        } => {
             println!(
                 "signature: UNTRUSTED {} (trusted {})",
                 hex(&public_key),
@@ -543,8 +585,8 @@ fn print_signature(image: &MindImage, trusted: Option<&[u8; 32]>) -> bool {
 
 /// Generate an Ed25519 key pair: `mind.key` (hex seed, mode 0600) and `mind.pub`.
 pub(crate) fn keygen(out: Option<&std::path::Path>, force: bool) {
-    use std::io::Read;
     use anax_core::image::{MindImage, hex};
+    use std::io::Read;
 
     let dir = out
         .map(std::path::PathBuf::from)

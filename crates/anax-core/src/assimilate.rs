@@ -402,7 +402,11 @@ pub fn assimilate(dataset: &Dataset, max_nodes: usize) -> Vec<AdoptionOutcome> {
 }
 
 /// Same pipeline with an explicit held-out threshold.
-pub fn assimilate_with(dataset: &Dataset, max_nodes: usize, min_held_out: f64) -> Vec<AdoptionOutcome> {
+pub fn assimilate_with(
+    dataset: &Dataset,
+    max_nodes: usize,
+    min_held_out: f64,
+) -> Vec<AdoptionOutcome> {
     let mut by_arity: std::collections::BTreeMap<usize, Vec<Example>> = Default::default();
     for r in &dataset.rows {
         by_arity.entry(r.inputs.len()).or_default().push(r.clone());
@@ -466,10 +470,23 @@ pub fn adopt(image: &mut MindImage, dataset: &str, outcomes: &[AdoptionOutcome])
                 let duplicate = image
                     .compartments
                     .get(&comp)
-                    .map(|fs| fs.iter().any(|f| f.verified && f.kind == FacetKind::Procedure && f.content == m.expr.to_text()))
+                    .map(|fs| {
+                        fs.iter().any(|f| {
+                            f.verified
+                                && f.kind == FacetKind::Procedure
+                                && f.content == m.expr.to_text()
+                        })
+                    })
                     .unwrap_or(false);
                 if duplicate {
-                    image.append_ledger("assimilate.duplicate", format!("dataset={dataset} arity={} method={}", m.arity, m.expr.to_text()));
+                    image.append_ledger(
+                        "assimilate.duplicate",
+                        format!(
+                            "dataset={dataset} arity={} method={}",
+                            m.arity,
+                            m.expr.to_text()
+                        ),
+                    );
                     committed += 1;
                     continue;
                 }
@@ -625,7 +642,9 @@ mod tests {
     fn induces_affine_rule_with_constants() {
         // Regression: probe equivalence once used strict-arity eval, pruning every
         // constant at higher arity, so rules like 2x+1 became unreachable.
-        let rows: Vec<Example> = (0..20).map(|x| row(&[x as f64], 2.0 * x as f64 + 1.0)).collect();
+        let rows: Vec<Example> = (0..20)
+            .map(|x| row(&[x as f64], 2.0 * x as f64 + 1.0))
+            .collect();
         let m = induce(&rows, 1, 7).expect("affine method");
         assert_eq!(pass_rate(&m, &rows), 1.0);
         assert_eq!(m.eval(&[5.0]), Some(11.0));
@@ -646,7 +665,10 @@ mod tests {
     fn tiny_group_is_quarantined() {
         let ds = clean("tiny", vec![row(&[1.0], 2.0), row(&[2.0], 4.0)]);
         let outcomes = assimilate(&ds, 5);
-        assert!(matches!(outcomes[0], AdoptionOutcome::Quarantined { rows: 2, .. }));
+        assert!(matches!(
+            outcomes[0],
+            AdoptionOutcome::Quarantined { rows: 2, .. }
+        ));
     }
 
     #[test]
@@ -712,7 +734,11 @@ mod tests {
         let mut img = MindImage::new("compact-mosaic", 1);
         adopt(&mut img, &ds.name, &outcomes);
         adopt(&mut img, &ds.name, &outcomes);
-        assert_eq!(img.compartments["methods/arity2"].len(), 1, "identical verified method must be stored once");
+        assert_eq!(
+            img.compartments["methods/arity2"].len(),
+            1,
+            "identical verified method must be stored once"
+        );
         assert_eq!(img.verify_ledger(), Ok(()));
     }
 
@@ -726,4 +752,3 @@ mod tests {
         assert_eq!(answer_from_image(&reloaded, &[10.0, 4.0]), Some(14.0));
     }
 }
-

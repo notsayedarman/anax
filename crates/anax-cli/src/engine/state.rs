@@ -1,9 +1,9 @@
 //! Shared state for the Anax engine daemon.
 
+use anax_core::json::Json;
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::{Mutex, MutexGuard};
-use anax_core::json::Json;
 
 /// Startup configuration of one engine daemon.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,9 +54,11 @@ pub struct Event {
 
 impl Event {
     pub fn new(name: impl Into<String>, data: Json) -> Self {
-        Event { name: name.into(), data }
+        Event {
+            name: name.into(),
+            data,
+        }
     }
-
 }
 
 /// An engine error with the status code the daemon reports.
@@ -69,7 +71,11 @@ pub struct ApiError {
 
 impl ApiError {
     pub fn new(status: u16, code: &'static str, message: impl Into<String>) -> Self {
-        ApiError { status, code, message: message.into() }
+        ApiError {
+            status,
+            code,
+            message: message.into(),
+        }
     }
 
     pub fn bad_request(message: impl Into<String>) -> Self {

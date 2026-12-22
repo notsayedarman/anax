@@ -151,4 +151,3 @@ pub(crate) fn budget(args: &[String]) {
         }
     }
 }
-

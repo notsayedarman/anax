@@ -161,12 +161,21 @@ impl LinearQ {
         self.value(features, self.best_action(features, n_actions))
     }
 
-    pub fn update(&mut self, features: &[f32], action: u8, reward: f32, next_features: Option<&[f32]>, n_actions: usize) {
+    pub fn update(
+        &mut self,
+        features: &[f32],
+        action: u8,
+        reward: f32,
+        next_features: Option<&[f32]>,
+        n_actions: usize,
+    ) {
         if action as usize >= self.n_actions {
             return;
         }
         let q = self.value(features, action);
-        let bootstrap = next_features.map(|f| self.max_value(f, n_actions)).unwrap_or(0.0);
+        let bootstrap = next_features
+            .map(|f| self.max_value(f, n_actions))
+            .unwrap_or(0.0);
         let target = reward + self.gamma * bootstrap;
         let delta = self.alpha * (target - q);
         let base = action as usize * self.n_features;

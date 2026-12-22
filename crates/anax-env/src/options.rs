@@ -21,9 +21,19 @@ pub fn parse_objects(desc: &[u8]) -> Option<ObjectView> {
     }
     let pair = |i: usize| -> Option<(i32, i32)> {
         let (bx, by) = (desc[i], desc[i + 1]);
-        if bx == 255 { None } else { Some((bx as i32 - 3, by as i32 - 3)) }
+        if bx == 255 {
+            None
+        } else {
+            Some((bx as i32 - 3, by as i32 - 3))
+        }
     };
-    Some(ObjectView { direction: desc[0], key: pair(1), door: pair(4), door_state: desc[6], goal: pair(7) })
+    Some(ObjectView {
+        direction: desc[0],
+        key: pair(1),
+        door: pair(4),
+        door_state: desc[6],
+        goal: pair(7),
+    })
 }
 
 /// Target object of a pickup mission, as (object id, color id).
@@ -100,7 +110,12 @@ pub const WANDER: u8 = 3;
 mod tests {
     use super::*;
 
-    fn desc(key: Option<(u8, u8)>, door: Option<(u8, u8)>, door_state: u8, goal: Option<(u8, u8)>) -> Vec<u8> {
+    fn desc(
+        key: Option<(u8, u8)>,
+        door: Option<(u8, u8)>,
+        door_state: u8,
+        goal: Option<(u8, u8)>,
+    ) -> Vec<u8> {
         let enc = |p: Option<(u8, u8)>| match p {
             Some((x, y)) => vec![x + 3, y + 3, 0],
             None => vec![255, 255, 0],
@@ -149,7 +164,13 @@ mod tests {
 /// adjacent to `target`. The agent sits at `(width / 2, height - 1)` of the
 /// MiniGrid view. Walls block; closed doors block. Returns the step offset,
 /// or none when unreachable.
-pub fn bfs_first_step(image: &[u8], width: usize, height: usize, channels: usize, target: (i32, i32)) -> Option<(i32, i32)> {
+pub fn bfs_first_step(
+    image: &[u8],
+    width: usize,
+    height: usize,
+    channels: usize,
+    target: (i32, i32),
+) -> Option<(i32, i32)> {
     use std::collections::{BTreeMap, BTreeSet, VecDeque};
     let (cx, cy) = ((width / 2) as i32, height as i32 - 1);
     let passable = |x: i32, y: i32| -> bool {
@@ -158,8 +179,8 @@ pub fn bfs_first_step(image: &[u8], width: usize, height: usize, channels: usize
         }
         let i = ((x as usize) * height + y as usize) * channels;
         match image[i] {
-            2 => false,                              // wall
-            4 => image.get(i + 2) == Some(&0),        // door: only when open
+            2 => false,                        // wall
+            4 => image.get(i + 2) == Some(&0), // door: only when open
             _ => true,
         }
     };
@@ -235,7 +256,10 @@ mod bfs_tests {
         }
         let first = bfs_first_step(&img, 7, 7, 3, (6, 6)).unwrap();
         assert_ne!(first, (1, 0), "must not walk into the wall");
-        assert!(first == (0, -1) || first == (-1, 0), "detour goes up and around: {first:?}");
+        assert!(
+            first == (0, -1) || first == (-1, 0),
+            "detour goes up and around: {first:?}"
+        );
     }
 
     #[test]

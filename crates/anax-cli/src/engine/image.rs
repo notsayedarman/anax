@@ -33,9 +33,7 @@ pub fn body_f64(body: &Json, key: &str) -> Result<Option<f64>, ApiError> {
 
 /// An optional non-negative integer field.
 pub fn body_usize(body: &Json, key: &str) -> Result<Option<usize>, ApiError> {
-    Ok(body_f64(body, key)?.map(|v| {
-        if v < 0.0 { 0 } else { v as usize }
-    }))
+    Ok(body_f64(body, key)?.map(|v| if v < 0.0 { 0 } else { v as usize }))
 }
 
 /// Resolve a user-supplied path under the workspace. Refuses absolute paths,
@@ -50,11 +48,15 @@ pub fn workspace_path(workspace: &Path, raw: &str) -> Result<PathBuf, ApiError> 
             "path must be relative to the workspace",
         ));
     }
-    if relative
-        .components()
-        .any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
-    {
-        return Err(ApiError::bad_request("path must not contain '..' or a root"));
+    if relative.components().any(|c| {
+        matches!(
+            c,
+            Component::ParentDir | Component::RootDir | Component::Prefix(_)
+        )
+    }) {
+        return Err(ApiError::bad_request(
+            "path must not contain '..' or a root",
+        ));
     }
     let root = workspace
         .canonicalize()
@@ -77,7 +79,11 @@ pub fn workspace_path(workspace: &Path, raw: &str) -> Result<PathBuf, ApiError> 
         .canonicalize()
         .map_err(|e| ApiError::bad_request(format!("{}: {e}", existing.display())))?;
     if !resolved.starts_with(&root) {
-        return Err(ApiError::new(403, "forbidden", "path escapes the workspace"));
+        return Err(ApiError::new(
+            403,
+            "forbidden",
+            "path escapes the workspace",
+        ));
     }
     for name in rest.iter().rev() {
         resolved.push(name);
@@ -127,7 +133,11 @@ pub fn mutate(
             let seq = f(&mut image)?;
             journal::save_durable(&image, &path)
                 .map_err(|e| ApiError::internal(format!("saving {}: {e}", path.display())))?;
-            state.store.as_mut().expect("checked above").set_base(image.clone());
+            state
+                .store
+                .as_mut()
+                .expect("checked above")
+                .set_base(image.clone());
             app.emit(Event::new(
                 "image.changed",
                 obj(vec![
@@ -146,12 +156,7 @@ pub fn mutate(
                 .ok_or_else(|| ApiError::conflict("no image is open"))?
                 .view(&id)
                 .map_err(|e| ApiError::conflict(format!("branch {id}: {e:?}")))?;
-            let mut image = state
-                .store
-                .as_ref()
-                .expect("checked above")
-                .base()
-                .clone();
+            let mut image = state.store.as_ref().expect("checked above").base().clone();
             image.compartments = before.clone();
             f(&mut image)?;
             let store = state.store.as_mut().expect("checked above");
@@ -235,7 +240,10 @@ fn claims_json(image: &MindImage) -> Json {
             .map(|c| {
                 obj(vec![
                     ("statement", Json::Str(c.statement.clone())),
-                    ("status", Json::Str(format!("{:?}", c.status).to_lowercase())),
+                    (
+                        "status",
+                        Json::Str(format!("{:?}", c.status).to_lowercase()),
+                    ),
                     (
                         "evidence",
                         Json::Arr(
@@ -277,7 +285,10 @@ fn signature_json(image: &MindImage, trusted: Option<&[u8; 32]>) -> Json {
             ("state", Json::Str("trusted".into())),
             ("publicKey", Json::Str(hex(&public_key))),
         ]),
-        SignatureStatus::Untrusted { public_key, trusted } => obj(vec![
+        SignatureStatus::Untrusted {
+            public_key,
+            trusted,
+        } => obj(vec![
             ("state", Json::Str("untrusted".into())),
             ("publicKey", Json::Str(hex(&public_key))),
             ("trusted", Json::Str(hex(&trusted))),
@@ -296,9 +307,9 @@ pub fn open(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
     let image = journal::open_durable(&path)
         .map_err(|e| ApiError::bad_request(format!("open {}: {e}", path.display())))?;
     if let Some(trusted) = app.config.trusted_pubkey {
-        image.require_trusted(&trusted).map_err(|e| {
-            ApiError::bad_request(format!("open {}: {e}", path.display()))
-        })?;
+        image
+            .require_trusted(&trusted)
+            .map_err(|e| ApiError::bad_request(format!("open {}: {e}", path.display())))?;
     }
     {
         let mut state = app.state();
@@ -327,7 +338,10 @@ pub fn create(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
     let raw = body_str(body, "path")?;
     let path = workspace_path(&app.config.workspace, raw)?;
     if path.exists() {
-        return Err(ApiError::conflict(format!("{} already exists", path.display())));
+        return Err(ApiError::conflict(format!(
+            "{} already exists",
+            path.display()
+        )));
     }
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
@@ -364,7 +378,10 @@ pub fn save(app: &Daemon) -> Result<Json, ApiError> {
             ));
         }
         (
-            state.image_path.clone().ok_or_else(|| ApiError::conflict("no image is open"))?,
+            state
+                .image_path
+                .clone()
+                .ok_or_else(|| ApiError::conflict("no image is open"))?,
             state
                 .store
                 .as_ref()
@@ -391,8 +408,12 @@ pub fn save(app: &Daemon) -> Result<Json, ApiError> {
 /// `POST /api/image/verify`
 pub fn verify(app: &Daemon) -> Result<Json, ApiError> {
     let image = view(&app.state()).ok_or_else(|| ApiError::conflict("no image is open"))?;
-    let reloaded = MindImage::decode(&image.encode().map_err(|e| ApiError::internal(e.to_string()))?)
-        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let reloaded = MindImage::decode(
+        &image
+            .encode()
+            .map_err(|e| ApiError::internal(e.to_string()))?,
+    )
+    .map_err(|e| ApiError::internal(e.to_string()))?;
     let probes = routing::default_probes();
     let before = routing::routing_fingerprint(&image, &probes);
     let after = routing::routing_fingerprint(&reloaded, &probes);
@@ -403,7 +424,10 @@ pub fn verify(app: &Daemon) -> Result<Json, ApiError> {
     Ok(obj(vec![
         ("pass", Json::Bool(pass)),
         ("identity", identity_json(&reloaded)),
-        ("routing", Json::Arr(before.into_iter().map(Json::Str).collect())),
+        (
+            "routing",
+            Json::Arr(before.into_iter().map(Json::Str).collect()),
+        ),
     ]))
 }
 
@@ -421,12 +445,30 @@ pub fn image_json(app: &Daemon) -> Result<Json, ApiError> {
     let image = view(&app.state()).ok_or_else(|| ApiError::conflict("no image is open"))?;
     Ok(obj(vec![
         ("identity", identity_json(&image)),
-        ("policy", obj(vec![("keepPreviousImages", Json::Num(image.policy.keep_previous_images as f64))])),
+        (
+            "policy",
+            obj(vec![(
+                "keepPreviousImages",
+                Json::Num(image.policy.keep_previous_images as f64),
+            )]),
+        ),
         ("compartments", compartment_json(&image)),
         ("ledger", ledger_json(&image)),
         ("claims", claims_json(&image)),
-        ("signature", signature_json(&image, app.config.trusted_pubkey.as_ref())),
-        ("path", Json::Str(app.state().image_path.as_ref().map(|p| p.display().to_string()).unwrap_or_default())),
+        (
+            "signature",
+            signature_json(&image, app.config.trusted_pubkey.as_ref()),
+        ),
+        (
+            "path",
+            Json::Str(
+                app.state()
+                    .image_path
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default(),
+            ),
+        ),
     ]))
 }
 
@@ -442,7 +484,13 @@ pub fn methods_json(app: &Daemon) -> Result<Json, ApiError> {
                     ("compartment", Json::Str(compartment.clone())),
                     ("name", Json::Str(f.name.clone())),
                     ("content", Json::Str(f.content.clone())),
-                    ("arity", parsed.as_ref().map(|e| Json::Num(e.arity() as f64)).unwrap_or(Json::Null)),
+                    (
+                        "arity",
+                        parsed
+                            .as_ref()
+                            .map(|e| Json::Num(e.arity() as f64))
+                            .unwrap_or(Json::Null),
+                    ),
                 ]));
             }
         }
@@ -468,8 +516,18 @@ pub fn state_json(app: &Daemon) -> Json {
     let image = state.store.as_ref().map(|s| s.base());
     let budget = state.budget;
     obj(vec![
-        ("workspace", Json::Str(app.config.workspace.display().to_string())),
-        ("imagePath", state.image_path.as_ref().map(|p| Json::Str(p.display().to_string())).unwrap_or(Json::Null)),
+        (
+            "workspace",
+            Json::Str(app.config.workspace.display().to_string()),
+        ),
+        (
+            "imagePath",
+            state
+                .image_path
+                .as_ref()
+                .map(|p| Json::Str(p.display().to_string()))
+                .unwrap_or(Json::Null),
+        ),
         ("imageLoaded", Json::Bool(image.is_some())),
         (
             "active",
@@ -478,10 +536,19 @@ pub fn state_json(app: &Daemon) -> Json {
                 crate::engine::state::Active::Branch(id) => Json::Str(id.clone()),
             },
         ),
-        ("branches", Json::Num(state.store.as_ref().map(|s| s.ids().len()).unwrap_or(0) as f64)),
+        (
+            "branches",
+            Json::Num(state.store.as_ref().map(|s| s.ids().len()).unwrap_or(0) as f64),
+        ),
         ("identity", image.map(identity_json).unwrap_or(Json::Null)),
-        ("methods", Json::Num(image.map(count_methods).unwrap_or(0) as f64)),
-        ("ledgerRecords", Json::Num(image.map(|i| i.ledger.len()).unwrap_or(0) as f64)),
+        (
+            "methods",
+            Json::Num(image.map(count_methods).unwrap_or(0) as f64),
+        ),
+        (
+            "ledgerRecords",
+            Json::Num(image.map(|i| i.ledger.len()).unwrap_or(0) as f64),
+        ),
         (
             "budget",
             obj(vec![
@@ -555,12 +622,26 @@ mod tests {
         let ws = temp_workspace("round");
         let app = app_in(&ws);
         let created = create(&app, &path_body("mind.mosaic")).unwrap();
-        assert_eq!(created.get("identity").and_then(|i| i.get("version")).and_then(Json::as_f64), Some(1.0));
+        assert_eq!(
+            created
+                .get("identity")
+                .and_then(|i| i.get("version"))
+                .and_then(Json::as_f64),
+            Some(1.0)
+        );
         let reopened = open(&app, &path_body("mind.mosaic")).unwrap();
-        assert_eq!(reopened.get("ledgerRecords").and_then(Json::as_f64), Some(1.0));
+        assert_eq!(
+            reopened.get("ledgerRecords").and_then(Json::as_f64),
+            Some(1.0)
+        );
         let full = image_json(&app).unwrap();
         assert!(full.get("compartments").is_some());
-        assert_eq!(full.get("ledger").and_then(Json::as_array).map(<[Json]>::len), Some(1));
+        assert_eq!(
+            full.get("ledger")
+                .and_then(Json::as_array)
+                .map(<[Json]>::len),
+            Some(1)
+        );
         std::fs::remove_dir_all(&ws).unwrap();
     }
 
@@ -578,7 +659,10 @@ mod tests {
         let ws = temp_workspace("exists");
         let app = app_in(&ws);
         create(&app, &path_body("m.mosaic")).unwrap();
-        assert_eq!(create(&app, &path_body("m.mosaic")).unwrap_err().status, 409);
+        assert_eq!(
+            create(&app, &path_body("m.mosaic")).unwrap_err().status,
+            409
+        );
         std::fs::remove_dir_all(&ws).unwrap();
     }
 
@@ -590,7 +674,10 @@ mod tests {
         std::fs::write(ws.join("bad.mosaic"), b"not an image").unwrap();
         assert!(open(&app, &path_body("bad.mosaic")).is_err());
         let state = app.state();
-        assert_eq!(state.image_path.as_deref(), Some(ws.join("good.mosaic").as_path()));
+        assert_eq!(
+            state.image_path.as_deref(),
+            Some(ws.join("good.mosaic").as_path())
+        );
         assert!(state.store.is_some());
         drop(state);
         std::fs::remove_dir_all(&ws).unwrap();
@@ -630,7 +717,13 @@ mod tests {
         create(&app, &path_body("m.mosaic")).unwrap();
         let result = verify(&app).unwrap();
         assert_eq!(result.get("pass").and_then(Json::as_bool), Some(true));
-        assert_eq!(result.get("routing").and_then(Json::as_array).map(<[Json]>::len), Some(4));
+        assert_eq!(
+            result
+                .get("routing")
+                .and_then(Json::as_array)
+                .map(<[Json]>::len),
+            Some(4)
+        );
         std::fs::remove_dir_all(&ws).unwrap();
     }
 
@@ -680,11 +773,20 @@ mod tests {
     fn state_summary_has_budget_and_identity() {
         let ws = temp_workspace("state");
         let app = app_in(&ws);
-        assert_eq!(state_json(&app).get("imageLoaded").and_then(Json::as_bool), Some(false));
+        assert_eq!(
+            state_json(&app).get("imageLoaded").and_then(Json::as_bool),
+            Some(false)
+        );
         create(&app, &path_body("m.mosaic")).unwrap();
         let state = state_json(&app);
         assert_eq!(state.get("imageLoaded").and_then(Json::as_bool), Some(true));
-        assert_eq!(state.get("budget").and_then(|b| b.get("availableMib")).and_then(Json::as_f64), Some(1984.0));
+        assert_eq!(
+            state
+                .get("budget")
+                .and_then(|b| b.get("availableMib"))
+                .and_then(Json::as_f64),
+            Some(1984.0)
+        );
         std::fs::remove_dir_all(&ws).unwrap();
     }
 }

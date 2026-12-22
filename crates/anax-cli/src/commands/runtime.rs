@@ -6,9 +6,9 @@
 
 use crate::engine;
 use crate::engine::state::EngineConfig;
+use anax_core::json::Json;
 use anyhow::Result;
 use std::collections::BTreeMap;
-use anax_core::json::Json;
 
 fn obj(pairs: Vec<(&str, Json)>) -> Json {
     Json::Obj(pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
@@ -112,12 +112,18 @@ pub fn env(
         "open" => (
             "/api/env/open",
             obj(vec![
-                ("envId", Json::Str(env_id.unwrap_or_else(|| "MiniGrid-Empty-5x5-v0".into()))),
+                (
+                    "envId",
+                    Json::Str(env_id.unwrap_or_else(|| "MiniGrid-Empty-5x5-v0".into())),
+                ),
                 ("mapSize", num(map_size.unwrap_or(32))),
                 ("seed", Json::Num(seed.unwrap_or(0xC0FFEE) as f64)),
             ]),
         ),
-        "step" => ("/api/env/step", obj(vec![("action", num(action.unwrap_or(2)))])),
+        "step" => (
+            "/api/env/step",
+            obj(vec![("action", num(action.unwrap_or(2)))]),
+        ),
         "close" => ("/api/env/close", Json::Null),
         other => anyhow::bail!("unknown env op {other} (open|step|close)"),
     };

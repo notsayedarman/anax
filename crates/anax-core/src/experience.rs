@@ -202,7 +202,10 @@ mod tests {
         assert_eq!(reports[0].before, 1.0);
         assert_eq!(reports[0].after, 1.0);
         let facets_after: usize = img.compartments.values().map(Vec::len).sum();
-        assert_eq!(facets_after, facets_before, "a correct method must not be duplicated");
+        assert_eq!(
+            facets_after, facets_before,
+            "a correct method must not be duplicated"
+        );
         assert!(
             img.compartments["methods/arity2"][0].verified,
             "the correct method must stay verified"

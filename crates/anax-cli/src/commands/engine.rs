@@ -3,13 +3,13 @@
 use crate::config;
 use crate::engine;
 use crate::engine::state::EngineConfig;
-use anyhow::{bail, Result};
+use anax_core::json::Json;
+use anyhow::{Result, bail};
 use owo_colors::OwoColorize;
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
-use anax_core::json::Json;
 
 /// Merge flags over the persisted config.
 pub fn resolve(
@@ -22,12 +22,14 @@ pub fn resolve(
     let trusted_pubkey = if config.trusted_pubkey.trim().is_empty() {
         None
     } else {
-        Some(anax_core::image::hash_from_hex(&config.trusted_pubkey).ok_or_else(|| {
-            anyhow::anyhow!(
-                "trusted_pubkey must be 64 hex characters: {}",
-                config.trusted_pubkey
-            )
-        })?)
+        Some(
+            anax_core::image::hash_from_hex(&config.trusted_pubkey).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "trusted_pubkey must be 64 hex characters: {}",
+                    config.trusted_pubkey
+                )
+            })?,
+        )
     };
     let engine = EngineConfig {
         workspace: workspace.unwrap_or(config.workspace),
@@ -190,7 +192,10 @@ pub fn status(engine: &EngineConfig, json: bool) -> Result<()> {
         let body = Json::Obj(
             [
                 ("running".to_string(), Json::Bool(health.is_some())),
-                ("socket".to_string(), Json::Str(engine.socket.display().to_string())),
+                (
+                    "socket".to_string(),
+                    Json::Str(engine.socket.display().to_string()),
+                ),
                 (
                     "pid".to_string(),
                     pid.map(|p| Json::Num(p as f64)).unwrap_or(Json::Null),
@@ -205,14 +210,41 @@ pub fn status(engine: &EngineConfig, json: bool) -> Result<()> {
     }
     let mut table = comfy_table::Table::new();
     table.set_header(vec!["field", "value"]);
-    table.add_row(vec!["engine", if health.is_some() { "running" } else { "stopped" }]);
+    table.add_row(vec![
+        "engine",
+        if health.is_some() {
+            "running"
+        } else {
+            "stopped"
+        },
+    ]);
     table.add_row(vec!["socket", &engine.socket.display().to_string()]);
-    table.add_row(vec!["pid", &pid.map(|p| p.to_string()).unwrap_or_else(|| "-".into())]);
+    table.add_row(vec![
+        "pid",
+        &pid.map(|p| p.to_string()).unwrap_or_else(|| "-".into()),
+    ]);
     table.add_row(vec!["workspace", &engine.workspace.display().to_string()]);
     if let Some(h) = &health {
-        table.add_row(vec!["image", if h.get("imageLoaded").and_then(Json::as_bool) == Some(true) { "loaded" } else { "none" }]);
-        table.add_row(vec!["env", if h.get("envRunning").and_then(Json::as_bool) == Some(true) { "running" } else { "idle" }]);
-        table.add_row(vec!["version", h.get("version").and_then(Json::as_str).unwrap_or("-")]);
+        table.add_row(vec![
+            "image",
+            if h.get("imageLoaded").and_then(Json::as_bool) == Some(true) {
+                "loaded"
+            } else {
+                "none"
+            },
+        ]);
+        table.add_row(vec![
+            "env",
+            if h.get("envRunning").and_then(Json::as_bool) == Some(true) {
+                "running"
+            } else {
+                "idle"
+            },
+        ]);
+        table.add_row(vec![
+            "version",
+            h.get("version").and_then(Json::as_str).unwrap_or("-"),
+        ]);
     }
     println!("{table}");
     Ok(())
@@ -231,7 +263,10 @@ pub fn health(engine: &EngineConfig, json: bool) -> Result<()> {
             ("envRunning", health.get("envRunning")),
             ("socket", health.get("socket")),
         ] {
-            println!("{key:<12} {}", value.map(|v| v.to_string()).unwrap_or_else(|| "-".into()));
+            println!(
+                "{key:<12} {}",
+                value.map(|v| v.to_string()).unwrap_or_else(|| "-".into())
+            );
         }
     }
     Ok(())
@@ -271,9 +306,8 @@ pub fn logs(follow: bool, lines: Option<usize>) -> Result<()> {
 pub fn events(engine: &EngineConfig) -> Result<()> {
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixStream;
-    let mut stream = UnixStream::connect(&engine.socket).map_err(|e| {
-        anyhow::anyhow!("engine not reachable on {}: {e}", engine.socket.display())
-    })?;
+    let mut stream = UnixStream::connect(&engine.socket)
+        .map_err(|e| anyhow::anyhow!("engine not reachable on {}: {e}", engine.socket.display()))?;
     stream.write_all(b"{\"method\":\"GET\",\"path\":\"/api/events\"}\n")?;
     stream.flush()?;
     let reader = BufReader::new(stream);

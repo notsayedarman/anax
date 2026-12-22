@@ -10,13 +10,13 @@
 use crate::config::{self, Config};
 use crate::engine;
 use crate::engine::state::EngineConfig;
-use anyhow::{anyhow, bail, Result};
+use anax_core::action::ActionClass;
+use anax_core::json::Json;
+use anyhow::{Result, anyhow, bail};
 use std::collections::BTreeMap;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use anax_core::action::ActionClass;
-use anax_core::json::Json;
 
 const SYSTEM: &str = "You are Anax's CLI agent. The Anax engine keeps learned methods, identity and evidence in a Mind Image; a local engine daemon exposes it over a Unix socket. Use runtime_call for engine operations (GET /api/health, /api/state, /api/image, /api/methods, /api/ledger, /api/branch, /api/resource; POST /api/ask, /api/assimilate, /api/image/create, /api/image/save, /api/image/verify, /api/branch, /api/resource/admit, ...). Use file tools only inside the workspace. Mutating calls are gated; explain briefly what you did and cite ledger numbers.";
 
@@ -25,7 +25,10 @@ fn obj(pairs: Vec<(&str, Json)>) -> Json {
 }
 
 fn msg(role: &str, content: &str) -> Json {
-    obj(vec![("role", Json::Str(role.into())), ("content", Json::Str(content.into()))])
+    obj(vec![
+        ("role", Json::Str(role.into())),
+        ("content", Json::Str(content.into())),
+    ])
 }
 
 fn clip(text: &str, max: usize) -> String {
@@ -39,7 +42,10 @@ fn sessions_dir() -> PathBuf {
 }
 
 fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    !id.is_empty()
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 fn session_path(dir: &Path, id: &str) -> Result<PathBuf> {
@@ -87,11 +93,17 @@ fn session_meta(dir: &Path, id: &str) -> Option<Json> {
 fn append_message(dir: &Path, id: &str, message: &Json) -> Result<()> {
     use std::io::Write as _;
     let path = session_path(dir, id)?;
-    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
     writeln!(
         file,
         "{}",
-        obj(vec![("type", Json::Str("message".into())), ("message", message.clone())])
+        obj(vec![
+            ("type", Json::Str("message".into())),
+            ("message", message.clone())
+        ])
     )?;
     Ok(())
 }
@@ -122,7 +134,9 @@ fn list_sessions(dir: &Path) -> Vec<(String, String, usize)> {
     };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
-        let Some(id) = name.strip_suffix(".jsonl") else { continue };
+        let Some(id) = name.strip_suffix(".jsonl") else {
+            continue;
+        };
         let count = std::fs::read_to_string(entry.path())
             .map(|t| t.lines().count().saturating_sub(1))
             .unwrap_or(0);
@@ -201,7 +215,10 @@ fn tool_defs() -> Vec<Json> {
                     "method",
                     obj(vec![
                         ("type", Json::Str("string".into())),
-                        ("enum", Json::Arr(vec![Json::Str("GET".into()), Json::Str("POST".into())])),
+                        (
+                            "enum",
+                            Json::Arr(vec![Json::Str("GET".into()), Json::Str("POST".into())]),
+                        ),
                     ]),
                 ),
                 ("path", str_prop()),
@@ -311,18 +328,27 @@ fn run_tool(name: &str, args: &Json, ctx: &ToolCtx) -> Result<String> {
     match name {
         "runtime_call" => {
             let method = args.get("method").and_then(Json::as_str).unwrap_or("GET");
-            let path = args.get("path").and_then(Json::as_str).unwrap_or("/api/health");
+            let path = args
+                .get("path")
+                .and_then(Json::as_str)
+                .unwrap_or("/api/health");
             let body = args.get("body").cloned().unwrap_or(Json::Null);
             engine::request(&ctx.engine.socket, method, path, &body)
                 .map(|v| v.to_string())
                 .map_err(anyhow::Error::msg)
         }
         "read_file" => {
-            let path = workspace_path(&ctx.workspace, args.get("path").and_then(Json::as_str).unwrap_or(""))?;
+            let path = workspace_path(
+                &ctx.workspace,
+                args.get("path").and_then(Json::as_str).unwrap_or(""),
+            )?;
             Ok(clip(&std::fs::read_to_string(path)?, 256 * 1024))
         }
         "list_files" => {
-            let root = workspace_path(&ctx.workspace, args.get("path").and_then(Json::as_str).unwrap_or("."))?;
+            let root = workspace_path(
+                &ctx.workspace,
+                args.get("path").and_then(Json::as_str).unwrap_or("."),
+            )?;
             let mut out = Vec::new();
             walk(&root, &ctx.workspace, &mut out, 500, &|_| true)?;
             Ok(out.join("\n"))
@@ -336,16 +362,25 @@ fn run_tool(name: &str, args: &Json, ctx: &ToolCtx) -> Result<String> {
             if pattern.is_empty() {
                 bail!("pattern is required");
             }
-            let root = workspace_path(&ctx.workspace, args.get("path").and_then(Json::as_str).unwrap_or("."))?;
+            let root = workspace_path(
+                &ctx.workspace,
+                args.get("path").and_then(Json::as_str).unwrap_or("."),
+            )?;
             let mut files = Vec::new();
             walk(&root, &ctx.workspace, &mut files, 5000, &|_| true)?;
             let mut hits = Vec::new();
             for file in files {
                 let path = ctx.workspace.join(&file);
-                if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(u64::MAX) > 512 * 1024 {
+                if std::fs::metadata(&path)
+                    .map(|m| m.len())
+                    .unwrap_or(u64::MAX)
+                    > 512 * 1024
+                {
                     continue;
                 }
-                let Ok(text) = std::fs::read_to_string(&path) else { continue };
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
                 for (i, line) in text.lines().enumerate() {
                     if line.to_lowercase().contains(&pattern) {
                         hits.push(format!("{file}:{}: {}", i + 1, clip(line, 200)));
@@ -358,10 +393,17 @@ fn run_tool(name: &str, args: &Json, ctx: &ToolCtx) -> Result<String> {
             Ok(hits.join("\n"))
         }
         "write_file" => {
-            let path = workspace_path(&ctx.workspace, args.get("path").and_then(Json::as_str).unwrap_or(""))?;
+            let path = workspace_path(
+                &ctx.workspace,
+                args.get("path").and_then(Json::as_str).unwrap_or(""),
+            )?;
             let content = args.get("content").and_then(Json::as_str).unwrap_or("");
             std::fs::write(&path, content)?;
-            Ok(format!("wrote {} bytes to {}", content.len(), path.display()))
+            Ok(format!(
+                "wrote {} bytes to {}",
+                content.len(),
+                path.display()
+            ))
         }
         "run_shell" => {
             let command = args.get("command").and_then(Json::as_str).unwrap_or("");
@@ -403,7 +445,12 @@ fn walk(
         if path.is_dir() {
             walk(&path, root, out, limit, keep)?;
         } else if keep(&path) {
-            out.push(path.strip_prefix(root).unwrap_or(&path).display().to_string());
+            out.push(
+                path.strip_prefix(root)
+                    .unwrap_or(&path)
+                    .display()
+                    .to_string(),
+            );
         }
         if out.len() >= limit {
             return Ok(());
@@ -520,9 +567,10 @@ fn complete_streaming(
         if let Some(tool_calls) = delta.get("tool_calls").and_then(Json::as_array) {
             for call in tool_calls {
                 let index = call.get("index").and_then(Json::as_f64).unwrap_or(0.0) as usize;
-                let entry = calls
-                    .entry(index)
-                    .or_insert((String::new(), String::new(), String::new()));
+                let entry =
+                    calls
+                        .entry(index)
+                        .or_insert((String::new(), String::new(), String::new()));
                 if let Some(id) = call.get("id").and_then(Json::as_str) {
                     entry.0 = id.to_string();
                 }
@@ -677,8 +725,8 @@ pub fn chat(args: &[String]) -> Result<()> {
                     dry_run,
                     yes,
                 };
-                let result = execute(name, &args_json, &ctx)
-                    .unwrap_or_else(|e| format!("error: {e}"));
+                let result =
+                    execute(name, &args_json, &ctx).unwrap_or_else(|e| format!("error: {e}"));
                 println!("   {}", clip(&result.replace('\n', " "), 300));
                 let tool_message = obj(vec![
                     ("role", Json::Str("tool".into())),
@@ -747,7 +795,10 @@ pub fn sessions(args: &[String]) -> Result<()> {
                 println!("[{role}] {content}");
                 if let Some(calls) = message.get("tool_calls").and_then(Json::as_array) {
                     for call in calls {
-                        println!("  -> {}", call.get("function").cloned().unwrap_or(Json::Null));
+                        println!(
+                            "  -> {}",
+                            call.get("function").cloned().unwrap_or(Json::Null)
+                        );
                     }
                 }
             }
@@ -802,14 +853,18 @@ mod tests {
     #[test]
     fn classes_follow_the_gate() {
         assert_eq!(classify("read_file", &Json::Null), ActionClass::Read);
-        assert_eq!(classify("write_file", &Json::Null), ActionClass::Irreversible);
+        assert_eq!(
+            classify("write_file", &Json::Null),
+            ActionClass::Irreversible
+        );
         let get = Json::parse(r#"{"method":"GET","path":"/api/state"}"#).unwrap();
         assert_eq!(classify("runtime_call", &get), ActionClass::Read);
         let post = Json::parse(r#"{"method":"POST","path":"/api/ask"}"#).unwrap();
         assert_eq!(classify("runtime_call", &post), ActionClass::Reversible);
         let open = Json::parse(r#"{"method":"POST","path":"/api/image/open"}"#).unwrap();
         assert_eq!(classify("runtime_call", &open), ActionClass::Irreversible);
-        let evict = Json::parse(r#"{"method":"POST","path":"/api/branch","body":{"op":"evict"}}"#).unwrap();
+        let evict =
+            Json::parse(r#"{"method":"POST","path":"/api/branch","body":{"op":"evict"}}"#).unwrap();
         assert_eq!(classify("runtime_call", &evict), ActionClass::Irreversible);
     }
 
@@ -913,7 +968,10 @@ mod tests {
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].get("id").and_then(Json::as_str), Some("call_1"));
         assert_eq!(
-            calls[0].get("function").and_then(|f| f.get("name")).and_then(Json::as_str),
+            calls[0]
+                .get("function")
+                .and_then(|f| f.get("name"))
+                .and_then(Json::as_str),
             Some("runtime_call")
         );
         let arguments = calls[0]
@@ -922,16 +980,27 @@ mod tests {
             .and_then(Json::as_str)
             .unwrap();
         let parsed = Json::parse(arguments).unwrap();
-        assert_eq!(parsed.get("path").and_then(Json::as_str), Some("/api/health"));
+        assert_eq!(
+            parsed.get("path").and_then(Json::as_str),
+            Some("/api/health")
+        );
         server.join().unwrap();
     }
 
     #[test]
     fn positional_skips_flag_values() {
-        let args: Vec<String> = ["--session", "ses_1", "--yes", "hello", "world", "--max-steps", "3"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
+        let args: Vec<String> = [
+            "--session",
+            "ses_1",
+            "--yes",
+            "hello",
+            "world",
+            "--max-steps",
+            "3",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
         assert_eq!(positional(&args), vec!["hello", "world"]);
     }
 }

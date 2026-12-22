@@ -51,7 +51,7 @@ pub fn prompt_for(task: &str, registry: &ToolRegistry) -> String {
         tools.push_str(&format!("- {name} ({class})\n"));
     }
     format!(
-        "You are the planner of Compact Mosaic.\nAvailable tools:\n{tools}\
+        "You are the planner of Anax.\nAvailable tools:\n{tools}\
          Reply with one call per line as `tool|input`. No prose.\nTask: {task}\nPlan:\n"
     )
 }

@@ -70,4 +70,3 @@ pub(crate) fn sense_cmd(args: &[String]) {
         std::process::exit(status.code().unwrap_or(1));
     }
 }
-

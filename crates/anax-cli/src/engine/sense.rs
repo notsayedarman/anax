@@ -88,7 +88,9 @@ pub fn sense(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
             .as_ref()
             .is_some_and(|p| p.extension().is_some_and(|e| e == ext))
     {
-        return Err(ApiError::bad_request(format!("speech output must be a .{ext} file")));
+        return Err(ApiError::bad_request(format!(
+            "speech output must be a .{ext} file"
+        )));
     }
     let output_text = output_path.as_ref().and_then(|p| p.to_str());
     let cmd = pool
@@ -117,9 +119,7 @@ pub fn sense(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
             .residency
             .admit(object.clone(), admitted_mib)
             .map_err(|e| {
-                ApiError::conflict(format!(
-                    "cannot admit {object} ({admitted_mib} MiB): {e:?}"
-                ))
+                ApiError::conflict(format!("cannot admit {object} ({admitted_mib} MiB): {e:?}"))
             })?;
         state
             .residency
@@ -160,7 +160,10 @@ pub fn sense(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
     }
     Ok(obj(vec![
         ("kind", Json::Str(format!("{kind:?}"))),
-        ("exitCode", Json::Num(measured.status.code().unwrap_or(-1) as f64)),
+        (
+            "exitCode",
+            Json::Num(measured.status.code().unwrap_or(-1) as f64),
+        ),
         ("stdout", Json::Str(clip(&measured.stdout))),
         ("stderr", Json::Str(clip(&measured.stderr))),
         ("wallMs", Json::Num(measured.wall.as_millis() as f64)),
@@ -201,8 +204,24 @@ mod tests {
     fn rejects_unknown_kind_and_missing_input() {
         let ws = temp_workspace("bad");
         let app = app_in(&ws);
-        assert_eq!(sense(&app, &body(vec![("kind", Json::Str("smell".into())), ("input", Json::Str("x".into()))])).unwrap_err().status, 400);
-        assert_eq!(sense(&app, &body(vec![("kind", Json::Str("text".into()))])).unwrap_err().status, 400);
+        assert_eq!(
+            sense(
+                &app,
+                &body(vec![
+                    ("kind", Json::Str("smell".into())),
+                    ("input", Json::Str("x".into()))
+                ])
+            )
+            .unwrap_err()
+            .status,
+            400
+        );
+        assert_eq!(
+            sense(&app, &body(vec![("kind", Json::Str("text".into()))]))
+                .unwrap_err()
+                .status,
+            400
+        );
         std::fs::remove_dir_all(&ws).unwrap();
     }
 
@@ -251,7 +270,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(reply.get("exitCode").and_then(Json::as_f64), Some(0.0));
-        assert!(!reply.get("stdout").and_then(Json::as_str).unwrap().is_empty());
+        assert!(
+            !reply
+                .get("stdout")
+                .and_then(Json::as_str)
+                .unwrap()
+                .is_empty()
+        );
         std::fs::remove_dir_all(&ws).unwrap();
     }
 }

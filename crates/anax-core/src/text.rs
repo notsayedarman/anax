@@ -304,7 +304,10 @@ pub fn assimilate_text(
     let (fit, held) = split_text(rows);
     let Some(method) = induce_text(&fit, max_ops) else {
         // Nothing was learned: the ledger records the miss; the image stores no noise.
-        image.append_ledger("assimilate.no_method", format!("dataset={dataset} text reason=no method"));
+        image.append_ledger(
+            "assimilate.no_method",
+            format!("dataset={dataset} text reason=no method"),
+        );
         return (false, 0.0);
     };
     let pass = if held.is_empty() {
@@ -437,7 +440,10 @@ mod tests {
         let nonsense = rows(&[("a", "zzz"), ("b", "qqq"), ("c", "vvv"), ("d", "www")]);
         let (ok2, _) = assimilate_text(&mut img2, "noise", &nonsense, 1);
         assert!(!ok2);
-        assert!(!img2.compartments.contains_key("quarantine"), "nothing learned must not become a facet");
+        assert!(
+            !img2.compartments.contains_key("quarantine"),
+            "nothing learned must not become a facet"
+        );
         assert_eq!(img2.ledger.len(), 1, "the miss is recorded in the ledger");
     }
 

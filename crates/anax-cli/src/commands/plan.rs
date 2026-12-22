@@ -82,7 +82,6 @@ pub(crate) fn plan_cmd(args: &[String]) {
     }
 }
 
-
 /// The planner's tool set: files under `base`, every call through the gate.
 fn tool_registry(base: &Path) -> anax_core::agent::ToolRegistry {
     use anax_core::action::ActionClass;
@@ -98,25 +97,33 @@ fn tool_registry(base: &Path) -> anax_core::agent::ToolRegistry {
     }
     {
         let b = base.to_path_buf();
-        reg.register(FnTool::new("note", ActionClass::Reversible, move |i: &str| {
-            use std::io::Write;
-            let p = sandbox_path(&b, "NOTES.txt")?;
-            let mut f = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&p)
-                .map_err(|e| format!("open {}: {e}", p.display()))?;
-            writeln!(f, "{i}").map_err(|e| e.to_string())?;
-            Ok(format!("noted: {i}"))
-        }));
+        reg.register(FnTool::new(
+            "note",
+            ActionClass::Reversible,
+            move |i: &str| {
+                use std::io::Write;
+                let p = sandbox_path(&b, "NOTES.txt")?;
+                let mut f = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&p)
+                    .map_err(|e| format!("open {}: {e}", p.display()))?;
+                writeln!(f, "{i}").map_err(|e| e.to_string())?;
+                Ok(format!("noted: {i}"))
+            },
+        ));
     }
     {
         let b = base.to_path_buf();
-        reg.register(FnTool::new("purge", ActionClass::Irreversible, move |i: &str| {
-            let p = sandbox_path(&b, i)?;
-            std::fs::remove_file(&p).map_err(|e| format!("purge {}: {e}", p.display()))?;
-            Ok(format!("purged {}", p.display()))
-        }));
+        reg.register(FnTool::new(
+            "purge",
+            ActionClass::Irreversible,
+            move |i: &str| {
+                let p = sandbox_path(&b, i)?;
+                std::fs::remove_file(&p).map_err(|e| format!("purge {}: {e}", p.display()))?;
+                Ok(format!("purged {}", p.display()))
+            },
+        ));
     }
     reg
 }

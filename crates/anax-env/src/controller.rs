@@ -78,7 +78,9 @@ impl Controller {
             .tasks
             .iter()
             .enumerate()
-            .filter(|(_, t)| !t.progress.is_empty() && self.clock - t.last_chosen > self.stale_after)
+            .filter(|(_, t)| {
+                !t.progress.is_empty() && self.clock - t.last_chosen > self.stale_after
+            })
             .max_by_key(|(_, t)| self.clock - t.last_chosen)
             .map(|(i, _)| i);
         let idx = stale.or_else(|| {
@@ -99,9 +101,10 @@ impl Controller {
         let mut best: Option<(&str, f32)> = None;
         for t in &self.tasks {
             if let Some(imp) = self.improvement(&t.name)
-                && best.map(|(_, b)| imp > b).unwrap_or(true) {
-                    best = Some((&t.name, imp));
-                }
+                && best.map(|(_, b)| imp > b).unwrap_or(true)
+            {
+                best = Some((&t.name, imp));
+            }
         }
         best.map(|(n, _)| n)
             .or_else(|| self.tasks.first().map(|t| t.name.as_str()))
@@ -186,6 +189,9 @@ mod revisit_tests {
                 revisited = true;
             }
         }
-        assert!(revisited, "a task ignored past the stale window must be revisited");
+        assert!(
+            revisited,
+            "a task ignored past the stale window must be revisited"
+        );
     }
 }

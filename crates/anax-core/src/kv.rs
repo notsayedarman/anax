@@ -63,16 +63,12 @@ fn decode(bytes: &[u8]) -> Option<KvBlock> {
     let mut pos = 16;
     let mut tokens = Vec::with_capacity(n);
     for _ in 0..n {
-        tokens.push(u32::from_le_bytes(
-            body.get(pos..pos + 4)?.try_into().ok()?,
-        ));
+        tokens.push(u32::from_le_bytes(body.get(pos..pos + 4)?.try_into().ok()?));
         pos += 4;
     }
     let mut values = Vec::with_capacity(nv);
     for _ in 0..nv {
-        values.push(f32::from_le_bytes(
-            body.get(pos..pos + 4)?.try_into().ok()?,
-        ));
+        values.push(f32::from_le_bytes(body.get(pos..pos + 4)?.try_into().ok()?));
         pos += 4;
     }
     Some(KvBlock { id, tokens, values })

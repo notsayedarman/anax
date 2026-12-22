@@ -75,10 +75,7 @@ impl BranchingKv {
 
     /// Fork `parent` into a fresh sequence with the parent's exact state.
     pub fn fork(&mut self, parent: &str, name: &str) -> bool {
-        if name == Self::ROOT
-            || self.branches.contains_key(name)
-            || self.next_seq >= self.max_seq
-        {
+        if name == Self::ROOT || self.branches.contains_key(name) || self.next_seq >= self.max_seq {
             return false;
         }
         let Some((parent_seq, parent_version)) =

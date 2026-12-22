@@ -133,9 +133,16 @@ fn branches_fork_snapshot_rollback_evict_and_budget() {
 
     // Real numbers into the real budget type: device total from the allocator,
     // resident bytes from the model plus live sequence state.
-    let total_mib = device_memory().iter().map(|d| d.total_mib()).max().unwrap_or(0);
+    let total_mib = device_memory()
+        .iter()
+        .map(|d| d.total_mib())
+        .max()
+        .unwrap_or(0);
     assert!(total_mib > 0, "a backend device must report memory");
-    let budget = VramBudget { total_mib, reserve_mib: 64 };
+    let budget = VramBudget {
+        total_mib,
+        reserve_mib: 64,
+    };
     let resident_mib = (kv.resident_bytes() / (1024 * 1024)) as u32;
     assert!(resident_mib > 0);
     assert!(

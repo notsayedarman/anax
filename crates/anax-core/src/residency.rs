@@ -305,7 +305,10 @@ impl ResidencyTable {
 
     /// Every placed object, sorted by name.
     pub fn objects(&self) -> Vec<(String, Residency)> {
-        self.objects.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+        self.objects
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect()
     }
 }
 
@@ -453,7 +456,11 @@ mod tests {
                 device_free_mib: 500
             }))
         );
-        assert_eq!(t.get("x").unwrap().replica, Replica::Host, "state unchanged");
+        assert_eq!(
+            t.get("x").unwrap().replica,
+            Replica::Host,
+            "state unchanged"
+        );
         assert_eq!(t.used_vram_mib(), 0);
         assert!(t.begin_transfer_to_device_with_free(&h, 1000).is_ok());
     }

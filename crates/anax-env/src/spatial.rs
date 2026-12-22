@@ -34,7 +34,7 @@ pub struct MapCell {
 
 /// Bounded, dense allocentric map. One record per cell; unknown cells keep
 /// `obj == 0`. Bounded by construction: the grid is fixed at `new`, and both
-/// dimensions are capped at [`MAX_DIM`] so a bad flag or a crafted image cannot
+/// dimensions are capped at [`SpatialMemory::MAX_DIM`] so a bad flag or a crafted image cannot
 /// request an unbounded allocation.
 #[derive(Debug, Clone)]
 pub struct SpatialMemory {
@@ -283,111 +283,109 @@ impl SpatialMemory {
         let lock_at = |p: (isize, isize)| locks.iter().position(|l| (l.0, l.1) == p);
         let box_at = |p: (isize, isize)| boxes.iter().position(|b| *b == p);
         // One rollout from (cell, dir, carried code, opened locks, revealed boxes).
-        let rollout =
-            |start: ((isize, isize), u8, u16, u64, u64), rng: &mut crate::Rng| -> f32 {
-                let ((mut x, mut y), mut dir, mut carried, mut opened, mut revealed) = start;
-                let mut gained: BTreeSet<(isize, isize)> = BTreeSet::new();
-                let mut score = 0.0f32;
-                for _ in 0..depth {
-                    if goal(x, y) {
-                        score += 10.0;
-                        break;
-                    }
-                    match rng.below(7) as u8 {
-                        0 => dir = (dir + 3) % 4,
-                        1 => dir = (dir + 1) % 4,
-                        2 => {
-                            let (fx, fy) = forward(dir);
-                            let n = (x + fx, y + fy);
-                            let Some(c) = self.cell(n.0, n.1) else { continue };
-                            match c.obj {
-                                OBJ_UNSEEN => {} // optimistic: free to enter
-                                OBJ_WALL => continue,
-                                OBJ_DOOR => {
-                                    if let Some(i) = lock_at(n) {
-                                        let bit = 1u64 << i;
-                                        if c.state == 2
-                                            && opened & bit == 0
-                                            && carried != c.color as u16 + 1
-                                        {
-                                            continue;
-                                        }
-                                        opened |= bit;
-                                    }
-                                }
-                                OBJ_BALL => {
-                                    let n2 = (n.0 + fx, n.1 + fy);
-                                    if !self
-                                        .cell(n2.0, n2.1)
-                                        .is_some_and(|c2| c2.obj == OBJ_BALL)
+        let rollout = |start: ((isize, isize), u8, u16, u64, u64), rng: &mut crate::Rng| -> f32 {
+            let ((mut x, mut y), mut dir, mut carried, mut opened, mut revealed) = start;
+            let mut gained: BTreeSet<(isize, isize)> = BTreeSet::new();
+            let mut score = 0.0f32;
+            for _ in 0..depth {
+                if goal(x, y) {
+                    score += 10.0;
+                    break;
+                }
+                match rng.below(7) as u8 {
+                    0 => dir = (dir + 3) % 4,
+                    1 => dir = (dir + 1) % 4,
+                    2 => {
+                        let (fx, fy) = forward(dir);
+                        let n = (x + fx, y + fy);
+                        let Some(c) = self.cell(n.0, n.1) else {
+                            continue;
+                        };
+                        match c.obj {
+                            OBJ_UNSEEN => {} // optimistic: free to enter
+                            OBJ_WALL => continue,
+                            OBJ_DOOR => {
+                                if let Some(i) = lock_at(n) {
+                                    let bit = 1u64 << i;
+                                    if c.state == 2
+                                        && opened & bit == 0
+                                        && carried != c.color as u16 + 1
                                     {
-                                        // optimistic push
-                                    } else {
+                                        continue;
+                                    }
+                                    opened |= bit;
+                                }
+                            }
+                            OBJ_BALL => {
+                                let n2 = (n.0 + fx, n.1 + fy);
+                                if !self.cell(n2.0, n2.1).is_some_and(|c2| c2.obj == OBJ_BALL) {
+                                    // optimistic push
+                                } else {
+                                    continue;
+                                }
+                            }
+                            OBJ_BOX => {
+                                if let Some(i) = box_at(n) {
+                                    let bit = 1u64 << i;
+                                    if revealed & bit == 0 {
+                                        revealed |= bit;
                                         continue;
                                     }
                                 }
-                                OBJ_BOX => {
-                                    if let Some(i) = box_at(n) {
-                                        let bit = 1u64 << i;
-                                        if revealed & bit == 0 {
-                                            revealed |= bit;
-                                            continue;
-                                        }
-                                    }
-                                }
-                                _ if !self.passable(n.0, n.1) => continue,
-                                _ => {}
                             }
-                            (x, y) = n;
-                            for dx in -2..=2isize {
-                                for dy in -2..=2isize {
-                                    let q = (x + dx, y + dy);
-                                    if !gained.contains(&q)
-                                        && self.cell(q.0, q.1).is_some_and(|c| c.obj == OBJ_UNSEEN)
-                                    {
-                                        gained.insert(q);
-                                        score += 1.0;
-                                    }
-                                }
-                            }
-                            score -= 0.2 * near(x, y);
+                            _ if !self.passable(n.0, n.1) => continue,
+                            _ => {}
                         }
-                        3 => {
-                            let (fx, fy) = forward(dir);
-                            if let Some(c) = self.cell(x + fx, y + fy) {
-                                if c.obj == OBJ_KEY && carried == 0 {
-                                    carried = c.color as u16 + 1;
-                                } else if c.obj == OBJ_BOX
-                                    && let Some(i) = box_at((x + fx, y + fy))
+                        (x, y) = n;
+                        for dx in -2..=2isize {
+                            for dy in -2..=2isize {
+                                let q = (x + dx, y + dy);
+                                if !gained.contains(&q)
+                                    && self.cell(q.0, q.1).is_some_and(|c| c.obj == OBJ_UNSEEN)
                                 {
-                                    revealed |= 1u64 << i;
+                                    gained.insert(q);
+                                    score += 1.0;
                                 }
                             }
                         }
-                        4 => carried = 0,
-                        5 => {
-                            let (fx, fy) = forward(dir);
-                            let n = (x + fx, y + fy);
-                            if let Some(c) = self.cell(n.0, n.1) {
-                                if c.obj == OBJ_DOOR {
-                                    if let Some(i) = lock_at(n) {
-                                        let bit = 1u64 << i;
-                                        if c.state == 2 && carried == c.color as u16 + 1 {
-                                            opened |= bit;
-                                        }
-                                    }
-                                } else if c.obj == OBJ_BOX
-                                    && let Some(i) = box_at(n)
-                                {
-                                    revealed |= 1u64 << i;
-                                }
-                            }
-                        }
-                        _ => {}
+                        score -= 0.2 * near(x, y);
                     }
+                    3 => {
+                        let (fx, fy) = forward(dir);
+                        if let Some(c) = self.cell(x + fx, y + fy) {
+                            if c.obj == OBJ_KEY && carried == 0 {
+                                carried = c.color as u16 + 1;
+                            } else if c.obj == OBJ_BOX
+                                && let Some(i) = box_at((x + fx, y + fy))
+                            {
+                                revealed |= 1u64 << i;
+                            }
+                        }
+                    }
+                    4 => carried = 0,
+                    5 => {
+                        let (fx, fy) = forward(dir);
+                        let n = (x + fx, y + fy);
+                        if let Some(c) = self.cell(n.0, n.1) {
+                            if c.obj == OBJ_DOOR {
+                                if let Some(i) = lock_at(n) {
+                                    let bit = 1u64 << i;
+                                    if c.state == 2 && carried == c.color as u16 + 1 {
+                                        opened |= bit;
+                                    }
+                                }
+                            } else if c.obj == OBJ_BOX
+                                && let Some(i) = box_at(n)
+                            {
+                                revealed |= 1u64 << i;
+                            }
+                        }
+                    }
+                    _ => {}
                 }
-                score
-            };
+            }
+            score
+        };
         let start = (
             self.pos,
             self.dir,
@@ -600,7 +598,11 @@ impl SpatialMemory {
                 Some("size") if p.len() == 3 => {
                     let w = num(p[1])?;
                     let h = num(p[2])?;
-                    if w == 0 || h == 0 || w > SpatialMemory::MAX_DIM as u64 || h > SpatialMemory::MAX_DIM as u64 {
+                    if w == 0
+                        || h == 0
+                        || w > SpatialMemory::MAX_DIM as u64
+                        || h > SpatialMemory::MAX_DIM as u64
+                    {
                         return Err(format!(
                             "map size out of range: {w}x{h} (max {})",
                             SpatialMemory::MAX_DIM
@@ -914,7 +916,9 @@ mod tests {
             assert!(a < 3, "only turn/move actions: {a}");
         }
         // Without a known mission target it explores: frontier cells are targets.
-        let a = m.mcts_action(&|_, _, _| false, None, &mut rng, 30, 10).unwrap();
+        let a = m
+            .mcts_action(&|_, _, _| false, None, &mut rng, 30, 10)
+            .unwrap();
         assert!(a < 3);
     }
 
@@ -925,10 +929,7 @@ mod tests {
         put(&mut img, 3, 5, OBJ_LAVA, 0); // right in front of the agent at (5,5)
         m.observe(0, (5, 5), &img, 7, 7, 3);
         assert_eq!(m.cell(6, 5).unwrap().obj, OBJ_LAVA);
-        assert!(
-            !m.passable(6, 5),
-            "a path must never route through lava"
-        );
+        assert!(!m.passable(6, 5), "a path must never route through lava");
     }
 
     #[test]
@@ -998,7 +999,11 @@ mod tests {
             }
         }
         assert!(best >= 2, "two overlapping views leave a ragged edge");
-        assert_eq!(gain(end), best, "chosen frontier has maximum information gain");
+        assert_eq!(
+            gain(end),
+            best,
+            "chosen frontier has maximum information gain"
+        );
     }
 
     #[test]
@@ -1254,8 +1259,10 @@ mod hardening_tests {
         assert!(SpatialMemory::decode("spatial v1\nsize 4 4\npose 9 0 0\n").is_err());
         assert!(SpatialMemory::decode("spatial v1\nsize 4 4\npose 0 0 7\n").is_err());
         assert!(
-            SpatialMemory::decode("spatial v1\nsize 4 4\npose 0 0 0\nmeta 0 0\ncell 0 0 200 0 0 1\n")
-                .is_err()
+            SpatialMemory::decode(
+                "spatial v1\nsize 4 4\npose 0 0 0\nmeta 0 0\ncell 0 0 200 0 0 1\n"
+            )
+            .is_err()
         );
         assert!(
             SpatialMemory::decode("spatial v1\nsize 4 4\npose 0 0 0\nmeta 0 0\ncell 0 0 4 0 9 1\n")
@@ -1307,7 +1314,12 @@ mod fuzz_lite {
             let mut text = base.clone();
             match next() % 3 {
                 0 => text.push_str(&format!("\ncell {} {} 1 0 0 1", next() % 20, next() % 20)),
-                1 => text.push_str(&format!("\npose {} {} {}", next() % 20, next() % 20, next() % 8)),
+                1 => text.push_str(&format!(
+                    "\npose {} {} {}",
+                    next() % 20,
+                    next() % 20,
+                    next() % 8
+                )),
                 _ => {
                     let i = (next() as usize) % text.len();
                     text.replace_range(i..i + 1, "9");

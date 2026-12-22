@@ -130,7 +130,6 @@ pub(crate) fn measure_cmd(args: &[String]) {
     }
 }
 
-
 /// List GGUF models in a directory as a table or JSON.
 pub(crate) fn list_models(dir: &std::path::Path, json: bool) {
     use anax_core::json::Json;

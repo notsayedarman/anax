@@ -185,7 +185,14 @@ fn descriptor_state(
     }
 }
 
-fn discover_nn(env_id: &str, episodes: usize, max_steps: usize, k: usize, seed: u64, descriptor: &str) {
+fn discover_nn(
+    env_id: &str,
+    episodes: usize,
+    max_steps: usize,
+    k: usize,
+    seed: u64,
+    descriptor: &str,
+) {
     use anax_env::MiniGrid;
     use anax_env::spatial::SpatialMemory;
     use anax_env::world_model::NearestNeighborDiscovery;
@@ -233,7 +240,14 @@ fn discover_nn(env_id: &str, episodes: usize, max_steps: usize, k: usize, seed: 
     );
 }
 
-fn discover_hybrid(env_id: &str, episodes: usize, max_steps: usize, k: usize, seed: u64, descriptor: &str) {
+fn discover_hybrid(
+    env_id: &str,
+    episodes: usize,
+    max_steps: usize,
+    k: usize,
+    seed: u64,
+    descriptor: &str,
+) {
     use anax_env::MiniGrid;
     use anax_env::spatial::SpatialMemory;
     use anax_env::world_model::HybridDiscovery;
@@ -292,7 +306,9 @@ fn ratio(c: u64, n: u64) -> Option<f32> {
 }
 
 pub(crate) fn methods_cmd(args: &[String]) {
-    use anax_env::world_model::{TransitionRuleMemory, NearestNeighborModel, WorldModel, desc_hash};
+    use anax_env::world_model::{
+        NearestNeighborModel, TransitionRuleMemory, WorldModel, desc_hash,
+    };
     use anax_env::{MiniGrid, Rng};
 
     let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-DoorKey-5x5-v0");
@@ -504,7 +520,11 @@ pub(crate) fn learn_cmd(args: &[String]) {
         }
         let dist = |i: usize| -> f32 {
             let (bx, by) = (state[i], state[i + 1]);
-            if bx == 255 { 6.0 } else { (bx as f32 - 3.0).abs() + (by as f32 - 3.0).abs() }
+            if bx == 255 {
+                6.0
+            } else {
+                (bx as f32 - 3.0).abs() + (by as f32 - 3.0).abs()
+            }
         };
         -shaping * (dist(1) + dist(4) + dist(7))
     };
@@ -559,7 +579,11 @@ pub(crate) fn learn_cmd(args: &[String]) {
                     .map(|p| p.len() as f32)
                     .unwrap_or(0.0)
             };
-            let phi = if map_shaping { map_potential(&smem) } else { potential(&state) };
+            let phi = if map_shaping {
+                map_potential(&smem)
+            } else {
+                potential(&state)
+            };
             let s = desc_hash(&state);
             let feats = features(&state);
             let explore = (rng.next_u64() as f64) / (u64::MAX as f64) < epsilon;
@@ -603,10 +627,22 @@ pub(crate) fn learn_cmd(args: &[String]) {
             if pg {
                 trajectory.push((feats.clone(), a, shaped + bonus));
             } else if use_rmax {
-                rmax.observe(s, a, if step.done { s } else { next_hash }, step.reward, step.done);
+                rmax.observe(
+                    s,
+                    a,
+                    if step.done { s } else { next_hash },
+                    step.reward,
+                    step.done,
+                );
             } else if linear {
                 let next_feats = features(&next);
-                lq.update(&feats, a, shaped + bonus, next_state.map(|_| next_feats.as_slice()), ACTIONS);
+                lq.update(
+                    &feats,
+                    a,
+                    shaped + bonus,
+                    next_state.map(|_| next_feats.as_slice()),
+                    ACTIONS,
+                );
             } else {
                 q.update(s, a, shaped + bonus, next_state, ACTIONS);
             }
@@ -643,7 +679,11 @@ pub(crate) fn learn_cmd(args: &[String]) {
         }
     }
     env.close().ok();
-    let q_entries = if use_rmax { rmax.known_pairs() } else { q.len() };
+    let q_entries = if use_rmax {
+        rmax.known_pairs()
+    } else {
+        q.len()
+    };
     println!(
         "episodes={episodes} q_entries={} successes={successes} success_rate={:.3}",
         q_entries,
@@ -771,14 +811,18 @@ pub(crate) fn learn_multi_cmd(args: &[String]) {
 }
 
 pub(crate) fn learn_options_cmd(args: &[String]) {
-    use anax_env::options::{bfs_first_step, parse_objects, GO_DOOR, GO_GOAL, GO_KEY, OPTIONS};
+    use anax_env::options::{GO_DOOR, GO_GOAL, GO_KEY, OPTIONS, bfs_first_step, parse_objects};
     use anax_env::qlearning::QTable;
     use anax_env::world_model::{desc_hash, object_descriptor};
     use anax_env::{LearningProgress, MiniGrid, Rng};
 
     let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-DoorKey-5x5-v0");
-    let episodes: usize = flag(args, "--episodes").and_then(|v| v.parse().ok()).unwrap_or(300);
-    let epsilon: f64 = flag(args, "--epsilon").and_then(|v| v.parse().ok()).unwrap_or(0.2);
+    let episodes: usize = flag(args, "--episodes")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(300);
+    let epsilon: f64 = flag(args, "--epsilon")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.2);
     let gamma: f32 = 0.95;
     let max_option_steps = 20usize;
     let trace = args.iter().any(|a| a == "--trace");
@@ -813,7 +857,9 @@ pub(crate) fn learn_options_cmd(args: &[String]) {
         });
         if trace && ep == 0 {
             for y in 0..7 {
-                let row: String = (0..7).map(|x| format!("{:2} ", obs.image[(y * 7 + x) * 3])).collect();
+                let row: String = (0..7)
+                    .map(|x| format!("{:2} ", obs.image[(y * 7 + x) * 3]))
+                    .collect();
                 eprintln!("grid {row}");
             }
         }
@@ -830,14 +876,17 @@ pub(crate) fn learn_options_cmd(args: &[String]) {
                 // would starve the door and goal options.
                 let best = q.best_action(s, OPTIONS);
                 let bestv = q.value(s, best);
-                let tied: Vec<u8> = (0..OPTIONS as u8).filter(|a| (q.value(s, *a) - bestv).abs() < 1e-6).collect();
+                let tied: Vec<u8> = (0..OPTIONS as u8)
+                    .filter(|a| (q.value(s, *a) - bestv).abs() < 1e-6)
+                    .collect();
                 tied[rng.below(tied.len())]
             };
             let mut disc_return = 0.0f32;
             let mut discount = 1.0f32;
             let mut done = false;
             for _ in 0..max_option_steps {
-                let view = parse_objects(&object_descriptor(obs.direction, &obs.image, 7, 7, 3)).unwrap();
+                let view =
+                    parse_objects(&object_descriptor(obs.direction, &obs.image, 7, 7, 3)).unwrap();
                 let a = match o {
                     GO_KEY => match view.key {
                         Some((dx, dy)) if dx.abs() + dy.abs() <= 1 => 3, // pickup
@@ -867,11 +916,18 @@ pub(crate) fn learn_options_cmd(args: &[String]) {
                     success = true;
                 }
                 done = step.done;
-                let view2 = parse_objects(&object_descriptor(obs.direction, &obs.image, 7, 7, 3)).unwrap();
+                let view2 =
+                    parse_objects(&object_descriptor(obs.direction, &obs.image, 7, 7, 3)).unwrap();
                 let terminated = match o {
                     GO_KEY => view2.key.is_none(), // end only when picked up (or lost)
-                    GO_DOOR => view2.door.map(|(x, y)| x.abs() + y.abs() <= 1 && view2.door_state == 0).unwrap_or(true),
-                    GO_GOAL => view2.goal.map(|(x, y)| x.abs() + y.abs() <= 1).unwrap_or(true),
+                    GO_DOOR => view2
+                        .door
+                        .map(|(x, y)| x.abs() + y.abs() <= 1 && view2.door_state == 0)
+                        .unwrap_or(true),
+                    GO_GOAL => view2
+                        .goal
+                        .map(|(x, y)| x.abs() + y.abs() <= 1)
+                        .unwrap_or(true),
                     _ => true,
                 };
                 if done || terminated || total_steps >= max_episode_steps {
@@ -896,7 +952,11 @@ pub(crate) fn learn_options_cmd(args: &[String]) {
         progress.push(if success { 1.0 } else { 0.0 });
     }
     env.close().ok();
-    println!("episodes={episodes} q_entries={} successes={successes} success_rate={:.3}", q.len(), successes as f32 / episodes as f32);
+    println!(
+        "episodes={episodes} q_entries={} successes={successes} success_rate={:.3}",
+        q.len(),
+        successes as f32 / episodes as f32
+    );
     println!("success_windows(50)={:?}", progress.windows());
 }
 
@@ -937,7 +997,9 @@ pub(crate) fn map_cmd(args: &[String]) {
     let outcome = agent_loop::run(&mut env, &mut policy, episodes, max_steps, seed);
     env.0.close().ok();
     for (ep, (success, steps, known, seen)) in policy.log.iter().enumerate() {
-        println!("episode {ep}: success={success} steps={steps} known_cells={known} target_seen={seen}");
+        println!(
+            "episode {ep}: success={success} steps={steps} known_cells={known} target_seen={seen}"
+        );
     }
     if show {
         render_map(&policy.mem);
@@ -1081,7 +1143,8 @@ impl anax_core::agent_loop::Policy<MiniGridEnv> for MapPolicy {
             self.start_y = obs.pos.1 as isize;
             self.pickup = anax_env::options::mission_target(&obs.mission);
         }
-        self.mem.observe(obs.direction, obs.pos, &obs.image, 7, 7, 3);
+        self.mem
+            .observe(obs.direction, obs.pos, &obs.image, 7, 7, 3);
         if self.mem.known() == self.last_known {
             self.idle += 1;
         } else {
@@ -1220,7 +1283,8 @@ impl anax_core::agent_loop::Policy<MiniGridEnv> for MapPolicy {
                         if self.moved_keys.len() >= 16 {
                             self.moved_keys.remove(0);
                         }
-                        self.moved_keys.push((self.mem.pos().0 + fx, self.mem.pos().1 + fy));
+                        self.moved_keys
+                            .push((self.mem.pos().0 + fx, self.mem.pos().1 + fy));
                     }
                     self.drop_pending = false;
                     self.drop_avoid = false;
@@ -1289,16 +1353,14 @@ impl anax_core::agent_loop::Policy<MiniGridEnv> for MapPolicy {
                             match go_adjacent(&self.mem, &|_, _, c| c.obj == OBJ_BOX, 5) {
                                 Some(a) => a,
                                 None => {
-                                    match go_adjacent(
-                                        &self.mem,
-                                        &|_, _, c| c.obj == OBJ_BALL,
-                                        3,
-                                    ) {
+                                    match go_adjacent(&self.mem, &|_, _, c| c.obj == OBJ_BALL, 3) {
                                         Some(a) => {
                                             want = Some(OBJ_BALL);
                                             a
                                         }
-                                        None => explore(&self.mem, &mut self.rng, self.frontier_gain),
+                                        None => {
+                                            explore(&self.mem, &mut self.rng, self.frontier_gain)
+                                        }
                                     }
                                 }
                             }
@@ -1334,16 +1396,13 @@ impl anax_core::agent_loop::Policy<MiniGridEnv> for MapPolicy {
         // choose instead of a random action.
         if self.idle > 20 {
             self.idle = 0;
-            if let Some(a) =
-                self.mem
-                    .mcts_action(
-                        &|_, _, c| is_target(c),
-                        key_color,
-                        &mut self.rng,
-                        self.rollouts,
-                        self.depth,
-                    )
-            {
+            if let Some(a) = self.mem.mcts_action(
+                &|_, _, c| is_target(c),
+                key_color,
+                &mut self.rng,
+                self.rollouts,
+                self.depth,
+            ) {
                 action = a;
                 why = "mcts";
             }
@@ -1379,7 +1438,10 @@ impl anax_core::agent_loop::Policy<MiniGridEnv> for MapPolicy {
             // the pre-step position. A ball there cannot be entered.
             let (fx, fy) = anax_env::spatial::forward(obs.direction);
             let front = (self.mem.pos().0 + fx, self.mem.pos().1 + fy);
-            if self.mem.cell(front.0, front.1).is_some_and(|c| c.obj == OBJ_BALL)
+            if self
+                .mem
+                .cell(front.0, front.1)
+                .is_some_and(|c| c.obj == OBJ_BALL)
                 && !self.moved_balls.contains(&front)
             {
                 self.relocate = Some(front);
@@ -1387,7 +1449,8 @@ impl anax_core::agent_loop::Policy<MiniGridEnv> for MapPolicy {
         }
         if done {
             // The terminal frame is part of the episode: remember it too.
-            self.mem.observe(obs.direction, obs.pos, &obs.image, 7, 7, 3);
+            self.mem
+                .observe(obs.direction, obs.pos, &obs.image, 7, 7, 3);
             self.log
                 .push((reward > 0.0, self.steps, self.mem.known(), self.saw_target));
         }
@@ -1476,11 +1539,10 @@ fn door_explore(
             .path_to_where(&|x, y, c| {
                 c.obj == OBJ_DOOR
                     && c.state <= 1
-                    && [(1, 0), (-1, 0), (0, 1), (0, -1)]
-                        .iter()
-                        .any(|(dx, dy)| {
-                            mem.cell(x + dx, y + dy).is_some_and(|n| n.obj == OBJ_UNSEEN)
-                        })
+                    && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(dx, dy)| {
+                        mem.cell(x + dx, y + dy)
+                            .is_some_and(|n| n.obj == OBJ_UNSEEN)
+                    })
             })
             .and_then(|p| p.last().copied());
     }
@@ -1496,9 +1558,7 @@ fn door_explore(
                 let unknown: Vec<(isize, isize)> = [(1, 0), (-1, 0), (0, 1), (0, -1)]
                     .iter()
                     .map(|(dx, dy)| (x + dx, y + dy))
-                    .filter(|(nx, ny)| {
-                        mem.cell(*nx, *ny).is_some_and(|c| c.obj == OBJ_UNSEEN)
-                    })
+                    .filter(|(nx, ny)| mem.cell(*nx, *ny).is_some_and(|c| c.obj == OBJ_UNSEEN))
                     .collect();
                 if unknown.is_empty() {
                     Some(rng.below(7) as u8)
@@ -1623,8 +1683,8 @@ fn locked_door(mem: &anax_env::spatial::SpatialMemory, key_color: Option<u8>) ->
             let has_key = mem
                 .nearest_where(&|k| k.obj == OBJ_KEY && k.color == c.color)
                 .is_some();
-            let d = (x - mem.pos().0).abs() + (y - mem.pos().1).abs()
-                + if has_key { 0 } else { 1000 };
+            let d =
+                (x - mem.pos().0).abs() + (y - mem.pos().1).abs() + if has_key { 0 } else { 1000 };
             if best.map(|(_, bd)| d < bd).unwrap_or(true) {
                 best = Some((c.color, d));
             }
@@ -1668,7 +1728,13 @@ fn render_map(mem: &anax_env::spatial::SpatialMemory) {
                 match mem.cell(x, y).unwrap().obj {
                     OBJ_UNSEEN => ' ',
                     OBJ_WALL => '#',
-                    OBJ_DOOR => if mem.cell(x, y).unwrap().state == 0 { 'd' } else { 'D' },
+                    OBJ_DOOR => {
+                        if mem.cell(x, y).unwrap().state == 0 {
+                            'd'
+                        } else {
+                            'D'
+                        }
+                    }
                     OBJ_KEY => 'K',
                     OBJ_BOX => 'B',
                     OBJ_BALL => 'o',
@@ -1684,20 +1750,18 @@ fn render_map(mem: &anax_env::spatial::SpatialMemory) {
 }
 
 /// Latest minigrid/map facet in a compartment, decoded.
-fn load_map(
-    image: &std::path::Path,
-    compartment: &str,
-) -> anax_env::spatial::SpatialMemory {
+fn load_map(image: &std::path::Path, compartment: &str) -> anax_env::spatial::SpatialMemory {
     use anax_core::image::MindImage;
     use anax_env::spatial::SpatialMemory;
     let img = MindImage::load(image).unwrap_or_else(|e| {
         eprintln!("load {}: {e}", image.display());
         std::process::exit(1)
     });
-    let facet = img
-        .compartments
-        .get(compartment)
-        .and_then(|fs| fs.iter().filter(|f| f.name == "minigrid/map").max_by_key(|f| f.id));
+    let facet = img.compartments.get(compartment).and_then(|fs| {
+        fs.iter()
+            .filter(|f| f.name == "minigrid/map")
+            .max_by_key(|f| f.id)
+    });
     let facet = match facet {
         Some(f) => f,
         None => {
@@ -1738,7 +1802,9 @@ pub(crate) fn map_image_cmd(args: &[String]) {
     let image = match flag(args, "--image") {
         Some(p) => Path::new(p).to_path_buf(),
         None => {
-            eprintln!("usage: map-image save|load --image PATH [--compartment C] [--env-id ID] [--seed N] [--map-size N] [--max-steps N]");
+            eprintln!(
+                "usage: map-image save|load --image PATH [--compartment C] [--env-id ID] [--seed N] [--map-size N] [--max-steps N]"
+            );
             std::process::exit(2);
         }
     };
@@ -1746,9 +1812,15 @@ pub(crate) fn map_image_cmd(args: &[String]) {
     match args.first().map(String::as_str) {
         Some("save") => {
             let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-Empty-5x5-v0");
-            let seed: u64 = flag(args, "--seed").and_then(|v| v.parse().ok()).unwrap_or(0xC0FFEE);
-            let size: usize = flag(args, "--map-size").and_then(|v| v.parse().ok()).unwrap_or(32);
-            let max_steps: usize = flag(args, "--max-steps").and_then(|v| v.parse().ok()).unwrap_or(300);
+            let seed: u64 = flag(args, "--seed")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0xC0FFEE);
+            let size: usize = flag(args, "--map-size")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(32);
+            let max_steps: usize = flag(args, "--max-steps")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(300);
             let mut env = MiniGridEnv(MiniGrid::launch(env_id).unwrap_or_else(|e| {
                 eprintln!("launch {env_id}: {e}");
                 std::process::exit(1)
@@ -1779,27 +1851,42 @@ pub(crate) fn map_image_cmd(args: &[String]) {
             );
             img.append_ledger(
                 "spatial.save",
-                format!("env={env_id} seed={seed} success={success} steps={steps} {}", map_signature(mem)),
+                format!(
+                    "env={env_id} seed={seed} success={success} steps={steps} {}",
+                    map_signature(mem)
+                ),
             );
             img.save_atomic(&image).unwrap_or_else(|e| {
                 eprintln!("save {}: {e}", image.display());
                 std::process::exit(1)
             });
-            println!("saved minigrid/map to {} compartment={compartment}", image.display());
+            println!(
+                "saved minigrid/map to {} compartment={compartment}",
+                image.display()
+            );
             println!("{}", map_signature(mem));
         }
         Some("load") => {
             let mem = load_map(&image, compartment);
-            println!("loaded minigrid/map from {} compartment={compartment}", image.display());
+            println!(
+                "loaded minigrid/map from {} compartment={compartment}",
+                image.display()
+            );
             println!("{}", map_signature(&mem));
         }
         Some("resume") => {
             // Load the persisted map, then keep acting from it in a fresh
             // process: the Mind Image is the agent's memory across restarts.
             let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-Empty-5x5-v0");
-            let seed: u64 = flag(args, "--seed").and_then(|v| v.parse().ok()).unwrap_or(0xC0FFEE);
-            let size: usize = flag(args, "--map-size").and_then(|v| v.parse().ok()).unwrap_or(32);
-            let max_steps: usize = flag(args, "--max-steps").and_then(|v| v.parse().ok()).unwrap_or(300);
+            let seed: u64 = flag(args, "--seed")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0xC0FFEE);
+            let size: usize = flag(args, "--map-size")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(32);
+            let max_steps: usize = flag(args, "--max-steps")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(300);
             let start = load_map(&image, compartment);
             let known_before = start.known();
             let mut env = MiniGridEnv(MiniGrid::launch(env_id).unwrap_or_else(|e| {
@@ -1818,7 +1905,9 @@ pub(crate) fn map_image_cmd(args: &[String]) {
             );
         }
         _ => {
-            eprintln!("usage: map-image save|load --image PATH [--compartment C] [--env-id ID] [--seed N] [--map-size N] [--max-steps N]");
+            eprintln!(
+                "usage: map-image save|load --image PATH [--compartment C] [--env-id ID] [--seed N] [--map-size N] [--max-steps N]"
+            );
             std::process::exit(2);
         }
     }

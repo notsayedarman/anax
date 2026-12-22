@@ -26,7 +26,10 @@ pub struct JsonError {
 
 impl JsonError {
     fn at(message: impl Into<String>, offset: usize) -> Self {
-        JsonError { message: message.into(), offset }
+        JsonError {
+            message: message.into(),
+            offset,
+        }
     }
 }
 
@@ -114,7 +117,10 @@ impl<'a> Parser<'a> {
             self.pos += 1;
             Ok(())
         } else {
-            Err(JsonError::at(format!("expected '{}'", byte as char), self.pos))
+            Err(JsonError::at(
+                format!("expected '{}'", byte as char),
+                self.pos,
+            ))
         }
     }
 
@@ -131,7 +137,10 @@ impl<'a> Parser<'a> {
             Some(b'f') => self.literal("false", Json::Bool(false)),
             Some(b'n') => self.literal("null", Json::Null),
             Some(b'-' | b'0'..=b'9') => self.number(),
-            Some(other) => Err(JsonError::at(format!("unexpected byte {other:#04x}"), self.pos)),
+            Some(other) => Err(JsonError::at(
+                format!("unexpected byte {other:#04x}"),
+                self.pos,
+            )),
             None => Err(JsonError::at("unexpected end of input", self.pos)),
         }
     }
@@ -211,7 +220,9 @@ impl<'a> Parser<'a> {
                 b'\\' => {
                     out.push_str(&self.src[segment..self.pos]);
                     self.pos += 1;
-                    let escaped = self.peek().ok_or_else(|| JsonError::at("unterminated escape", self.pos))?;
+                    let escaped = self
+                        .peek()
+                        .ok_or_else(|| JsonError::at("unterminated escape", self.pos))?;
                     self.pos += 1;
                     match escaped {
                         b'"' => out.push('"'),
@@ -253,14 +264,12 @@ impl<'a> Parser<'a> {
                             return Err(JsonError::at(
                                 format!("bad escape \\{}", other as char),
                                 self.pos - 1,
-                            ))
+                            ));
                         }
                     }
                     segment = self.pos;
                 }
-                0x00..=0x1f => {
-                    return Err(JsonError::at("control character in string", self.pos))
-                }
+                0x00..=0x1f => return Err(JsonError::at("control character in string", self.pos)),
                 _ => self.pos += 1,
             }
         }
@@ -358,7 +367,9 @@ impl Json {
             Json::Null => out.push_str("null"),
             Json::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
             Json::Num(n) if !n.is_finite() => out.push_str("null"),
-            Json::Num(n) if n.fract() == 0.0 && n.abs() < 1e15 && !(*n == 0.0 && n.is_sign_negative()) => {
+            Json::Num(n)
+                if n.fract() == 0.0 && n.abs() < 1e15 && !(*n == 0.0 && n.is_sign_negative()) =>
+            {
                 out.push_str(&format!("{}", *n as i64))
             }
             Json::Num(n) => out.push_str(&format!("{n}")),
@@ -394,7 +405,12 @@ mod tests {
     use super::*;
 
     fn obj(pairs: &[(&str, Json)]) -> Json {
-        Json::Obj(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect())
+        Json::Obj(
+            pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.clone()))
+                .collect(),
+        )
     }
 
     #[test]
@@ -456,8 +472,21 @@ mod tests {
     #[test]
     fn rejects_malformed_documents() {
         for bad in [
-            "", " ", "{", "}", "[1,]", "{\"a\":}", "\"unterminated", "\"bad \\q escape\"",
-            "tru", "01", "--1", "1.", ".5", "NaN", "Infinity",
+            "",
+            " ",
+            "{",
+            "}",
+            "[1,]",
+            "{\"a\":}",
+            "\"unterminated",
+            "\"bad \\q escape\"",
+            "tru",
+            "01",
+            "--1",
+            "1.",
+            ".5",
+            "NaN",
+            "Infinity",
         ] {
             assert!(Json::parse(bad).is_err(), "{bad:?} must be rejected");
         }
@@ -475,7 +504,10 @@ mod tests {
         assert_eq!(v.get("s").and_then(Json::as_str), Some("x"));
         assert_eq!(v.get("n").and_then(Json::as_f64), Some(2.0));
         assert_eq!(v.get("b").and_then(Json::as_bool), Some(false));
-        assert_eq!(v.get("a").and_then(Json::as_array).map(<[Json]>::len), Some(1));
+        assert_eq!(
+            v.get("a").and_then(Json::as_array).map(<[Json]>::len),
+            Some(1)
+        );
         assert_eq!(v.get("missing"), None);
         assert_eq!(Json::Null.as_str(), None);
     }

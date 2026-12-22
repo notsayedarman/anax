@@ -57,9 +57,7 @@ impl MethodSet {
     pub fn method_bytes(&self) -> usize {
         self.methods
             .iter()
-            .map(|(_, e)| {
-                std::mem::size_of::<usize>() + e.size() * std::mem::size_of::<Expr>()
-            })
+            .map(|(_, e)| std::mem::size_of::<usize>() + e.size() * std::mem::size_of::<Expr>())
             .sum()
     }
 

@@ -553,7 +553,11 @@ mod nn_tests {
         for i in 0..(MAX_NN_ENTRIES + 10) {
             m.observe(&[(i % 251) as u8], 0, &[1], 0.0);
         }
-        assert_eq!(m.len(), MAX_NN_ENTRIES, "memory must not grow without bound");
+        assert_eq!(
+            m.len(),
+            MAX_NN_ENTRIES,
+            "memory must not grow without bound"
+        );
     }
 }
 
@@ -747,7 +751,12 @@ pub fn region_descriptor(
     for y in cy.saturating_sub(1)..=(cy + 1).min(height.saturating_sub(1)) {
         for x in cx.saturating_sub(1)..=(cx + 1).min(width.saturating_sub(1)) {
             for c in 0..channels {
-                out.push(image.get((x * height + y) * channels + c).copied().unwrap_or(0));
+                out.push(
+                    image
+                        .get((x * height + y) * channels + c)
+                        .copied()
+                        .unwrap_or(0),
+                );
             }
         }
     }
@@ -1041,7 +1050,8 @@ mod structural_tests {
 /// Raw Hamming treats every byte as equally important; this measures it.
 pub fn position_weights(model: &NearestNeighborModel) -> Vec<f32> {
     // Bounded recent sample: the pairwise statistic is O(sample^2 * positions).
-    let recent: Vec<&NearestNeighborEntry> = model.entries.iter().rev().take(WEIGHT_SAMPLE).collect();
+    let recent: Vec<&NearestNeighborEntry> =
+        model.entries.iter().rev().take(WEIGHT_SAMPLE).collect();
     let n = recent.first().map(|e| e.state.len()).unwrap_or(0);
     let mut weights = vec![0.0f32; n];
     if n == 0 {
@@ -1118,7 +1128,13 @@ pub fn weighted_hamming(a: &[u8], b: &[u8], w: &[f32]) -> f32 {
 
 impl NearestNeighborModel {
     /// k-NN with a learned metric instead of unweighted Hamming.
-    pub fn predict_weighted(&self, state: &[u8], action: u8, k: usize, w: &[f32]) -> NearestNeighborPrediction {
+    pub fn predict_weighted(
+        &self,
+        state: &[u8],
+        action: u8,
+        k: usize,
+        w: &[f32],
+    ) -> NearestNeighborPrediction {
         let mut candidates: Vec<(f32, &NearestNeighborEntry)> = self
             .entries
             .iter()
@@ -1221,7 +1237,10 @@ pub fn slot_descriptor(
         for x in cx.saturating_sub(1)..=(cx + 1).min(width.saturating_sub(1)) {
             let mut cell = [0u8; 3];
             for (c, slot) in cell.iter_mut().enumerate().take(channels.min(3)) {
-                *slot = image.get((x * height + y) * channels + c).copied().unwrap_or(0);
+                *slot = image
+                    .get((x * height + y) * channels + c)
+                    .copied()
+                    .unwrap_or(0);
             }
             cells.push(cell);
         }
@@ -1272,14 +1291,27 @@ mod slot_tests {
 ///
 /// MiniGrid puts the agent at `(width / 2, height - 1)` of its rotated view,
 /// facing "up", so `dx` is right and `dy` is backwards (`dy < 0` is ahead).
-pub fn object_descriptor(direction: u8, image: &[u8], width: usize, height: usize, channels: usize) -> Vec<u8> {
+pub fn object_descriptor(
+    direction: u8,
+    image: &[u8],
+    width: usize,
+    height: usize,
+    channels: usize,
+) -> Vec<u8> {
     // MiniGrid object ids: 4 door, 5 key, 8 goal.
     object_descriptor_for(direction, image, width, height, channels, &[5, 4, 8])
 }
 
 /// Same as `object_descriptor`, for an explicit object list (for example
 /// adding ball 6 and box 7).
-pub fn object_descriptor_for(direction: u8, image: &[u8], width: usize, height: usize, channels: usize, targets: &[u8]) -> Vec<u8> {
+pub fn object_descriptor_for(
+    direction: u8,
+    image: &[u8],
+    width: usize,
+    height: usize,
+    channels: usize,
+    targets: &[u8],
+) -> Vec<u8> {
     let (cx, cy) = ((width / 2) as isize, height as isize - 1);
     let mut out = vec![direction];
     for target in targets.iter().copied() {
@@ -1294,11 +1326,17 @@ pub fn object_descriptor_for(direction: u8, image: &[u8], width: usize, height: 
                 let dx = x as isize - cx;
                 let dy = y as isize - cy;
                 let state = if channels > 2 {
-                    image.get((x * height + y) * channels + 2).copied().unwrap_or(0)
+                    image
+                        .get((x * height + y) * channels + 2)
+                        .copied()
+                        .unwrap_or(0)
                 } else {
                     0
                 };
-                if best.map(|(bx, by, _)| dx * dx + dy * dy < bx * bx + by * by).unwrap_or(true) {
+                if best
+                    .map(|(bx, by, _)| dx * dx + dy * dy < bx * bx + by * by)
+                    .unwrap_or(true)
+                {
                     best = Some((dx, dy, state));
                 }
             }
@@ -1341,7 +1379,11 @@ mod object_tests {
         let d = object_descriptor(0, &img, 7, 7, 3);
         assert_eq!(d.len(), 10);
         assert_eq!(&d[1..4], &[5, 0, 0], "key dx=+2 -> 5, dy=-3 (ahead) -> 0");
-        assert_eq!(&d[4..7], &[1, 0, 2], "door dx=-2 -> 1, dy=-5 clamped -> 0, state 2");
+        assert_eq!(
+            &d[4..7],
+            &[1, 0, 2],
+            "door dx=-2 -> 1, dy=-5 clamped -> 0, state 2"
+        );
     }
 
     #[test]

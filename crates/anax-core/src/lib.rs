@@ -1,4 +1,4 @@
-//! Compact Mosaic core library.
+//! Anax core library.
 //!
 //! M1 scope: VRAM budget enforcement and the six-clock measurement record
 //! (GOAL.md 6.3, 9.5). M2 scope: the Mind Image with Compartments, Facets,

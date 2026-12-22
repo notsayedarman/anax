@@ -221,10 +221,8 @@ impl Claim {
             } else if let Some(v) = line.strip_prefix("evidence ") {
                 // Parse from the right: the polarity is always the last field,
                 // so a reference may itself contain '|'.
-                let (rest, polarity) =
-                    v.rsplit_once('|').ok_or("missing evidence polarity")?;
-                let (kind, reference) =
-                    rest.split_once('|').ok_or("missing evidence reference")?;
+                let (rest, polarity) = v.rsplit_once('|').ok_or("missing evidence polarity")?;
+                let (kind, reference) = rest.split_once('|').ok_or("missing evidence reference")?;
                 let kind = EvidenceKind::from_tag(kind).ok_or("bad evidence kind")?;
                 let supports = match polarity {
                     "supports" => true,

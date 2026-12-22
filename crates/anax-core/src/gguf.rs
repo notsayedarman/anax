@@ -61,7 +61,9 @@ pub struct TensorDescriptor {
 impl TensorDescriptor {
     /// Element count, or none when the dimensions overflow.
     pub fn elements(&self) -> Option<u64> {
-        self.dims.iter().try_fold(1u64, |acc, d| acc.checked_mul(*d))
+        self.dims
+            .iter()
+            .try_fold(1u64, |acc, d| acc.checked_mul(*d))
     }
     pub fn type_name(&self) -> &'static str {
         match self.ty {
@@ -276,7 +278,10 @@ impl Gguf {
         let n = usize::try_from(info.elements().ok_or(GgufError::Truncated)?)
             .map_err(|_| GgufError::Truncated)?;
         let offset = usize::try_from(info.offset).map_err(|_| GgufError::Truncated)?;
-        let start = self.data_start.checked_add(offset).ok_or(GgufError::Truncated)?;
+        let start = self
+            .data_start
+            .checked_add(offset)
+            .ok_or(GgufError::Truncated)?;
         match info.ty {
             0 => {
                 let bytes = n.checked_mul(4).ok_or(GgufError::Truncated)?;
