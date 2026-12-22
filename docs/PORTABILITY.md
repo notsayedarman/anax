@@ -61,6 +61,12 @@ named here.
 | Debian package | Built, installed with `dpkg -i` and run in Debian 12 (verified) |
 | Package managers | None published yet (AUR/Homebrew/winget need registry accounts) |
 
+Packaging is exercised in CI without publishing: the Ubuntu job builds the `.deb`,
+installs it with `dpkg -i` and runs the installed `anax`; the Windows runner's
+`winget validate` accepts the manifests (after an invalid `PortableCommandAlias` field was
+removed); the Homebrew formula is checked with `brew style` on the macOS runner (four style
+offenses were found and fixed; the re-check was still queued at the end of the session).
+
 The released x86_64 binary is glibc-linked. musl distributions (Alpine) and other
 architectures build from source; both were verified for the engine crates (Alpine in a
 container, riscv64 by `cargo check`).

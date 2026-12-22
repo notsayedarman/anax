@@ -5,9 +5,9 @@ owns. The manifests below are real, but only the ones this machine can build are
 
 | Method | Manifest | Status on this machine |
 |---|---|---|
-| Arch (AUR) | `aur/PKGBUILD` (`anax-git`) | `makepkg` is available; `.SRCINFO` generated |
-| Homebrew | `homebrew/anax.rb` | Ruby syntax checked; not built (macOS only) |
-| winget | `winget/manifests/...` | YAML validated; `winget` is Windows-only |
+| Arch (AUR) | `aur/PKGBUILD` (`anax-git`) | `makepkg --printsrcinfo`; not built or published |
+| Homebrew | `homebrew/anax.rb` | `ruby -c` locally, `brew style` in CI macOS |
+| winget | `winget/manifests/...` | YAML parsed locally; `winget validate` passes on the Windows CI runner |
 | Debian/Ubuntu | `debian/control`, `debian/build-deb.sh` | staged by script; `dpkg-deb` not installed here |
 | Released binary | GitHub release `anax-v0.3.0` | published with `SHA256SUMS` |
 | Source | `cargo build --release -p anax-cli` | the tested method |
