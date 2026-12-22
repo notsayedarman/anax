@@ -23,6 +23,11 @@ cargo test --workspace
 
 # Or install into ~/.local/bin (no sudo), configure, and report readiness
 scripts/install.sh
+scripts/install.sh --completions   # also install shell completion
+
+# Or take the released binary from GitHub (the repository is private)
+gh release download anax-v0.3.0 --pattern anax --dir ~/.local/bin
+chmod +x ~/.local/bin/anax
 
 # Readiness report
 anax doctor
