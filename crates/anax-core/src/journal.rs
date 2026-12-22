@@ -297,6 +297,112 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
+    /// Build the crash state of a durable save that died after `step` of
+    /// [journal append, image save, journal truncate], then recover.
+    fn crash_after(step: usize, path: &Path, new: &MindImage) -> MindImage {
+        let journal = Journal::beside(path);
+        if step >= 1 {
+            journal.append(new).unwrap();
+        }
+        if step >= 2 {
+            new.save_atomic(path).unwrap();
+        }
+        open_durable(path).unwrap()
+    }
+
+    #[test]
+    fn every_crash_point_recovers_a_complete_image() {
+        let d = tmpdir();
+        let path = d.join("mind.mosaic");
+        let old = image(1);
+        let new = image(2);
+        for step in 0..=3 {
+            old.save_atomic(&path).unwrap();
+            Journal::beside(&path).truncate().unwrap();
+            let recovered = crash_after(step, &path, &new);
+            assert_eq!(recovered.verify_ledger(), Ok(()), "step {step}");
+            let expected = if step >= 1 { 2 } else { 1 };
+            assert_eq!(recovered.identity.version, expected, "step {step}");
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_torn_journal_tail_never_hides_the_image() {
+        let d = tmpdir();
+        let path = d.join("mind.mosaic");
+        image(1).save_atomic(&path).unwrap();
+        let journal = Journal::beside(&path);
+        journal.append(&image(2)).unwrap();
+        let mut bytes = std::fs::read(&journal.path).unwrap();
+        bytes.extend_from_slice(b"MJRN\x40\x00\x00\x00garbage");
+        std::fs::write(&journal.path, bytes).unwrap();
+        assert_eq!(open_durable(&path).unwrap().identity.version, 2);
+        // no complete record at all: the image stands
+        std::fs::write(&journal.path, b"MJRN\xff\xff\xff\xff").unwrap();
+        assert_eq!(open_durable(&path).unwrap().identity.version, 1);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_leftover_temp_file_is_ignored() {
+        let d = tmpdir();
+        let path = d.join("mind.mosaic");
+        image(1).save_atomic(&path).unwrap();
+        let tmp = path.with_extension(format!("mosaic.tmp.{}", std::process::id()));
+        std::fs::write(&tmp, b"partial").unwrap();
+        assert_eq!(open_durable(&path).unwrap().identity.version, 1);
+        assert!(
+            tmp.exists(),
+            "recovery leaves another process's temp file alone"
+        );
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn randomized_crash_states_always_reopen_a_valid_image() {
+        let d = tmpdir();
+        let path = d.join("mind.mosaic");
+        let old = image(1);
+        let new = image(2);
+        let mut seed = 0x2545F4914F6CDD1Du64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for round in 0..50 {
+            let base = if round % 2 == 0 { &old } else { &new };
+            base.save_atomic(&path).unwrap();
+            Journal::beside(&path).truncate().unwrap();
+            let other = if base.identity.version == 1 {
+                &new
+            } else {
+                &old
+            };
+            match next() % 4 {
+                0 => Journal::beside(&path).append(other).unwrap(),
+                1 => other.save_atomic(&path).unwrap(),
+                2 => {
+                    let journal = Journal::beside(&path);
+                    let mut bytes = std::fs::read(&journal.path).unwrap_or_default();
+                    bytes.extend_from_slice(b"MJRN\x00\x00\x00\x00");
+                    std::fs::write(&journal.path, bytes).unwrap();
+                }
+                _ => {}
+            }
+            let recovered = open_durable(&path).unwrap();
+            assert_eq!(recovered.verify_ledger(), Ok(()), "round {round}");
+            assert!(
+                (1..=2).contains(&recovered.identity.version),
+                "round {round}: version {}",
+                recovered.identity.version
+            );
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     #[test]
     fn newest_complete_record_wins() {
         let d = tmpdir();

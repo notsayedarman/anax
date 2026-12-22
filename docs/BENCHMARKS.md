@@ -66,6 +66,10 @@ baseline yet.
 >   (`reports/eval-humaneval-20261222-115301`). The earlier n=10 probe was 0.60; small samples
 >   move a lot. This measures the frozen 1.46B organ, not the method-memory contribution.
 
+> 2026-12-22 equal-bytes, out-of-language families (120 datasets x 5 seeds): modulo,
+> piecewise and noisy rows. Method held-out 0.000 and best raw chunk 0.000 in every
+> family (`reports/equal-bytes-20261222-162150`). At this byte budget neither arm
+> generalizes outside the method language: the in-language advantage does not transfer.
 > 2026-12-22 equal-bytes, multi-seed (500 arithmetic datasets x 5 seeds): method held-out
 > mean 0.768 vs best raw chunk 0.268; method wins 282, chunk wins 8, ties 210
 > (`reports/equal-bytes-20261222-160646`). Text-transform datasets are skipped: the chunk
