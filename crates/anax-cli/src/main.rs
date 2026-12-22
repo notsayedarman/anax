@@ -654,11 +654,11 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             Ok(())
         }
         Command::Map(args) => {
-            commands::env::map_cmd(&args.args);
+            commands::map::map_cmd(&args.args);
             Ok(())
         }
         Command::MapImage(args) => {
-            commands::env::map_image_cmd(&args.args);
+            commands::map::map_image_cmd(&args.args);
             Ok(())
         }
         Command::Feed(args) => {

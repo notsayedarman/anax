@@ -5,6 +5,7 @@ pub mod engine;
 pub mod env;
 pub mod feed;
 pub mod image;
+pub mod map;
 pub mod model;
 pub mod plan;
 pub mod runtime;
