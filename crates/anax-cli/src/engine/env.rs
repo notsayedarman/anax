@@ -373,6 +373,15 @@ mod tests {
     /// Skip when the Python bridge cannot start (uv or minigrid missing),
     /// the same pattern as the KV tests.
     fn open_or_skip(app: &Daemon, env_id: &str) -> Option<Json> {
+        let uv = std::process::Command::new("uv")
+            .arg("--version")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        if !uv {
+            eprintln!("skip: uv is not installed");
+            return None;
+        }
         match open(
             app,
             &body(vec![
@@ -384,7 +393,8 @@ mod tests {
             Err(e)
                 if e.message.contains("uv")
                     || e.message.contains("python")
-                    || e.message.contains("minigrid") =>
+                    || e.message.contains("minigrid")
+                    || e.message.contains("No such file") =>
             {
                 eprintln!("skip: MiniGrid bridge unavailable: {}", e.message);
                 None
