@@ -6,6 +6,8 @@
 *.gguf
 *.safetensors
 *.onnx
+*.anax
+*.anax.old
 *.mosaic
 *.mosaic.old
 .venv/

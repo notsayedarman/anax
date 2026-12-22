@@ -26,7 +26,7 @@ fn journal_path(image: &Path) -> PathBuf {
     let name = image
         .file_name()
         .and_then(|n| n.to_str())
-        .unwrap_or("mind.mosaic");
+        .unwrap_or("mind.anax");
     image.with_file_name(format!("{name}.journal"))
 }
 

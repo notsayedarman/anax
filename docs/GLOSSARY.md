@@ -11,7 +11,7 @@ out of scope (rule 10): they may stay short and contextual.
 
 | Term | Means | Never |
 |---|---|---|
-| **Mind Image** | The versioned, checksummed, signed `.mosaic` file: identity, compartments, policy, ledger | Vault, Database, Snapshot, Store (as a synonym) |
+| **Mind Image** | The versioned, checksummed, signed `.anax` file (legacy `.mosaic` still loads): identity, compartments, policy, ledger | Vault, Database, Snapshot, Store (as a synonym) |
 | **Facet** | One typed record inside a compartment: id, kind, name, content, verified | Record, Item, Entry, Document |
 | **Compartment** | A path-namespaced key holding facets, e.g. `methods/arity2` | Namespace, Bucket, Folder |
 | **Chamber** | One of the ten canonical top-level compartments (`identity`, `methods` is not one: see `chambers.rs`) | Zone, Section |

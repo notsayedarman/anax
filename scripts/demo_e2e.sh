@@ -27,28 +27,28 @@ BIN="$1"; WORK="$2"
 cd "$WORK"
 run() { echo "\$ $*"; "$@"; echo; }
 run "$BIN" --version
-run "$BIN" image init demo.mosaic
+run "$BIN" image init demo.anax
 python3 - <<'PY'
 rows = ["x,y,out"] + [f"{x},{y},{x+y}" for x in range(6) for y in range(5)]
 open("arith.csv", "w").write("\n".join(rows) + "\n")
 PY
 run head -3 arith.csv
-run "$BIN" assimilate --dataset arith.csv --image demo.mosaic
-run "$BIN" ask --image demo.mosaic --inputs 3,9
+run "$BIN" assimilate --dataset arith.csv --image demo.anax
+run "$BIN" ask --image demo.anax --inputs 3,9
 echo '$ mv arith.csv arith.csv.gone'; mv arith.csv arith.csv.gone
 echo '$ test -e arith.csv && echo present || echo "arith.csv: absent"'
 test -e arith.csv && echo present || echo "arith.csv: absent"
 echo
-run "$BIN" ask --image demo.mosaic --inputs 7,8
-run "$BIN" image verify demo.mosaic
+run "$BIN" ask --image demo.anax --inputs 7,8
+run "$BIN" image verify demo.anax
 run "$BIN" engine start
-run "$BIN" runtime image open demo.mosaic
+run "$BIN" runtime image open demo.anax
 run "$BIN" runtime branch fork demo-branch
 run "$BIN" runtime branch list
 run "$BIN" engine stop
 run "$BIN" image keygen --out keys --force
-run "$BIN" image sign demo.mosaic --key keys/mind.key
-run "$BIN" image verify demo.mosaic --pubkey keys/mind.pub
+run "$BIN" image sign demo.anax --key keys/mind.key
+run "$BIN" image verify demo.anax --pubkey keys/mind.pub
 EOS
 chmod +x "$OUT/commands.sh"
 

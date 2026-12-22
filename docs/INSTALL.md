@@ -84,7 +84,7 @@ anax engine stop
 
 - Released binary: download the newer release asset over the old one.
 - Source: `git pull` (or a newer tag) and rerun `scripts/install.sh`.
-- The Mind Image format is versioned: newer binaries read older images, and `.mosaic.old`
+- The Mind Image format is versioned: newer binaries read older images, and the `.old` backup
   backups are kept by policy.
 
 ## Uninstall
@@ -92,7 +92,7 @@ anax engine stop
 ```bash
 rm ~/.local/bin/anax
 rm -rf ~/.config/anax ~/.local/state/anax ~/.local/share/anax   # config, logs, sessions
-# Mind Images (*.mosaic) are your data: keep or delete them yourself
+# Mind Images (*.anax, and legacy *.mosaic) are your data: keep or delete them yourself
 ```
 
 ## Troubleshooting

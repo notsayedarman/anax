@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Anax is a local, single-user AI runtime written in Rust. It stores learned
-methods in a versioned Mind Image (`.mosaic`), answers from it, and hosts small GGUF
+methods in a versioned Mind Image (`.anax`; legacy `.mosaic` images still load), answers from it, and hosts small GGUF
 models on one Linux machine. `GOAL.md` is the project contract, written when the
 project was named Compact Mosaic: the product is now Anax and the CLI is
 `anax`. Default branch: `master`.
@@ -66,7 +66,7 @@ project was named Compact Mosaic: the product is now Anax and the CLI is
   of trusting a count.
 - Every benchmark writes `protocol.txt` next to its numbers in
   `reports/<name>-<timestamp>/` (protocol, hardware, baseline, caveats). Keep that
-  convention. `reports/`, `data/`, `models/`, `tools/`, `target/` and `*.mosaic` are
+  convention. `reports/`, `data/`, `models/`, `tools/`, `target/`, `*.anax` and `*.mosaic` are
   gitignored: never commit weights, datasets, reports or built binaries.
 - The engine crates (`anax-core`, `anax-env`, `anax-kv`) have zero external
   dependencies. The CLI application crate (`anax-cli`) carries the terminal-UI
@@ -80,7 +80,7 @@ project was named Compact Mosaic: the product is now Anax and the CLI is
 - One user, one machine, Linux only; no multi-tenant isolation. The engine daemon binds a
   local Unix socket, not a network port.
 - The GitHub remote is private. Never change its visibility.
-- The Mind Image format keeps its historical names (`.mosaic` extension, `MOSAIC1` magic,
-  `MOSAIC_*` environment variables, the persisted `compact-mosaic` mind id) so existing
-  images and configurations keep working across the Anax rename.
+- Mind Images are `.anax` files; the historical `.mosaic` extension, `MOSAIC1` magic,
+  `MOSAIC_*` environment variables and the persisted `compact-mosaic` mind id are still
+  read, so existing images and configurations keep working across the renames.
 - Benchmarks and their caveats: `docs/BENCHMARKS.md`.

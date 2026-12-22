@@ -58,7 +58,7 @@ pub(crate) fn feed_cmd(args: &[String]) {
             eprintln!("{e}");
             std::process::exit(2)
         });
-    let image_path = flag(args, "--image").unwrap_or(".mosaic");
+    let image_path = flag(args, "--image").unwrap_or(".anax");
     let state_path = flag(args, "--state").unwrap_or("reports/feed-progress.json");
     let batch: usize = flag(args, "--batch")
         .and_then(|v| v.parse().ok())

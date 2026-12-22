@@ -6,7 +6,7 @@ Two families, deterministic from a seed:
   txt-*.tsv   text pairs; the transform is a short pipeline of the engine's ops
 
 The manifest lists every file, one path per line, for:
-  anax feed --manifest data/feed-corpus/manifest.txt --image mind.mosaic
+  anax feed --manifest data/feed-corpus/manifest.txt --image mind.anax
 
 Usage:
   uv run --python 3.12 python scripts/make_feed_corpus.py --out data/feed-corpus --count 3000

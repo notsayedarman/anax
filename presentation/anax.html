@@ -172,7 +172,7 @@
       <div class="rule" style="max-width: 520px"></div>
       <p class="small">Sayed Arman · 2026-12-22 · Apache-2.0 · one user, one machine, no cloud</p>
     </div>
-    <aside class="notes">Anax, formerly Compact Mosaic. The Mind Image keeps the .mosaic format name for data compatibility.</aside>
+    <aside class="notes">Anax, formerly Compact Mosaic. The Legacy .mosaic images still load; new Mind Images are .anax files.</aside>
   </section>
 
   <!-- 2 problem -->
@@ -227,7 +227,7 @@
           <rect x="800" y="130" width="170" height="48" fill="#f4f1e8" stroke="#a8a294"/><text x="885" y="152" text-anchor="middle">GGUF organs</text><text x="885" y="168" text-anchor="middle" font-size="10" fill="#56534a">granite · SmolVLM · whisper · Kokoro</text>
 
           <rect x="200" y="250" width="770" height="52" fill="#ece8dc" stroke="#a8a294"/>
-          <text x="585" y="272" text-anchor="middle">SSD · mind.mosaic · objects · refs · index</text>
+          <text x="585" y="272" text-anchor="middle">SSD · mind.anax · objects · refs · index</text>
           <text x="585" y="290" text-anchor="middle" font-size="10" fill="#56534a">immutable objects, atomic ref swap, retention policy, rebuildable index</text>
 
           <g stroke="#56534a" fill="none" marker-end="url(#a)">
@@ -307,17 +307,17 @@
     <div class="content">
       <p class="kicker">07 · Recorded demonstration</p>
       <h2>Source removed, answer unchanged.</h2>
-      <pre class="mono-block"><span class="cmd">$ anax assimilate --dataset arith.csv --image demo.mosaic</span>
+      <pre class="mono-block"><span class="cmd">$ anax assimilate --dataset arith.csv --image demo.anax</span>
 Committed(Method { expr: Add(Var(0), Var(1)), arity: 2, support: 30, fit_pass: 1.0, held_out_pass: 1.0 })
-<span class="cmd">$ anax ask --image demo.mosaic --inputs 3,9</span>
+<span class="cmd">$ anax ask --image demo.anax --inputs 3,9</span>
 <span class="hi">12</span>
 <span class="cmd">$ mv arith.csv arith.csv.gone</span>
 arith.csv: absent
-<span class="cmd">$ anax ask --image demo.mosaic --inputs 7,8</span>
+<span class="cmd">$ anax ask --image demo.anax --inputs 7,8</span>
 <span class="hi">15</span>
-<span class="cmd">$ anax image verify demo.mosaic</span>
+<span class="cmd">$ anax image verify demo.anax</span>
 PASS identity and routing identical after reload: compact-mosaic v2
-<span class="cmd">$ anax image verify demo.mosaic --pubkey keys/mind.pub</span>
+<span class="cmd">$ anax image verify demo.anax --pubkey keys/mind.pub</span>
 signature: TRUSTED 03b816d8...</pre>
       <p class="note">Reproducible: scripts/demo_e2e.sh writes protocol, raw PTY capture and transcript, and fails if a moment is missing.</p>
     </div>

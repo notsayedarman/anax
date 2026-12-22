@@ -137,7 +137,7 @@ pub(crate) fn assimilate_cmd(args: &[String]) {
         eprintln!("--dataset required");
         std::process::exit(2)
     });
-    let image_path = flag(args, "--image").unwrap_or(".mosaic");
+    let image_path = flag(args, "--image").unwrap_or(".anax");
     let max_nodes: usize = flag(args, "--max-nodes")
         .and_then(|v| v.parse().ok())
         .unwrap_or(5);
@@ -223,7 +223,7 @@ pub(crate) fn assimilate_cmd(args: &[String]) {
 }
 
 pub(crate) fn ask(args: &[String]) {
-    let image_path = flag(args, "--image").unwrap_or(".mosaic");
+    let image_path = flag(args, "--image").unwrap_or(".anax");
     let inputs: Vec<f64> = flag(args, "--inputs")
         .unwrap_or("")
         .split(',')
@@ -249,7 +249,7 @@ pub(crate) fn ask(args: &[String]) {
 }
 
 pub(crate) fn draw_cmd(args: &[String]) {
-    let image_path = flag(args, "--image").unwrap_or(".mosaic");
+    let image_path = flag(args, "--image").unwrap_or(".anax");
     let out = flag(args, "--out").unwrap_or("drawing.svg");
     let image = MindImage::load(Path::new(image_path)).unwrap_or_else(|e| {
         eprintln!("load {image_path}: {e}");
@@ -334,7 +334,7 @@ pub(crate) fn assimilate_text_cmd(args: &[String]) {
         eprintln!("--dataset required");
         std::process::exit(2)
     });
-    let image_path = flag(args, "--image").unwrap_or(".mosaic");
+    let image_path = flag(args, "--image").unwrap_or(".anax");
     let max_ops: usize = flag(args, "--max-ops")
         .and_then(|v| v.parse().ok())
         .unwrap_or(3);
@@ -387,7 +387,7 @@ pub(crate) fn assimilate_text_cmd(args: &[String]) {
 pub(crate) fn ablate_image_cmd(args: &[String]) {
     use anax_core::retrieval::{MethodSet, compare};
 
-    let image_path = flag(args, "--image").unwrap_or(".mosaic");
+    let image_path = flag(args, "--image").unwrap_or(".anax");
     let nq: usize = flag(args, "--queries")
         .and_then(|v| v.parse().ok())
         .unwrap_or(100);
@@ -455,7 +455,7 @@ pub(crate) fn apply_text_cmd(args: &[String]) {
     use anax_core::image::FacetKind;
     use anax_core::text::TextMethod;
 
-    let image_path = flag(args, "--image").unwrap_or(".mosaic");
+    let image_path = flag(args, "--image").unwrap_or(".anax");
     let input = flag(args, "--input").unwrap_or_else(|| {
         eprintln!("--input required");
         std::process::exit(2)
@@ -484,7 +484,7 @@ pub(crate) fn apply_text_cmd(args: &[String]) {
 pub(crate) fn experience_cmd(args: &[String]) {
     use anax_core::experience::learn_from_feedback;
 
-    let image_path = flag(args, "--image").unwrap_or(".mosaic");
+    let image_path = flag(args, "--image").unwrap_or(".anax");
     let feedback = flag(args, "--feedback").unwrap_or_else(|| {
         eprintln!("--feedback required (CSV: inputs...,output)");
         std::process::exit(2)

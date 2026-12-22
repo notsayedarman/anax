@@ -288,3 +288,14 @@ journal), M3 (thresholds) and M5 (JEPA).
 - Verified live: 856 MiB model admitted, a fork decoded to a 55 MiB sequence state,
   snapshot and rollback advanced the branch version, close returned residency to 0 and
   the daemon RSS from ~1.77 GiB to ~51 MiB.
+
+## D26 - Mind Images are `.anax` files (2026-12-22)
+
+- The default extension changed from `.mosaic` to `.anax`. The extension is not part of
+  the format: any file loads, so the legacy `.mosaic` images (including the two in the
+  repository) keep opening.
+- Temporary and backup names follow each image's own extension: `mind.anax` rotates to
+  `.anax.old`, a legacy `mind.mosaic` keeps `.mosaic.old`.
+- `MOSAIC1` magic, `MOSAIC_*` environment variables and the persisted mind id are
+  unchanged: they are format and protocol names, not file names.
+- `.gitignore` covers both extensions.

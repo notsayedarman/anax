@@ -109,7 +109,7 @@ def main():
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     out = Path(args.out) if args.out else ROOT / "reports" / f"equal-bytes-{stamp}"
     out.mkdir(parents=True, exist_ok=True)
-    image = out / "study.mosaic"
+    image = out / "study.anax"
 
     results = []
     for i, path in enumerate(paths):

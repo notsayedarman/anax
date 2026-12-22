@@ -3,13 +3,13 @@
 A local, single-user, memory-centric AI runtime.
 
 Anax keeps learned knowledge as **verified executable methods** in a versioned **Mind Image**
-(a `.mosaic` file) and treats language and perception models as interchangeable organs around
+(a `.anax` file; legacy `.mosaic` images still load) and treats language and perception models as interchangeable organs around
 it. It runs on one Linux machine, needs no cloud, and targets a 2 GiB GPU envelope with 8 GiB
 of RAM.
 
 The project was previously named Compact Mosaic. The Mind Image keeps its historical
-`.mosaic` name, `MOSAIC1` magic and `MOSAIC_*` environment variables so existing images and
-configurations keep working.
+`.mosaic` extension, `MOSAIC1` magic and `MOSAIC_*` environment variables are still read so
+existing images and configurations keep working.
 
 Status: research prototype, not a product. What is demonstrated, measured and refuted is
 stated per claim in `docs/LIMITATIONS.md` and `docs/BENCHMARKS.md`.
@@ -37,13 +37,13 @@ chmod +x ~/.local/bin/anax
 anax doctor
 
 # Mind Image lifecycle
-anax image init /tmp/mind.mosaic
-anax image show /tmp/mind.mosaic
-anax image verify /tmp/mind.mosaic
+anax image init /tmp/mind.anax
+anax image show /tmp/mind.anax
+anax image verify /tmp/mind.anax
 
 # Assimilate a CSV (last column is the output), then answer from the image
-anax assimilate --dataset rows.csv --image /tmp/mind.mosaic
-anax ask --image /tmp/mind.mosaic --inputs 3,4
+anax assimilate --dataset rows.csv --image /tmp/mind.anax
+anax ask --image /tmp/mind.anax --inputs 3,4
 ```
 
 `rows.csv` is comma-separated numbers, one example per line, e.g. `3,4,7`.
@@ -98,7 +98,7 @@ entries:
 
 ## Compatibility notes
 
-- The Mind Image format keeps `.mosaic`, `MOSAIC1`, `MOSAIC_*` and the persisted mind id.
+- Mind Images are `.anax` files; legacy `.mosaic` images still load. `MOSAIC1`, `MOSAIC_*` and the persisted mind id are unchanged.
 - Linux only. The engine daemon uses a Unix domain socket.
 - One user, one machine: no multi-tenancy or authentication beyond filesystem permissions.
 

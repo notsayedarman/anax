@@ -31,6 +31,9 @@ use std::io::{self, Write};
 use std::path::Path;
 
 const MAGIC: &[u8; 8] = b"MOSAIC1\0";
+/// Default extension of a Mind Image. The `.mosaic` name from earlier
+/// releases is still read: the extension is not part of the format.
+pub const IMAGE_EXTENSION: &str = "anax";
 const FORMAT_VERSION: u32 = 3;
 const UNSIGNED_FORMAT_VERSION: u32 = 2;
 const LEGACY_FORMAT_VERSION: u32 = 1;
@@ -114,12 +117,28 @@ pub enum SignatureStatus {
     Invalid { public_key: [u8; 32] },
 }
 
-/// Path of the i-th most recent backup image (0 is `.mosaic.old`).
+/// The image's own extension, used for its temporary and backup names. A
+/// `mind.mosaic` keeps `.mosaic.old` backups; a `mind.anax` gets `.anax.old`.
+fn image_extension(path: &Path) -> &str {
+    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+        return ext;
+    }
+    // A dotfile such as `.anax` or the legacy `.mosaic` has no extension;
+    // its label is the name without the leading dot.
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .and_then(|n| n.strip_prefix('.'))
+        .filter(|n| !n.is_empty())
+        .unwrap_or(IMAGE_EXTENSION)
+}
+
+/// Path of the i-th most recent backup image (0 is the read-only `.old` one).
 fn backup_path(path: &Path, index: usize) -> std::path::PathBuf {
+    let ext = image_extension(path);
     if index == 0 {
-        path.with_extension("mosaic.old")
+        path.with_extension(format!("{ext}.old"))
     } else {
-        path.with_extension(format!("mosaic.old.{index}"))
+        path.with_extension(format!("{ext}.old.{index}"))
     }
 }
 
@@ -798,7 +817,7 @@ impl MindImage {
     /// policy, then one rename over the path. The path always names a complete
     /// image: a crash leaves either the old or the new version there.
     pub fn save_atomic(&self, path: &Path) -> io::Result<()> {
-        let tmp = path.with_extension(format!("mosaic.tmp.{}", std::process::id()));
+        let tmp = path.with_extension(format!("{}.tmp.{}", image_extension(path), std::process::id()));
         let bytes = self.encode().map_err(io::Error::other)?;
         {
             let mut f = std::fs::File::create(&tmp)?;
@@ -957,6 +976,24 @@ mod tests {
         assert!(std::fs::metadata(&old).unwrap().permissions().readonly());
         assert_eq!(MindImage::load(&path).unwrap().identity.version, 2);
         assert_eq!(MindImage::load(&old).unwrap().identity.version, 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn backups_follow_the_images_own_extension() {
+        let dir = std::env::temp_dir().join(format!("anax-ext-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("mind.anax");
+        let first = demo();
+        first.save_atomic(&path).unwrap();
+        let mut second = first.clone();
+        second.identity.version = 2;
+        second.append_ledger("resave", "version 2");
+        second.save_atomic(&path).unwrap();
+        let old = path.with_extension("anax.old");
+        assert!(old.exists(), "the backup uses the image's own extension");
+        assert_eq!(MindImage::load(&old).unwrap().identity.version, 1);
+        assert_eq!(MindImage::load(&path).unwrap().identity.version, 2);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

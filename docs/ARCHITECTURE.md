@@ -41,7 +41,7 @@ depend on nothing internal. The engine crates have no external dependencies exce
 
 ## Mind Image
 
-The Mind Image is the durable artifact: a `.mosaic` file treated like a model file.
+The Mind Image is the durable artifact: an `.anax` file (legacy `.mosaic` images still load) treated like a model file.
 
 ```
 magic MOSAIC1 | version | identity (mind id, version) | policy
