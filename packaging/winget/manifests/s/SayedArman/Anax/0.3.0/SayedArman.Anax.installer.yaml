@@ -1,0 +1,12 @@
+PackageIdentifier: SayedArman.Anax
+PackageVersion: 0.3.0
+InstallerType: portable
+Commands:
+  - anax
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/notsayedarman/anax/releases/download/anax-v0.3.0/anax
+    InstallerSha256: 040B8FD5515D0F85493E652CEDADE230F27549C2FB30267442C3F77639BDB1DD
+    PortableCommandAlias: anax
+ManifestType: installer
+ManifestVersion: 1.6.0

@@ -77,10 +77,7 @@ pub fn install(args: &[String]) -> Result<()> {
             .iter()
             .map(|m| format!("{:<18} {:>6} MiB  {}", m.role, m.mib, m.file))
             .collect();
-        let defaults: Vec<bool> = models::CATALOG
-            .iter()
-            .map(|m| recommended.iter().any(|r| std::ptr::eq(*r, m)))
-            .collect();
+        let defaults = models::recommended_flags(ram, vram);
         let picked = dialoguer::MultiSelect::new()
             .with_prompt("models to keep locally (space toggles, enter confirms)")
             .items(&labels)

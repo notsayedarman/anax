@@ -1,0 +1,19 @@
+pkgbase = anax-git
+	pkgdesc = A local, memory-centric AI runtime (CLI, TUI, engine daemon)
+	pkgver = 0.3.0
+	pkgrel = 1
+	url = https://github.com/notsayedarman/anax
+	arch = x86_64
+	arch = aarch64
+	license = Apache-2.0
+	makedepends = git
+	makedepends = rust
+	makedepends = cargo
+	depends = gcc-libs
+	provides = anax
+	conflicts = anax
+	options = !lto
+	source = anax-git::git+https://github.com/notsayedarman/anax
+	sha256sums = SKIP
+
+pkgname = anax-git

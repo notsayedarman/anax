@@ -74,6 +74,12 @@ anax model pull ggml-org/SmolVLM-256M-Instruct-GGUF --dry-run   # print URL and 
 Downloads go to the configured model directory. Set `HF_TOKEN` for gated repositories; it
 is passed to curl on stdin, never in the command line or on disk.
 
+## Other deployment methods
+
+`packaging/` holds manifests for Arch (AUR), Homebrew, winget and Debian, plus the status of
+each on this machine. The repository is private, so those manifests point at URLs that need
+access until distribution is decided.
+
 ## Shell completion
 
 ```bash

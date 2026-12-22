@@ -1,0 +1,43 @@
+# Maintainer: Sayed Arman <sayedarman9064@gmail.com>
+# VCS package for the private repository. Build with: makepkg -si
+pkgname=anax-git
+pkgver=0.3.0
+pkgrel=1
+pkgdesc="A local, memory-centric AI runtime (CLI, TUI, engine daemon)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/notsayedarman/anax"
+license=('Apache-2.0')
+depends=('gcc-libs')
+makedepends=('git' 'rust' 'cargo')
+provides=('anax')
+conflicts=('anax')
+options=('!lto')
+source=("$pkgname::git+$url")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$pkgname"
+  local v
+  v=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/anax-cli/Cargo.toml | head -1)
+  printf '%s.r%s.%s' "$v" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+  cd "$pkgname"
+  export RUSTUP_TOOLCHAIN=${RUSTUP_TOOLCHAIN:-stable}
+  cargo build --release --locked -p anax-cli
+}
+
+package() {
+  cd "$pkgname"
+  install -Dm755 target/release/anax "$pkgdir/usr/bin/anax"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 NOTICE "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -d "$pkgdir/usr/share/bash-completion/completions" \
+             "$pkgdir/usr/share/zsh/site-functions" \
+             "$pkgdir/usr/share/fish/vendor_completions.d"
+  target/release/anax completions bash > "$pkgdir/usr/share/bash-completion/completions/anax"
+  target/release/anax completions zsh  > "$pkgdir/usr/share/zsh/site-functions/_anax"
+  target/release/anax completions fish > "$pkgdir/usr/share/fish/vendor_completions.d/anax.fish"
+}

@@ -70,6 +70,7 @@ rewritten.
 | `ROADMAP.md` | Plan | users, contributors | current |
 | `docs/DEPENDENCIES.md` | Reference | reviewers, packagers | current |
 | `branding/BRAND.md` | Reference | designers, maintainers | current |
+| `packaging/README.md` | Guide | maintainers, packagers | current |
 | `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md` | Templates | contributors | current |
 
 ## Migration record

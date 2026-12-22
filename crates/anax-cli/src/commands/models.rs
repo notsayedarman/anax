@@ -88,6 +88,15 @@ pub fn recommend(ram_gib: Option<f64>, vram_mib: Option<u32>) -> Vec<&'static Mo
     out
 }
 
+/// Checked state per catalog row for the given hardware (installer defaults).
+pub fn recommended_flags(ram_gib: Option<f64>, vram_mib: Option<u32>) -> Vec<bool> {
+    let recommended = recommend(ram_gib, vram_mib);
+    CATALOG
+        .iter()
+        .map(|m| recommended.iter().any(|r| std::ptr::eq(*r, m)))
+        .collect()
+}
+
 pub fn hf_search_url(query: &str) -> String {
     format!(
         "https://huggingface.co/api/models?search={}&filter=gguf&sort=downloads&direction=-1&limit=20",
@@ -342,6 +351,19 @@ mod tests {
         // Unknown hardware stays conservative and never empty.
         assert_eq!(recommend(None, None).len(), 1);
         assert_eq!(recommend(Some(0.0), None).len(), 1);
+    }
+
+    #[test]
+    fn recommended_flags_match_the_catalog() {
+        let flags = recommended_flags(Some(16.0), Some(2048));
+        assert_eq!(flags.len(), CATALOG.len());
+        assert!(
+            flags.iter().all(|f| *f),
+            "everything fits this machine: {flags:?}"
+        );
+        let small = recommended_flags(Some(4.5), None);
+        assert_eq!(small.iter().filter(|f| **f).count(), 1);
+        assert!(recommended_flags(None, None).iter().any(|f| *f));
     }
 
     #[test]
