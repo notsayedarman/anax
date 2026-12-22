@@ -2,6 +2,10 @@
 name = "anax-core"
 version = "0.3.0"
 edition = "2024"
+description = "Engine library for the Anax local AI runtime: Mind Image, branches, assimilation, residency"
+license = "Apache-2.0"
+repository = "https://github.com/notsayedarman/anax"
+homepage = "https://github.com/notsayedarman/anax"
 rust-version = "1.88"
 
 # The zero-dependency convention has one recorded exception: a vetted

@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security report (private)
+    url: https://github.com/notsayedarman/anax/security/advisories/new
+    about: Never report a vulnerability in a public issue. See SECURITY.md.
+  - name: Discussions
+    url: https://github.com/notsayedarman/anax/discussions
+    about: Questions, ideas and show-and-tell.
+  - name: Documentation
+    url: https://github.com/notsayedarman/anax/blob/master/docs/index.md
+    about: The documentation map.

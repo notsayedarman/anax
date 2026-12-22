@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="280" viewBox="0 0 900 280" role="img" aria-label="Anax logo">
+  <g transform="translate(40,40)">
+    <rect width="200" height="200" rx="44" fill="#191813"/>
+    <g fill="none" stroke="#F4F1E8" stroke-width="13.3" stroke-linecap="round">
+      <path d="M53 155 L100 45"/>
+      <path d="M100 45 L147 155"/>
+    </g>
+    <g>
+      <rect x="76.6" y="114" width="13.3" height="13.3" fill="#F4F1E8"/>
+      <rect x="93.4" y="114" width="13.3" height="13.3" fill="#8FC3AE"/>
+      <rect x="110.1" y="114" width="13.3" height="13.3" fill="#F4F1E8"/>
+    </g>
+  </g>
+  <text x="290" y="150" font-family="Georgia, 'Times New Roman', serif" font-size="112" fill="#191813">Anax</text>
+  <text x="292" y="196" font-family="'Space Mono', 'Courier New', monospace" font-size="22" letter-spacing="3" fill="#7C776A">A LOCAL, MEMORY-CENTRIC AI RUNTIME</text>
+</svg>

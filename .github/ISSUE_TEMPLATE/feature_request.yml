@@ -1,0 +1,45 @@
+name: Feature request
+description: Propose a capability, with how it would be judged
+title: "feature: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: capability
+    attributes:
+      label: The capability
+      description: What should the system be able to do that it cannot do today?
+    validations:
+      required: true
+  - type: textarea
+    id: who
+    attributes:
+      label: Who needs it
+      description: The user, workflow or research question behind it
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: How we would know it works
+      description: A command, a measurement or a test. And what would make it a failure.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Including doing nothing
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - CLI or shell
+        - TUI
+        - Engine daemon or runtime API
+        - Mind Image
+        - Assimilation or routing
+        - KV context or branches
+        - Environment or learners
+        - Documentation or install
+        - Other

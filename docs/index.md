@@ -56,6 +56,21 @@ rewritten.
 | `presentation/anax.html`, `.pdf`, `.mp4` | Presentation | decision-makers | current |
 | `presentation/video/` | Presentation source (HyperFrames) | maintainers | current |
 
+## Repository-level documents
+
+| Path | Type | Audience | State |
+|---|---|---|---|
+| `CONTRIBUTING.md` | Contribution guide | contributors | current |
+| `CODE_OF_CONDUCT.md` | Policy | contributors | current |
+| `SECURITY.md` | Policy and process | reporters, maintainers | current |
+| `MAINTAINERS.md` | Governance | everyone | current |
+| `CONTRIBUTORS.md` | Recognition | everyone | current |
+| `CHANGELOG.md` | Release notes | users | current |
+| `ROADMAP.md` | Plan | users, contributors | current |
+| `docs/DEPENDENCIES.md` | Reference | reviewers, packagers | current |
+| `branding/BRAND.md` | Reference | designers, maintainers | current |
+| `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md` | Templates | contributors | current |
+
 ## Migration record
 
 Every document found in the repository is classified. "Record" documents keep their

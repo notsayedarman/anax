@@ -4,7 +4,7 @@ Anax is a local, single-user AI runtime written in Rust. It stores learned
 methods in a versioned Mind Image (`.anax`; legacy `.mosaic` images still load), answers from it, and hosts small GGUF
 models on one Linux machine. `GOAL.md` is the project contract, written when the
 project was named Compact Mosaic: the product is now Anax and the CLI is
-`anax`. Default branch: `master`.
+`anax`. Default branch: `main`.
 
 ## Build and test
 

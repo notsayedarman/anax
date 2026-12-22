@@ -1,0 +1,70 @@
+name: Bug report
+description: Something does not work as documented
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report security problems here - use the private process in SECURITY.md.
+        Include a minimal reproduction where you can.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `anax --version` (and the commit or tag if you know it)
+      placeholder: anax 0.3.0
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - CLI or shell
+        - TUI
+        - Engine daemon or runtime API
+        - Mind Image (load/save/branches/signature)
+        - Assimilation or routing
+        - KV context or branches
+        - Environment or learners
+        - Installer or build
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened
+      description: Actual output, including the error text verbatim
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Commands, dataset shape, and whether local models or llama.cpp were involved
+      placeholder: |
+        1. anax image init /tmp/x.anax
+        2. anax ...
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS and kernel, CPU/GPU, Rust version if built from source, whether `tools/llama.cpp` and GGUF models are present
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues.
+          required: true
+        - label: This is not a security report.
+          required: true
