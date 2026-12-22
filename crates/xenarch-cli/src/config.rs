@@ -77,13 +77,28 @@ impl Default for Config {
             model_dir: workspace.join("models"),
             workspace,
             socket: EngineConfig::default_socket(),
-            vram_mib: EngineConfig::DEFAULT_VRAM_MIB,
+            vram_mib: detected_vram_mib().unwrap_or(EngineConfig::DEFAULT_VRAM_MIB),
             reserve_mib: EngineConfig::DEFAULT_RESERVE_MIB,
             agent_base_url: "http://127.0.0.1:8081/v1".into(),
             agent_model: "granite-4.0-h-1b".into(),
             agent_api_key_env: "MOSAIC_API_KEY".into(),
         }
     }
+}
+
+/// Total VRAM the driver reports, if a GPU is present. The budget starts from
+/// the real device total, not a constant.
+fn detected_vram_mib() -> Option<u32> {
+    let out = std::process::Command::new("nvidia-smi")
+        .args(["--query-gpu=memory.total", "--format=csv,noheader,nounits"])
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .next()?
+        .trim()
+        .parse()
+        .ok()
 }
 
 const KEYS: [&str; 8] = [

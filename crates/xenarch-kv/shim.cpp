@@ -2,7 +2,9 @@
 // plain C types. No Rust struct mirrors a llama.cpp struct.
 
 #include "llama.h"
+#include "ggml-backend.h"
 
+#include <cstdio>
 #include <cstring>
 
 static bool g_inited = false;
@@ -92,6 +94,44 @@ unsigned long long kv_state_save(void * c, int seq, void * dst, unsigned long lo
 
 unsigned long long kv_state_restore(void * c, int seq, const void * src, unsigned long long size) {
     return (unsigned long long) llama_state_seq_set_data((llama_context *) c, (const uint8_t *) src, (size_t) size, seq);
+}
+
+// Bytes held by the loaded model weights.
+unsigned long long kv_model_size(void * m) {
+    return (unsigned long long) llama_model_size((llama_model *) m);
+}
+
+// Drop every token of one sequence from the KV cache.
+int kv_seq_rm(void * c, int seq) {
+    llama_memory_t mem = llama_get_memory((llama_context *) c);
+    return llama_memory_seq_rm(mem, seq, -1, -1) ? 1 : 0;
+}
+
+// Real memory of the linked ggml backend devices.
+int kv_device_count() {
+    ensure_init();
+    return (int) ggml_backend_dev_count();
+}
+
+int kv_device_info(int index, char * name, int name_cap, unsigned long long * free_bytes, unsigned long long * total_bytes) {
+    ggml_backend_dev_t dev = ggml_backend_dev_get((size_t) index);
+    if (!dev) {
+        return 0;
+    }
+    const char * dev_name = ggml_backend_dev_name(dev);
+    if (name && name_cap > 0) {
+        std::snprintf(name, (size_t) name_cap, "%s", dev_name ? dev_name : "unknown");
+    }
+    size_t free_b = 0;
+    size_t total_b = 0;
+    ggml_backend_dev_memory(dev, &free_b, &total_b);
+    if (free_bytes) {
+        *free_bytes = (unsigned long long) free_b;
+    }
+    if (total_bytes) {
+        *total_bytes = (unsigned long long) total_b;
+    }
+    return 1;
 }
 
 }

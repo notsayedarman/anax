@@ -181,3 +181,17 @@ journal), M3 (thresholds) and M5 (JEPA).
 - `xenarch events` restores the live event feed over the daemon socket; `xenarch
   experience` exposes the feedback learning loop that had no CLI path.
 - Limitation: the agent is non-streaming (one completion per step) in this version.
+
+## D18 - Device memory comes from the device (2026-12-22)
+
+- The VRAM budget's total now defaults to the GPU total reported by the driver
+  (`nvidia-smi`) instead of a constant; a missing GPU falls back to the 2048 MiB target.
+- `xenarch-kv` exposes `device_memory()` (the linked ggml backends' real free/total bytes,
+  via `ggml_backend_dev_memory`) and `BranchingKv`, which binds named memory branches to
+  real llama.cpp sequence state: fork by state copy, snapshot, rollback by sequence
+  removal plus state restore, eviction by sequence removal, with a monotonic version.
+- `resident_bytes()` (model weights + live sequence states + snapshots) is an upper bound;
+  the KV integration test admits it against `VramBudget` with the measured device total.
+- Still open: the daemon does not host model contexts, so its residency table continues to
+  admit caller-declared object sizes. Attributing real allocations end to end remains the
+  H7/PF-01 gap.

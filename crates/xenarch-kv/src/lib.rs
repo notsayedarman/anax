@@ -5,6 +5,9 @@
 //! A restored state must reproduce the next-token logits bit-for-bit; the
 //! integration test checks exactly that.
 
+pub mod branching;
+pub use branching::BranchingKv;
+
 use std::ffi::{CString, c_char, c_float, c_int, c_void};
 
 unsafe extern "C" {
@@ -33,6 +36,68 @@ unsafe extern "C" {
     fn kv_state_size(c: *mut c_void, seq: c_int) -> u64;
     fn kv_state_save(c: *mut c_void, seq: c_int, dst: *mut c_void, cap: u64) -> u64;
     fn kv_state_restore(c: *mut c_void, seq: c_int, src: *const c_void, size: u64) -> u64;
+    fn kv_model_size(m: *mut c_void) -> u64;
+    fn kv_seq_rm(c: *mut c_void, seq: c_int) -> c_int;
+    fn kv_device_count() -> c_int;
+    fn kv_device_info(
+        index: c_int,
+        name: *mut c_char,
+        name_cap: c_int,
+        free_bytes: *mut u64,
+        total_bytes: *mut u64,
+    ) -> c_int;
+}
+
+/// One compute device as the linked ggml build reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceMemory {
+    pub name: String,
+    pub free_bytes: u64,
+    pub total_bytes: u64,
+}
+
+impl DeviceMemory {
+    pub fn free_mib(&self) -> u32 {
+        (self.free_bytes / (1024 * 1024)) as u32
+    }
+
+    pub fn total_mib(&self) -> u32 {
+        (self.total_bytes / (1024 * 1024)) as u32
+    }
+}
+
+/// Every backend device of the linked ggml build, with its real memory.
+/// This is the allocator's own view, not a caller-supplied budget.
+pub fn device_memory() -> Vec<DeviceMemory> {
+    let count = unsafe { kv_device_count() };
+    let mut out = Vec::new();
+    for index in 0..count {
+        let mut name = vec![0u8; 128];
+        let (mut free, mut total) = (0u64, 0u64);
+        let ok = unsafe {
+            kv_device_info(
+                index,
+                name.as_mut_ptr() as *mut c_char,
+                name.len() as c_int,
+                &mut free,
+                &mut total,
+            )
+        };
+        if ok == 0 {
+            continue;
+        }
+        let name: String = name
+            .iter()
+            .take_while(|b| **b != 0)
+            .map(|b| *b as char)
+            .collect();
+        out.push(DeviceMemory {
+            name,
+            free_bytes: free,
+            total_bytes: total,
+        });
+    }
+    out
 }
 
 /// A loaded model plus one context with `n_seq_max` addressable sequences.
@@ -71,6 +136,21 @@ impl KvRuntime {
 
     pub fn n_vocab(&self) -> usize {
         self.n_vocab
+    }
+
+    /// Bytes held by the loaded model weights.
+    pub fn model_size_bytes(&self) -> u64 {
+        unsafe { kv_model_size(self.model) }
+    }
+
+    /// Drop one sequence's tokens from the KV cache (branch eviction).
+    pub fn remove_sequence(&self, seq: i32) -> bool {
+        unsafe { kv_seq_rm(self.ctx, seq) != 0 }
+    }
+
+    /// Bytes currently held by one sequence's KV state.
+    pub fn state_size_bytes(&self, seq: i32) -> u64 {
+        unsafe { kv_state_size(self.ctx, seq) }
     }
 
     /// Tokenize text. Returns none on invalid UTF-8 input or tokenizer failure.

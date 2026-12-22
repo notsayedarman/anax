@@ -883,6 +883,9 @@ version = "0.1.0"
 [[package]]
 name = "xenarch-kv"
 version = "0.1.0"
+dependencies = [
+ "xenarch-core",
+]
 
 [[package]]
 name = "zeroize"
