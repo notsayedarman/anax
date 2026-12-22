@@ -56,7 +56,7 @@ def extract_code(raw, prompt):
 
 
 def run_sandboxed(code):
-    with tempfile.TemporaryDirectory(dir="/tmp/opencode") as d:
+    with tempfile.TemporaryDirectory() as d:
         with open(os.path.join(d, "sol.py"), "w") as f:
             f.write(code)
         cmd = SANDBOX + ["--bind", d, d, "--chdir", d, "python3", "-B", "sol.py"]

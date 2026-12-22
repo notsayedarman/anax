@@ -15,11 +15,16 @@ pub(crate) fn plan_cmd(args: &[String]) {
         eprintln!("--task required");
         std::process::exit(2)
     });
-    let base = flag(args, "--base").unwrap_or("/tmp/opencode/mosaic-agent");
+    let base = flag(args, "--base").map(str::to_string).unwrap_or_else(|| {
+        std::env::temp_dir()
+            .join("anax-agent")
+            .display()
+            .to_string()
+    });
     let n: usize = flag(args, "--n").and_then(|v| v.parse().ok()).unwrap_or(64);
     let dry = args.iter().any(|a| a == "--dry-run");
     let confirm = args.iter().any(|a| a == "--confirm");
-    let base_path = Path::new(base);
+    let base_path = Path::new(&base);
     if let Err(e) = std::fs::create_dir_all(base_path) {
         eprintln!("create {base}: {e}");
         std::process::exit(1);

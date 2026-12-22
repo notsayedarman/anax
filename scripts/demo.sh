@@ -9,7 +9,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CLI="$ROOT/target/debug/anax"
-WORK="$(mktemp -d /tmp/opencode/mosaic-demo-XXXXXX)"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/anax-demo-XXXXXX")"
 IMAGE="$WORK/mind.anax"
 CSV="$WORK/arith.csv"
 

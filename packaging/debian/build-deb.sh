@@ -7,10 +7,10 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/anax-cli/Cargo.toml | head -1)
 ARCH=${ARCH:-amd64}
-BIN=target/release/anax
+BIN=${ANAX_BIN:-target/release/anax}
 [ -x "$BIN" ] || { echo "missing $BIN: cargo build --release -p anax-cli" >&2; exit 1; }
 
-STAGE=$(mktemp -d /tmp/opencode/anax-deb-XXXXXX)
+STAGE=$(mktemp -d "${TMPDIR:-/tmp}/anax-deb-XXXXXX")
 mkdir -p "$STAGE/DEBIAN" "$STAGE/usr/bin" "$STAGE/usr/share/doc/anax" \
          "$STAGE/usr/share/bash-completion/completions" \
          "$STAGE/usr/share/zsh/site-functions" \

@@ -17,7 +17,7 @@ cargo build -q -p anax-cli
 BIN="$ROOT/target/debug/anax"
 STAMP=$(date +%Y%m%d-%H%M%S)
 OUT="$ROOT/reports/demo-e2e-$STAMP"
-WORK="/tmp/opencode/anax-demo-$STAMP"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/anax-demo-XXXXXX")"
 mkdir -p "$OUT" "$WORK"
 
 cat > "$OUT/commands.sh" <<'EOS'

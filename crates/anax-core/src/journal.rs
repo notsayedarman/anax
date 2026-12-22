@@ -178,11 +178,7 @@ mod tests {
     }
 
     fn tmpdir() -> PathBuf {
-        let base = if Path::new("/tmp/opencode").exists() {
-            PathBuf::from("/tmp/opencode")
-        } else {
-            std::env::temp_dir()
-        };
+        let base = std::env::temp_dir();
         let d = base.join(format!(
             "mosaic-journal-{}-{}",
             std::process::id(),
