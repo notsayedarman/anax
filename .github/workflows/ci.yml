@@ -68,6 +68,29 @@ jobs:
       - name: Style-check the formula
         run: brew style packaging/homebrew/anax.rb
 
+  aur:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      # Build the AUR package from this checkout and install it with pacman,
+      # inside Arch. No network source clone: the checkout is the source.
+      - name: Build and install the AUR package in Arch
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src archlinux:latest bash -c '
+            set -e
+            pacman -Sy --noconfirm --needed base-devel rust git >/dev/null
+            useradd -m builder
+            cp -a /src /work && chown -R builder /work
+            cd /work/packaging/aur
+            mkdir -p src/anax-git
+            tar -C /work --exclude=target -cf - . | tar -C src/anax-git -xf -
+            su builder -c "cd /work/packaging/aur && makepkg -f --noextract --nodeps"
+            pacman -U --noconfirm anax-git-*.pkg.tar.zst
+            anax --version
+            anax doctor | head -3
+          '
+
   packaging:
     runs-on: ubuntu-latest
     steps:
