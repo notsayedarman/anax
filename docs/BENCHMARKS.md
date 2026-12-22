@@ -49,9 +49,18 @@ baseline yet.
 - ARC-AGI: exact 0.0 / 0.0 / 0.0, spread 0.00 (echo baseline 0.0).
 - GSM8K: 0.65 / 0.65 / 0.65, spread 0.00.
 
-> 2026-12-22 rerun of the envelope script: peak 1002 MiB, mean 825 MiB, 37 samples, runner
-> exit 0 (`reports/vram-envelope-20261222-113508`). The earlier 1712 MiB run stands as the
-> recorded M9 measurement; the difference is not yet explained and both are probes.
+> 2026-12-22 reruns (fresh artifacts, same documented protocols):
+> - Perplexity / NLL / WikiText-103: PPL 13.2300 +/- 0.56720, identical to the original run
+>   (`reports/ppl-wikitext103-20261222-114537`). NLL = ln(PPL) = 2.583.
+> - llama-bench CPU pp512 / tg128: 66.32 +/- 2.94 / 19.31 +/- 0.42 t/s
+>   (`reports/llama-bench-20261222-114959`); the earlier run was 61.81 +/- 9.72 / 21.32 +/- 0.15.
+>   Prompt processing is faster, generation slightly slower: session drift on a throttled laptop.
+> - VRAM envelope: peak 1002 MiB, mean 825 MiB, 37 samples, runner exit 0
+>   (`reports/vram-envelope-20261222-113508`). The earlier 1712 MiB run stands as the recorded
+>   M9 measurement; the difference is not yet explained and both are probes.
+> - End-to-end demonstration recorded (`reports/demo-e2e-20261222-114502`, protocol next to the
+>   transcript): assimilate -> ask 12 -> source removed -> ask 15 -> image verify PASS ->
+>   daemon image open and branch fork -> sign -> trusted verify.
 
 ## Dev metrics (105-metric harness)
 
