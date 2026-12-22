@@ -1,83 +1,69 @@
 # Learner design record
 
-Direction: an agent that enters an environment with minimal prior knowledge, observes,
-experiments, forms concepts and compounds verified knowledge. This is the research track
-on top of Anax, not a replacement for it.
+Status: **the learner line is closed**. Rewritten 2026-12-22 from the 2026-12-18 design.
 
-## Constraints (from docs/NEEDS-ASSESSMENT.md)
+## Direction
 
-- Home: Anax repository. Compute: this laptop only (2 GiB VRAM, 15 GiB RAM).
-- Plasticity: memory + programs; base weights frozen. "Training" means updating memory,
-  tables, Q-values and methods - never gradients into the base model.
+An agent enters an environment with minimal prior knowledge, observes, experiments, forms
+concepts and compounds verified knowledge. This is the research track on top of Anax, not a
+replacement for it.
+
+## Constraints (from the needs assessment)
+
+- Home: the Anax repository. Compute: this laptop only (2 GiB VRAM, 15 GiB RAM).
+- Plasticity: memory and programs; base weights frozen. "Training" means memory, tables,
+  Q-values and methods - never gradients into the base model.
 - Autonomy: full inside the sandbox; external or irreversible actions gated.
-- Success: research paper plus a working agent. Horizon: weeks.
+- Success: a research paper plus a working agent. Horizon: weeks.
 - Evaluation: learning-progress metrics and standard benchmarks.
-- Models: local organs; the user's OpenAI-compatible API key is allowed for heavy reasoning.
+- Models: local organs; the user's OpenAI-compatible key allowed for heavy reasoning.
 
-## Architectural stack
+## The stack as built
 
-| Layer | Purpose | Current state |
+| Layer | Purpose | State |
 |---|---|---|
 | Environment adapter | Any Gymnasium env behind one line protocol | MiniGrid adapter (`anax-env`) |
-| Perception | Observation -> stable state descriptor | Object-centric descriptor added (nearest key/door/goal); still 0 DoorKey successes |
-| World model | (state, action) -> next state, reward, uncertainty | Count table + k-NN + hybrid |
-| Method memory | Compress transitions into executable rules | Mask induction: no gain yet |
-| Policy learner | Act from value estimates | Tabular Q-learning (Empty-5x5 learns) |
-| Metacognitive controller | Choose what to learn next | Implemented: windowed progress scheduler (L6) |
-| Experiment manager | Hypothesis -> authorized experiment -> outcome | Planner + gate exist; record schema below |
-| Consolidation | Promote verified experience, decay the rest | Image journal + chambers exist |
+| Perception | Observation to stable descriptor | Object-centric descriptor; still 0 DoorKey successes |
+| World model | (state, action) to next state, reward, uncertainty | Count table, k-NN, hybrid |
+| Method memory | Compress transitions into executable rules | Mask induction: no gain |
+| Policy learner | Act from value estimates | Tabular Q learns Empty-5x5; fails DoorKey |
+| Metacognitive controller | Choose what to learn next | Implemented with a staleness revisit |
+| Consolidation | Promote verified experience, decay the rest | Image journal and chambers only |
 | Evaluation | Learning curves, transfer, compression | `LearningProgress`, bucket accuracy |
 
-## Discovery-loop record (proposed schema)
+## Experiment queue
 
-```text
-hypothesis v1
-id <u64>
-statement <one line, falsifiable>
-contrast <alternative explanation>
-prediction <what will be observed if true>
-test <command or experiment descriptor>
-authorization <sandbox | user-approved | refused>
-outcome <observed result>
-verdict <supported | contradicted | inconclusive>
-evidence <artifact path or ledger facet id>
-```
-
-Claims enter shared memory only after a machine check and independent review (A16). The
-epistemic ledger in `anax-core::chambers` already stores claims with evidence and keeps
-contradictions side by side.
-
-## Experiment queue (kill criteria included)
-
-| ID | Question | Kill criterion |
+| ID | Question | Outcome |
 |---|---|---|
-| L1 | Does a memory-augmented state beat a flat observation hash? | No bucket-accuracy gain at equal steps (so far: no gain) |
-| L2 | Does method memory beat the exact table? | **Killed 2026-12-18**: byte masks, structural masks, learned metric and slot descriptor all failed to beat exact (0.87) on held-out DoorKey episodes |
-| L3 | Does Q-learning with curiosity solve DoorKey? | **Killed 2026-12-18**: 2000 episodes, 4 successes (0.002), return windows flat at 0.0 with isolated spikes - no rising trend |
-| L4 | Does a multi-task family (DoorKey 5x5/6x6/8x8) reward compositional methods? | No transfer gain over exact |
-| L5 | Does an object-centric slot descriptor beat raw region bytes for NN? | **Killed 2026-12-18**: no accuracy gain (0.844 vs 0.841) |
-| L6 | Does the metacognitive controller improve learning progress per step? | Partial: runs, but improvement-greedy starves hard tasks (299/1 split) - a staleness revisit term is now implemented (`controller.rs`); round-robin comparison pending |
+| L1 | Does memory-augmented state beat a flat observation hash? | No bucket-accuracy gain; aliasing traded for lost repeats |
+| L2 | Does method memory beat the exact table? | **Killed**: four schemes, 0.832-0.860 vs exact 0.874 |
+| L3 | Does Q-learning with curiosity solve DoorKey? | **Killed**: 4 successes in 2000 episodes, flat windows |
+| L4 | Does a multi-task family reward compositional methods? | No transfer gain over exact |
+| L5 | Does an object-centric slot descriptor beat raw region bytes? | **Killed**: 0.844 vs 0.841 |
+| L6 | Does the controller improve progress per step? | Partial: starvation bounded by a revisit term; round-robin baseline not run |
 
-## Evaluation of "learning", not just accuracy
+Also negative: linear Q, REINFORCE, options and R-max on DoorKey (0 successes at their
+budgets).
+
+## Evaluation of learning, not just accuracy
 
 - Windowed mean return and its delta (`LearningProgress`).
-- Bucket accuracy by prior experience (exposes aliasing, as measured).
-- Coverage vs accuracy trade-off (NN vs exact).
+- Bucket accuracy by prior experience (exposes aliasing).
+- Coverage versus accuracy (k-NN versus exact).
 - Transfer to held-out task families.
-- MDL compression of methods vs raw transitions.
+- MDL compression of methods versus raw transitions.
 
 ## Open decisions
 
-1. Representation: object-centric slots vs region bytes (experiment L5 decides).
-2. Whether to add the API-backed organ as the "planner" for hypothesis generation.
+1. Representation: object-centric slots with inventory, or a richer symbolic state. Both
+   learners stalled without inventory awareness.
+2. Whether the API-backed organ should generate hypotheses (only if egress is consented).
 3. Consolidation policy: when a method is promoted from quarantine.
-4. Reward shaping or options for DoorKey (L3).
+4. Reward shaping or options: both were tried and both were negative.
 
 ## Honest position
 
-The learner is a prototype. It learns on easy tasks (Empty-5x5), fails on harder ones
-(DoorKey), and its method-memory schemes have not beaten exact matching. Linear function approximation also produced zero
-successes on DoorKey, so the learner line is paused pending an object-centric representation
-rather than continued by more variants of the same idea. Negative results
-are recorded in `docs/MILESTONES.md`. The next claim must be earned by an experiment, not
-asserted.
+The learner is a prototype that learns on easy tasks and fails on harder ones; its
+method-memory schemes never beat exact matching. Negative results are recorded in
+`docs/BENCHMARKS.md` and `docs/STATUS.md`. A restart needs a new state representation, not
+another variant of the same idea.

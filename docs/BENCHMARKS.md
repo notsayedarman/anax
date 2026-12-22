@@ -1,139 +1,154 @@
 # Benchmark report
 
-Every row names the command or artifact that produced it. Probes are one run, no seeds.
-Final claims need three seeds (GOAL.md 9.5). Protocol files sit next to the raw runs in
-`reports/` (gitignored) and are summarized here.
+Every row names the command or artifact that produced it. Numbers are probes unless a row
+says otherwise; no row is a final claim. Protocol files sit next to the raw runs in
+`reports/` (gitignored) and are fingerprinted by `docs/report-hashes.sha256`.
 
-Hardware: Omarchy Linux, i7-8550U (4c/8t), 15.5 GiB RAM, NVIDIA MX150 2048 MiB.
-Model: granite-4.0-h-1b Q4_K_M, 856 MiB, 1.46B params (llama-bench).
+## Machine and model
 
-## Capability benchmarks (contract order)
+Omarchy Linux, Intel i7-8550U (4c/8t), 15.5 GiB RAM, NVIDIA MX150 2048 MiB.
+Generator: granite-4.0-h-1b Q4_K_M, 856 MiB, 1.46B parameters (llama-bench).
 
-| # | Benchmark | Status | Result | Command / artifact |
+## The 15 contract benchmarks
+
+| # | Benchmark | Status | Result | Artifact |
 |---|---|---|---|---|
-| 1 | NLL | measured (derived) | 2.583 per token = ln(PPL 13.2300) | derived from the WikiText-103 perplexity run below |
-| 2 | Perplexity | measured probe | 13.2300 +/- 0.56720 | `llama-perplexity -m ... -f data/wikitext-103-test.txt -c 512 --chunks 20 -t 4` -> `reports/ppl-wikitext103-20261217-153725` |
-| 3 | WikiText-103 | measured probe | same run as #2 (test split, 20 of ~500 chunks) | same artifact |
-| 4 | HellaSwag | measured probe, 3 runs | 0.50 (40 items, 0-shot, random 0.25); runs 0.50/0.50/0.50, spread 0.00 | `scripts/eval_mcq.py --benchmark hellaswag --n 40 ...`; first artifact `reports/eval-hellaswag-20261217-154128` |
-| 5 | PIQA | measured probe, 3 runs | 0.475 (19/40, 0-shot, random 0.25); runs 0.475/0.475/0.475, spread 0.00 | `scripts/eval_mcq.py --benchmark piqa --n 40 ...`; first artifact `reports/eval-piqa-20261217-190800` |
-| 6 | ARC-Challenge | measured probe, 3 runs | 0.725 (29/40, 0-shot, random 0.25); runs 0.725/0.725/0.725, spread 0.00 | `scripts/eval_mcq.py --benchmark arc --n 40 ...`; first artifact `reports/eval-arc-20261217-184637` |
-| 7 | GSM8K | measured probe, 3 runs | 0.65 (13/20, 0-shot, 256 new tokens); runs 0.65/0.65/0.65, spread 0.00 | `scripts/eval_mcq.py --benchmark gsm8k --n 20 ...`; first artifact `reports/eval-gsm8k-20261217-180954` |
-| 8 | MMLU | measured probe, 3 runs | 0.40 (40 items, 0-shot, random 0.25); runs 0.40/0.40/0.40, spread 0.00 | `scripts/repeat_probe.sh 3 ... eval_mcq.py --benchmark mmlu --n 40`; first artifact `reports/eval-mmlu-20261217-154752` |
-| 9 | BIG-Bench Hard | measured probe (one subtask) | 0.55 (22/40, `boolean_expressions`, 0-shot, random 0.25) | `scripts/eval_mcq.py --benchmark bbh --n 40 ...` -> `reports/eval-bbh-20261217-193504`. Only 1 of 27 subtasks; not full BBH. |
-| 10 | IFEval | measured probe (check subset) | strict 0.167 on 12 supported prompts (coverage 0.6) | `scripts/eval_ifeval.py --n 20 ...` -> `reports/eval-ifeval-20261217-193853`. Documented check subset; unsupported prompts excluded, not counted. |
-| 11 | HumanEval | measured probe, 3 runs | pass@1 0.60 at n=10; runs 0.60/0.60/0.60, spread 0.00. Earlier n=5 probe was 0.80 (small sample) | `scripts/eval_humaneval.py --n 10 ...`; artifacts `reports/eval-humaneval-20261218-111323`, `-111732`, `-112121` |
-| 12 | LongBench | measured probe, 3 runs | mean F1 0.004878 (10 items, triviaqa, context truncated to 12000 chars, empty baseline 0.0); runs identical, spread 0.00 | `scripts/eval_longbench.py --n 10 ...`; artifacts `reports/eval-longbench-triviaqa-20261217-205019`, `-20261218-120226`, `-121136`. Truncation is a real limitation |
-| 13 | LoCoMo | measured probe, 3 runs | mean F1 0.0, exact match 0.0, evidence recall@10 0.425; runs identical, spread 0.00 (20 items, categories 1-4, empty baseline 0) | `scripts/eval_locomo.py --n 20 ...`; artifacts `reports/eval-locomo-20261217-200304`, `-20261218-112430`, `-112759`. Mirrored data, research use |
-| 14 | ARC-AGI | measured probe, 3 runs | exact match 0.0 (0/20); correct output shape 14/20; echo-input baseline 0.0; three runs all 0.0, spread 0.00 | `scripts/eval_arc_agi.py --n 20 ...`; artifacts `reports/eval-arc-agi-20261217-194438`, `-20261218-113526`, `-114648` |
-| 15 | SWE-bench Verified | harness validated; model patch evaluated | gold: 1/1 resolved, 0 errors, 13m52s. Model patch (granite, 47-line diff): 0 resolved / 1 unresolved, 0 errors, 1m55s | gold `reports/gold.mosaic-20261217-215110.json`; model `reports/compact-mosaic__granite-4.0-h-1b.mosaic-20261217-230050.json` |
+| 1 | NLL | measured (derived) | 2.583 per token = ln(PPL 13.2300) | derived from #2 |
+| 2 | Perplexity | measured probe | 13.2300 +/- 0.56720 | `reports/ppl-wikitext103-*` |
+| 3 | WikiText-103 | measured probe | same run: test split, 20 of ~500 chunks, ctx 512 | same |
+| 4 | HellaSwag | probe, 3 runs | 0.50 (40 items, chance 0.25); runs identical | `reports/eval-hellaswag-*` |
+| 5 | PIQA | probe, 3 runs | 0.475 (19/40, chance 0.5 for two choices; an early note said 0.25) | `reports/eval-piqa-*` |
+| 6 | ARC-Challenge | probe, 3 runs | 0.725 (29/40) | `reports/eval-arc-*` |
+| 7 | GSM8K | probe, 3 runs | 0.65 (13/20) | `reports/eval-gsm8k-*` |
+| 8 | MMLU | probe, then official-scale | **0.526 (263/500)**; the n=40 probe was 0.40. Predictions skew to "C" (240/500) | `reports/eval-mmlu-20261222-162534`, `reports/eval-mmlu-*` |
+| 9 | BIG-Bench Hard | probe, 1 of 27 subtasks | 0.55 (22/40, `boolean_expressions`, chance 0.25) | `reports/eval-bbh-*` |
+| 10 | IFEval | probe, check subset | strict 0.167 on 12 supported prompts, coverage 0.6 | `reports/eval-ifeval-*` |
+| 11 | HumanEval | probe, then official-scale | **0.3963 (65/164)** on the full set, bwrap-sandboxed, baseline 0.0. Earlier: 0.60 at n=10, 0.80 at n=5 | `reports/eval-humaneval-20261222-115301` |
+| 12 | LongBench | probe, 3 runs | mean F1 0.004878 (10 items, triviaqa, context truncated to 12000 chars), runs identical | `reports/eval-longbench-triviaqa-*` |
+| 13 | LoCoMo | probe, 3 runs | F1 0.0, EM 0.0, evidence recall@10 0.425 (20 items, categories 1-4) | `reports/eval-locomo-*` |
+| 14 | ARC-AGI | probe, 3 runs | exact 0.0 (0/20), output shape 14/20, echo baseline 0.0 | `reports/eval-arc-agi-*` |
+| 15 | SWE-bench Verified | harness validated; model patch evaluated | gold 1/1 resolved; model patch 0/1 resolved, 0 errors | `reports/gold.mosaic-*.json`, `reports/compact-mosaic__granite-*.json` |
 
-Trivial baseline per run: random choice 0.25 for the MCQ probes; GSM8K has no trivial
-baseline yet.
+All repeated rows are deterministic at temperature 0 (spread 0.00), which does not estimate
+run-to-run variance. HumanEval and MMLU are now at official scale; the rest are small probes.
 
-## Supplementary benchmarks (beyond the contract's 15)
+## Supplementary benchmarks
 
-| Benchmark | Status | Result | Command / artifact |
+| Benchmark | Result | Artifact |
+|---|---|---|
+| SVAMP (40 maths word problems, 0-shot) | 0.825 (33/40), 3 runs identical | `reports/eval-svamp-*` |
+| Arithmetic battery through the Mind Image (300 queries) | 300/300 exact across ints, negatives, decimals | `mind-nemotron.mosaic`, `ask` |
+| 2D spatial memory (MiniGrid, 3 seeds x 30 episodes) | single-room navigation 1.000; multi-room 0.367 / 0.422 / 0.678 (0.422 / 0.422 / 0.722 with the Monte Carlo selector) | `reports/spatial-*`, `docs/SPATIAL-MEMORY.md` |
+
+## Speed and memory
+
+CPU, 4 threads, `llama-bench -p 512 -n 128 -r 3`:
+
+| Run | pp512 (t/s) | tg128 (t/s) |
+|---|---|---|
+| 2026-12-17 | 61.81 +/- 9.72 | 21.32 +/- 0.15 |
+| 2026-12-22 rerun | 66.32 +/- 2.94 | 19.31 +/- 0.42 |
+
+The spread is session drift on a throttled laptop, not a speed claim.
+
+GPU (Vulkan, MX150, `-ngl 99`): prompt 21.7 t/s, generation 10.2 t/s - **slower than CPU**
+for this 1B model. Partial offload (`-ngl 20`, ctx 4096): 1285 MiB, 3.7 t/s. GPU residency
+here is a memory constraint, not a speed win.
+
+VRAM envelope (`scripts/vram_envelope.sh`, sampling nvidia-smi every 0.2 s):
+
+| Run | Peak | Mean | Samples | Exit |
+|---|---|---|---|---|
+| 2026-12-17 | 1712 MiB | 1583 MiB | 28 | 0 |
+| 2026-12-22 rerun | 1002 MiB | 825 MiB | 37 | 0 |
+
+The difference between the two runs is not yet explained; both are probes with their
+protocols beside them.
+
+Pooled organ sets (`scripts/vram_pooled.sh`):
+
+| Set | Peak VRAM | Peak RAM | Exits |
 |---|---|---|---|
-| SVAMP (maths word problems) | measured probe, 3 runs | 0.825 (33/40, 0-shot, 256 new tokens); runs identical, spread 0.00 | `scripts/repeat_probe.sh 3 ... eval_mcq.py --benchmark svamp --n 40`; first artifact `reports/eval-svamp-20261218-142529` |
-| Arithmetic battery through the Mind Image | measured | 300/300 exact: small ints, large ints, negatives, decimals (75 each) | `ask` on `mind-nemotron.mosaic`; method `(add v0 v1)` |
-| 2D spatial memory (MiniGrid) | measured probe, 3 seeds x 30 episodes | single-room navigation 1.000; multi-room ObstructedMaze 2Dlhb 0.367, 1Q 0.422, Full 0.678; descriptor designs 4, all without consistent gain; learners 3 families, 0 successes | `anax map ...`; artifacts `reports/spatial-expand-20261218-225744` and later; summary `docs/SPATIAL-MEMORY.md` |
+| 4 organs | 1451 MiB | 9569 MiB | all 0 |
+| 6 organs | 1967 MiB | 9342 MiB | all 0 |
+| 7 organs | 1968 MiB | - | all 0 |
+| 8 organs (3 runs) | 1967 / 1967 / 1967 MiB | ~9.4 GiB | all 0 |
 
-## Seeded repeats
+81 MiB headroom at the worst case. Context size barely matters (1024/2048/4096: 1684 /
+1694 / 1712 MiB in the original run): the weights dominate. The 512 MiB reserve was
+measured infeasible; the default reserve is 64 MiB (`docs/DECISIONS.md` D11). With the
+generator and vision both offloaded, the generator failed to start: the one-heavy-sense
+rule is real.
 
-- MMLU: three runs, 0.40 / 0.40 / 0.40, spread 0.00 (`scripts/repeat_probe.sh 3`).
-- PIQA: 0.475 / 0.475 / 0.475, spread 0.00.
-- ARC-Challenge: 0.725 / 0.725 / 0.725, spread 0.00.
-- HellaSwag: 0.50 / 0.50 / 0.50, spread 0.00.
-- HumanEval (n=10): 0.60 / 0.60 / 0.60, spread 0.00.
-- LoCoMo: F1 0.0 / 0.0 / 0.0, evidence recall 0.425 in all three, spread 0.00.
-- ARC-AGI: exact 0.0 / 0.0 / 0.0, spread 0.00 (echo baseline 0.0).
-- GSM8K: 0.65 / 0.65 / 0.65, spread 0.00.
+KV state: 58.1 MB at a 512-token context. The Rust adapter restores sequence state
+bit-exactly (same-context clone, fresh context, file reload) and forks diverge
+independently. A 2026-12-22 battery adds 24 checks across 2 contexts x 3 prompts: clone,
+restore into a context that never saw the prompt, rollback by sequence removal plus
+restore, and a diverging fork.
 
-> 2026-12-22 reruns (fresh artifacts, same documented protocols):
-> - Perplexity / NLL / WikiText-103: PPL 13.2300 +/- 0.56720, identical to the original run
->   (`reports/ppl-wikitext103-20261222-114537`). NLL = ln(PPL) = 2.583.
-> - llama-bench CPU pp512 / tg128: 66.32 +/- 2.94 / 19.31 +/- 0.42 t/s
->   (`reports/llama-bench-20261222-114959`); the earlier run was 61.81 +/- 9.72 / 21.32 +/- 0.15.
->   Prompt processing is faster, generation slightly slower: session drift on a throttled laptop.
-> - VRAM envelope: peak 1002 MiB, mean 825 MiB, 37 samples, runner exit 0
->   (`reports/vram-envelope-20261222-113508`). The earlier 1712 MiB run stands as the recorded
->   M9 measurement; the difference is not yet explained and both are probes.
-> - End-to-end demonstration recorded (`reports/demo-e2e-20261222-114502`, protocol next to the
->   transcript): assimilate -> ask 12 -> source removed -> ask 15 -> image verify PASS ->
->   daemon image open and branch fork -> sign -> trusted verify.
-> - HumanEval at official scale, full 164-problem set: pass@1 0.3963 (65/164), prompt-echo
->   baseline 0.0, mean 21.4 s/problem, 4 CPU threads, bwrap sandbox
->   (`reports/eval-humaneval-20261222-115301`). The earlier n=10 probe was 0.60; small samples
->   move a lot. This measures the frozen 1.46B organ, not the method-memory contribution.
+## Method-memory ablations
 
-> 2026-12-22 equal-bytes, out-of-language families (120 datasets x 5 seeds): modulo,
-> piecewise and noisy rows. Method held-out 0.000 and best raw chunk 0.000 in every
-> family (`reports/equal-bytes-20261222-162150`). At this byte budget neither arm
-> generalizes outside the method language: the in-language advantage does not transfer.
-> 2026-12-22 equal-bytes, multi-seed (500 arithmetic datasets x 5 seeds): method held-out
-> mean 0.768 vs best raw chunk 0.268; method wins 282, chunk wins 8, ties 210
-> (`reports/equal-bytes-20261222-160646`). Text-transform datasets are skipped: the chunk
-> baseline is numeric-only. Synthetic rows, one machine.
+Hierarchy versus flat (same method set and bytes, interleaved timing, medians):
 
-## Dev metrics (105-metric harness)
+| Setting | Flat evals | Arity evals | Ratio | Time ratio |
+|---|---|---|---|---|
+| 60 methods, 100 queries | 5060 | 2000 | 2.53x | 1.18x |
+| 400 methods, 200 queries | 10200 | 4000 | 2.55x | 1.16x |
+| 800 methods, 300 queries, 4 arities | 15180 | 6000 | 2.530x | 1.175 / 1.141 / 1.179x |
+| 800 methods, arities 2/4/6/8 | - | - | 1.500 / 2.530 / 3.443 / 4.533 | 1.089 / 1.169 / 1.296 / 1.422x |
+| Real image, 3 methods, arities 1-3 | 12000 | 6000 | 2.00x | 205 vs 206 ns |
 
-Tracked now: per-item latency (ms), process RSS (via `/usr/bin/time -v` when used),
-VRAM total/free (`nvidia-smi` through `anax budget`), tokens/s (llama-bench),
-perplexity, accuracy, time per assimilation row.
+The fair baseline: a prebuilt arity index evaluates **exactly** the hierarchical count
+(800 methods, 300 queries: flat 15180, hierarchical 6000, index 6000; three runs), with
+timing within noise (index 60/100/59 ns vs hierarchical 57/92/56 ns). The gain belongs to
+the arity partition, not to hierarchy.
 
-Not tracked yet: energy, context and batch scaling curves, quantisation matrix,
-reliability, deployment metrics. The `anax-core::metrics` six-clock record exists;
-the harness that fills it for every action is open.
+Equal bytes, method versus raw example memory:
 
-## Speed
+| Study | Result |
+|---|---|
+| 72-byte method vs best raw-chunk prefix on four arithmetic families | method held-out 1.000; best chunk 0.006-0.024 |
+| 500 arithmetic datasets x 5 seeds | method mean 0.768 vs chunk 0.268; 282 method wins, 8 chunk wins, 210 ties |
+| 120 out-of-language datasets x 5 seeds (modulo, piecewise, noisy) | method 0.000 vs chunk 0.000 in every family |
 
-`llama-bench -p 512 -n 128 -r 3`, CPU, 4 threads: pp512 61.81 +/- 9.72 t/s,
-tg128 21.32 +/- 0.15 t/s. Raw: `reports/llama-bench-20261217-153612`.
+The in-language advantage does not transfer out of language, and at this byte budget
+neither arm generalizes there.
 
-Vulkan GPU (MX150, `-ngl 99`, one short run during the envelope measurement):
-prompt 21.7 t/s, generation 10.2 t/s. Slower than CPU for this 1B model on this
-Pascal card. Reported as measured, not as a win.
+## Learning and spatial memory
 
-Partial offload (`-ngl 20`, ctx 4096): peak VRAM 1285 MiB, generation 3.7 t/s.
-Less VRAM but much slower: GPU residency here is a memory constraint, not a speed win.
+World models on DoorKey (20 train / 10 held-out episodes unless noted):
 
-## 2 GiB VRAM envelope
+| Model | Accuracy | Coverage |
+|---|---|---|
+| Exact transition table | 0.874 | 0.988 |
+| k-NN k=1 | 0.841 | 1.000 |
+| Hybrid, region descriptor | 0.931 | 0.961 exact |
+| Method memory (4 schemes) | 0.832-0.860 | ~0.99 |
+| Structural masks, 60 training episodes | 0.763 vs exact 0.849 | - |
+| Cross-task transfer 5x5 -> 6x6 | exact 0.824, methods 0.821, NN 0.641 | - |
 
-`scripts/vram_envelope.sh`: granite Q4_K_M on Vulkan1 (MX150), `-ngl 99`, n=64,
-sampling `nvidia-smi memory.used` every 0.2 s.
+Learners:
 
-- peak 1712 MiB, mean 1583 MiB, 28 samples, exit 0. PASS under 2048 MiB.
-- Raw: `reports/vram-envelope-20261217-190717`.
-- Caveats: default context, short run, one sample. Larger context and the full
-  organ set need re-measurement at M9.
+| Setting | Result |
+|---|---|
+| Tabular Q, Empty-5x5, 300 episodes | return 0.024 -> 0.473; 150/300 successes |
+| Tabular Q, DoorKey-5x5, 300 episodes | 0 successes |
+| Curiosity, DoorKey, 2000 episodes | 4 successes (0.002), no rising trend |
+| Linear Q, DoorKey, 300 / 1000 episodes | 0 successes |
+| Options learner, DoorKey, 300 episodes | 0 successes |
+| R-max, DoorKey, 300 episodes x 3 seeds | 0 successes |
+| REINFORCE over the map descriptor | 0 successes |
+| Metacognitive controller, 2 tasks | 299/1 selection (starved); 294/6 with staleness |
+| Potential shaping, DoorKey, 500 episodes, weight 0.5 / 2.0 | 1 success each |
 
-Pooled organs (`scripts/vram_pooled.sh`, `reports/vram-pooled-20261217-202201`):
-generator and SmolVLM vision hot on the MX150, Whisper hearing and Kokoro speech in RAM
-at the same time.
+Spatial map: single-room environments 1.000; multi-room 0.367 / 0.422 / 0.678 (default) and
+0.422 / 0.422 / 0.722 (Monte Carlo). All sampled multi-room failures classified as
+exploration gaps (90 episodes per environment). Four descriptor designs gave no consistent
+gain over the equal-length view descriptor; one had a geometry bug (fixed 2026-12-22) so
+those comparisons are retired pending a rerun.
 
-- peak VRAM 1451 MiB, peak system RAM used 9569 MiB, 219 samples, exits 0/0/0/0.
-  PASS under 2048 MiB VRAM.
+## Not measured
 
-Six-organ pool (`reports/vram-pooled-20261218-110951`): generator hot on the MX150, and
-vision, hearing, speech, JEPA and e5-small embedding all in RAM at the same time.
-
-- peak VRAM 1967 MiB, peak system RAM 9342 MiB, 71 samples, exits 0/0/0/0/0/0.
-  PASS under 2048 MiB, but only 81 MiB headroom: the 512 MiB reserve policy is not met in
-  practice. Either the reserve policy or the generator placement must change.
-- Contention finding: with the generator *and* vision both offloaded to the MX150, the
-  generator failed to start (exit 1, peak 1898 MiB). The one-heavy-thing-hot pooling rule is
-  real, not theoretical.
-
-- Eight-organ pool: generator on GPU; vision, hearing, speech, JEPA, embedding, Silero VAD
-  and the Qwen3-Reranker-0.6B served by llama-server in RAM. The rerank endpoint returns
-  0.998 for a relevant document and 0.00001 for an irrelevant one (llama-embedding's rank
-  pooling was degenerate). Three runs: peak VRAM 1967 / 1967 / 1967 MiB (spread 0.00), all
-  processes exit 0, PASS with ~81 MiB headroom. Peak RAM on the idle machine: 9463 and 9352
-  MiB (an earlier run read 10269 MiB as an upper bound while a repeat chain ran).
-  Artifacts `reports/vram-pooled-20261218-115843` and the two later runs.
-- Reserve policy check (`scripts/vram_envelope.sh` with ctx 1024/2048/4096): peak VRAM
-  1684 / 1694 / 1712 MiB. Context size barely matters; the weights dominate. A 512 MiB
-  reserve (1536 MiB usable) is infeasible for this generator on the GPU. Measured headroom
-  is ~336 MiB at 4096 for a short run, 81 MiB in the six-organ pool. Resolved in
-  docs/DECISIONS.md D11: default reserve is 64 MiB.
-
+Energy, batch and context scaling curves beyond the envelope runs, a quantisation matrix,
+deployment metrics, latency under load, a second machine, and any external reproduction.
+The six-clock record type exists; only the inference clock is filled by `anax measure`.

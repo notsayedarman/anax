@@ -8,7 +8,7 @@ present.
 
 | Fact | Value |
 |---|---|
-| Tag | `anax-v0.2.0` (commit `81720f3`) |
+| Tag | `anax-v0.2.0` (commit `81720f3`) is the verified run below; later tags exist (`anax-v0.3.0`) and should be re-verified before being cited |
 | Rust | `rustc 1.100.1` used for the verified run; MSRV declared `rust-version = "1.88"` in every crate (edition 2024 + let-chains) |
 | Dependencies | pinned by the committed `Cargo.lock` |
 | Python probes | `uv 0.13.12` (ad-hoc `uv run --with ...`, no requirements file) |
