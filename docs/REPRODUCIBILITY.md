@@ -9,7 +9,7 @@ present.
 | Fact | Value |
 |---|---|
 | Tag | `anax-v0.2.0` (commit `81720f3`) is the verified run below; later tags exist (`anax-v0.3.0`) and should be re-verified before being cited |
-| Rust | `rustc 1.100.1` used for the verified run; MSRV declared `rust-version = "1.88"` in every crate (edition 2024 + let-chains) |
+| Rust | `rustc 1.100.1` used for the verified run; the engine crates declare MSRV 1.88 (verified on x86_64 and ARM64 Linux), the CLI follows its dependencies (no declared MSRV) |
 | Dependencies | pinned by the committed `Cargo.lock` |
 | Python probes | `uv 0.13.12` (ad-hoc `uv run --with ...`, no requirements file) |
 | llama.cpp | local checkout at `b8d32bd` (gitignored, not part of the clone) |

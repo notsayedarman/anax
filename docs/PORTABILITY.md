@@ -71,7 +71,7 @@ named here.
 
 - Linux x86-64 tested; 8 GiB RAM; 2 GiB VRAM target (GPU optional - CPU is the measured fast
   path for the 1B model here).
-- Rust 1.88+ to build.
+- Engine crates: Rust 1.88+ (verified). The CLI depends on external crates and follows their MSRV; it is verified with current stable (1.100.1).
 - Full inference needs a llama.cpp build and GGUF models; MiniGrid commands need `uv`.
 
 ## Adding a platform

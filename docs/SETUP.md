@@ -4,7 +4,7 @@ Reproducible from a fresh Omarchy/Arch-like Linux. No sudo is used anywhere.
 
 ## Prerequisites
 
-- Rust and Cargo. MSRV 1.88 (edition 2024 + let-chains); the verified runs used 1.100.1.
+- Rust and Cargo. Engine crates: MSRV 1.88 (verified). CLI: follows its dependencies; verified with stable 1.100.1.
 - `g++`, `make`, `cmake` for the llama.cpp build.
 - `uv` for Python 3.12 probes and the MiniGrid bridge.
 - git.

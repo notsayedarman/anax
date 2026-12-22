@@ -11,7 +11,7 @@
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2D5A4C)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.3.0-191813)](CHANGELOG.md)
-[![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-7A5318)](Cargo.toml)
+[![Rust stable](https://img.shields.io/badge/rust-stable-7A5318)](Cargo.toml)
 [![Platform: Linux](https://img.shields.io/badge/platform-Linux-56534A)](docs/LIMITATIONS.md)
 [![Status: research prototype](https://img.shields.io/badge/status-research%20prototype-8A3B32)](docs/STATUS.md)
 [![Docs](https://img.shields.io/badge/docs-docs%2Findex.md-D4CEC0)](docs/index.md)
