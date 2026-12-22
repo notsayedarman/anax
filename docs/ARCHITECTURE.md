@@ -42,8 +42,7 @@ Four interfaces every workstream uses. Exact schemas land with the M2 implementa
 
 - **Facet schema**: id, kind (Skill/Belief/Policy/Procedure), compartment path, content,
   provenance handle, verification state (pending/verified/quarantined), generation.
-- **Ledger record**: operation, actor, timestamp, inputs, checks, result, prior record hash.
-  Append-only.
+- **Ledger record (format 2)**: seq, op, detail, prior hash (BLAKE3), hash. Append-only.
 - **Residency API**: admit/settle/evict a named object against a tier and the VRAM budget.
   Admission refuses with numbers rather than silently degrading.
 - **Benchmark record**: benchmark, protocol (tokenization, splits, decoding, hardware),

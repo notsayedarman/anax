@@ -74,7 +74,8 @@ project was named Compact Mosaic: the product is now XenArchy and the CLI is
   Adding more there is a design decision recorded in `docs/DECISIONS.md`.
 - Mind Image writes go through `MindImage::save_atomic` (fsync, single rename, retention
   policy). `journal.rs` is the durable append/replay layer (`save_durable`/`open_durable`)
-  for crash replay. Checksums and ledger hashes are FNV-1a, not cryptographic.
+  for crash replay. Mind Image checksums and ledger hashes are BLAKE3 (format 2); the
+  journal and KV spill keep FNV-1a for torn-write detection.
 - One user, one machine, Linux only; no multi-tenant isolation. The engine daemon binds a
   local Unix socket, not a network port.
 - The GitHub remote is private. Never change its visibility.

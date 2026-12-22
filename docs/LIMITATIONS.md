@@ -57,8 +57,10 @@ Status: M11. Every item is known and recorded rather than hidden.
   a serving loop inside a real attention kernel.
 - The Mind Image compartments are path-namespaced keys in a flat map; the chamber taxonomy is
   enforced by construction, not by a nested container type.
-- Checksums and ledger hashes use FNV-1a, which is not cryptographic. Upgrade before images
-  cross trust boundaries.
+- The Mind Image checksum and ledger chain use BLAKE3 (format 2; format 1 images are read
+  and upgraded on load). The journal and KV spill still use FNV-1a torn-write detection. The
+  image is not signed: a writer can rewrite it and recompute the chain, so it is not
+  tamper-proof across trust boundaries.
 - Routing is first-applicable-method by arity; no learned routing.
 - No weight training in this run. Learning is memory and methods only.
 - One user, one machine, Linux only. No other OS has been tested.

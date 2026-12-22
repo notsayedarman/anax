@@ -195,3 +195,17 @@ journal), M3 (thresholds) and M5 (JEPA).
 - Still open: the daemon does not host model contexts, so its residency table continues to
   admit caller-declared object sizes. Attributing real allocations end to end remains the
   H7/PF-01 gap.
+
+## D19 - Mind Image format 2 uses BLAKE3 (2026-12-22)
+
+- The Mind Image checksum and ledger chain moved from FNV-1a/u64 to BLAKE3/32-byte hashes.
+  This is the first external dependency of an engine crate (`blake3`), justified because
+  hand-written cryptography is not acceptable. The zero-dependency convention now has one
+  recorded exception.
+- Format 2 is written; format 1 is still read, verified with its original FNV chain and
+  upgraded in memory, so the next save writes format 2. Both repository images were loaded
+  and verified unchanged after the change.
+- The journal and KV spill keep FNV-1a: transient torn-write detectors over payloads that
+  carry their own integrity.
+- The image is not signed. Tamper evidence across trust boundaries still needs a signature
+  or MAC.

@@ -219,8 +219,8 @@ fn ledger_json(image: &MindImage) -> Json {
                     ("seq", Json::Num(r.seq as f64)),
                     ("op", Json::Str(r.op.clone())),
                     ("detail", Json::Str(r.detail.clone())),
-                    ("prevHash", Json::Num(r.prev_hash as f64)),
-                    ("hash", Json::Num(r.hash as f64)),
+                    ("prevHash", Json::Str(xenarch_core::image::hex(&r.prev_hash))),
+                    ("hash", Json::Str(xenarch_core::image::hex(&r.hash))),
                 ])
             })
             .collect(),

@@ -1,19 +1,24 @@
-//! Mind Image v1 (`.mosaic`): identity, compartments of facets, policy, ledger.
+//! Mind Image (`.mosaic`): identity, compartments of facets, policy, ledger.
 //!
-//! Binary layout (little endian):
+//! Binary layout, format 2 (little endian):
 //!
 //! ```text
 //! magic     8 bytes  b"MOSAIC1\0"
-//! version   u32      format version (1)
+//! version   u32      format version (2)
 //! identity  str mind_id, u64 identity_version
 //! policy    u32 keep_old_images
 //! compart.  u32 count, then per compartment:
 //!             str name, u32 facet_count, then per facet:
 //!               u64 id, u8 kind, str name, str content, u8 verified
 //! ledger    u32 count, then per record:
-//!             u64 seq, str op, str detail, u64 prev_hash, u64 hash
-//! checksum  u64      FNV-1a over all preceding bytes
+//!             u64 seq, str op, str detail, 32-byte prev_hash, 32-byte hash
+//! checksum  32 bytes BLAKE3 over all preceding bytes
 //! ```
+//!
+//! Format 1 (FNV-1a checksum, u64 ledger hashes) is still read: it is verified
+//! with its original algorithm, then upgraded in memory to a BLAKE3 chain, so
+//! the next save writes format 2. The `.mosaic` name and `MOSAIC1` magic stay
+//! for compatibility.
 //!
 //! Every length is bounded on read. The image is a model file: it is
 //! checksummed, versioned and reloadable.
@@ -24,11 +29,15 @@ use std::io::{self, Write};
 use std::path::Path;
 
 const MAGIC: &[u8; 8] = b"MOSAIC1\0";
-const FORMAT_VERSION: u32 = 1;
+const FORMAT_VERSION: u32 = 2;
+const LEGACY_FORMAT_VERSION: u32 = 1;
+const HASH_BYTES: usize = 32;
+const LEGACY_CHECKSUM_BYTES: usize = 8;
 const MAX_STRING: u32 = 64 * 1024 * 1024;
 const MAX_ENTRIES: u32 = 1_000_000;
 
-/// FNV-1a 64. shortcut: not cryptographic, upgrade to BLAKE3 when images cross trust boundaries.
+/// FNV-1a 64. Kept for the journal and KV spill's torn-write detection, which
+/// are transient layers. The Mind Image itself uses BLAKE3. Not cryptographic.
 pub(crate) fn fnv1a(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
     for b in bytes {
@@ -36,6 +45,26 @@ pub(crate) fn fnv1a(bytes: &[u8]) -> u64 {
         h = h.wrapping_mul(0x100000001b3);
     }
     h
+}
+
+/// A BLAKE3 hash: of one ledger record, or of a whole image.
+pub type Hash = [u8; HASH_BYTES];
+
+/// Lowercase hex, for JSON output and error messages.
+pub fn hex(hash: &Hash) -> String {
+    hash.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// One link of the ledger chain.
+fn hash_ledger(prev: &Hash, seq: u64, op: &str, detail: &str) -> Hash {
+    let mut h = blake3::Hasher::new();
+    h.update(prev);
+    h.update(&seq.to_le_bytes());
+    h.update(&(op.len() as u32).to_le_bytes());
+    h.update(op.as_bytes());
+    h.update(&(detail.len() as u32).to_le_bytes());
+    h.update(detail.as_bytes());
+    *h.finalize().as_bytes()
 }
 
 /// Path of the i-th most recent backup image (0 is `.mosaic.old`).
@@ -90,8 +119,8 @@ pub struct LedgerRecord {
     pub seq: u64,
     pub op: String,
     pub detail: String,
-    pub prev_hash: u64,
-    pub hash: u64,
+    pub prev_hash: Hash,
+    pub hash: Hash,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,7 +159,7 @@ pub enum ImageError {
     BadVerified(u8),
     DuplicateCompartment,
     TooLarge { field: &'static str },
-    ChecksumMismatch { expected: u64, actual: u64 },
+    ChecksumMismatch { expected: String, actual: String },
     LedgerBroken { seq: u64 },
     TrailingBytes,
 }
@@ -148,10 +177,7 @@ impl fmt::Display for ImageError {
             ImageError::DuplicateCompartment => write!(f, "duplicate compartment name"),
             ImageError::TooLarge { field } => write!(f, "{field} exceeds the image format limit"),
             ImageError::ChecksumMismatch { expected, actual } => {
-                write!(
-                    f,
-                    "checksum mismatch: stored {expected:#x}, computed {actual:#x}"
-                )
+                write!(f, "checksum mismatch: stored {expected}, computed {actual}")
             }
             ImageError::LedgerBroken { seq } => write!(f, "ledger chain broken at seq {seq}"),
             ImageError::TrailingBytes => write!(f, "trailing bytes after image"),
@@ -178,6 +204,9 @@ impl Writer {
     }
     fn u64(&mut self, v: u64) {
         self.0.extend_from_slice(&v.to_le_bytes());
+    }
+    fn hash(&mut self, h: &Hash) {
+        self.0.extend_from_slice(h);
     }
     fn count(&mut self, n: usize, field: &'static str) -> Result<(), ImageError> {
         if n > MAX_ENTRIES as usize {
@@ -228,6 +257,10 @@ impl<'a> Reader<'a> {
         Ok(u64::from_le_bytes(self.take(8)?.try_into().unwrap()))
     }
 
+    fn hash(&mut self) -> Result<Hash, ImageError> {
+        Ok(self.take(HASH_BYTES)?.try_into().unwrap())
+    }
+
     fn str(&mut self) -> Result<String, ImageError> {
         let len = self.u32()?;
         if len > MAX_STRING {
@@ -274,15 +307,10 @@ impl MindImage {
     /// Append a ledger record chained to the previous one.
     pub fn append_ledger(&mut self, op: impl Into<String>, detail: impl Into<String>) {
         let seq = self.ledger.len() as u64;
-        let prev_hash = self.ledger.last().map(|r| r.hash).unwrap_or(0);
+        let prev_hash = self.ledger.last().map(|r| r.hash).unwrap_or([0u8; HASH_BYTES]);
         let op = op.into();
         let detail = detail.into();
-        let mut w = Writer(Vec::new());
-        w.u64(prev_hash);
-        w.u64(seq);
-        w.str(&op).expect("ledger op fits the image format");
-        w.str(&detail).expect("ledger detail fits the image format");
-        let hash = fnv1a(&w.0);
+        let hash = hash_ledger(&prev_hash, seq, &op, &detail);
         self.ledger.push(LedgerRecord {
             seq,
             op,
@@ -294,17 +322,12 @@ impl MindImage {
 
     /// Verify the ledger chain. Returns the first broken sequence number.
     pub fn verify_ledger(&self) -> Result<(), u64> {
-        let mut prev = 0u64;
+        let mut prev = [0u8; HASH_BYTES];
         for (i, rec) in self.ledger.iter().enumerate() {
             if rec.seq != i as u64 || rec.prev_hash != prev {
                 return Err(rec.seq);
             }
-            let mut w = Writer(Vec::new());
-            w.u64(rec.prev_hash);
-            w.u64(rec.seq);
-            w.str(&rec.op).map_err(|_| rec.seq)?;
-            w.str(&rec.detail).map_err(|_| rec.seq)?;
-            if fnv1a(&w.0) != rec.hash {
+            if hash_ledger(&prev, rec.seq, &rec.op, &rec.detail) != rec.hash {
                 return Err(rec.seq);
             }
             prev = rec.hash;
@@ -336,25 +359,41 @@ impl MindImage {
             w.u64(rec.seq);
             w.str(&rec.op)?;
             w.str(&rec.detail)?;
-            w.u64(rec.prev_hash);
-            w.u64(rec.hash);
+            w.hash(&rec.prev_hash);
+            w.hash(&rec.hash);
         }
-        let checksum = fnv1a(&w.0);
-        w.u64(checksum);
+        let checksum = blake3::hash(&w.0);
+        w.0.extend_from_slice(checksum.as_bytes());
         Ok(w.0)
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, ImageError> {
-        if bytes.len() < MAGIC.len() + 4 + 8 {
+        if bytes.len() < MAGIC.len() + 4 + LEGACY_CHECKSUM_BYTES {
             return Err(ImageError::Truncated);
         }
-        let (body, sum) = bytes.split_at(bytes.len() - 8);
-        let stored = u64::from_le_bytes(sum.try_into().unwrap());
-        let actual = fnv1a(body);
+        if &bytes[..MAGIC.len()] != MAGIC {
+            return Err(ImageError::BadMagic);
+        }
+        let version = u32::from_le_bytes(bytes[MAGIC.len()..MAGIC.len() + 4].try_into().unwrap());
+        match version {
+            LEGACY_FORMAT_VERSION => Self::decode_legacy(bytes),
+            FORMAT_VERSION => Self::decode_current(bytes),
+            other => Err(ImageError::UnsupportedVersion(other)),
+        }
+    }
+
+    /// Current format: BLAKE3 checksum and a BLAKE3 ledger chain.
+    fn decode_current(bytes: &[u8]) -> Result<Self, ImageError> {
+        if bytes.len() < MAGIC.len() + 4 + HASH_BYTES {
+            return Err(ImageError::Truncated);
+        }
+        let (body, sum) = bytes.split_at(bytes.len() - HASH_BYTES);
+        let stored: Hash = sum.try_into().unwrap();
+        let actual = *blake3::hash(body).as_bytes();
         if stored != actual {
             return Err(ImageError::ChecksumMismatch {
-                expected: stored,
-                actual,
+                expected: hex(&stored),
+                actual: hex(&actual),
             });
         }
         let mut r = Reader::new(body);
@@ -399,8 +438,8 @@ impl MindImage {
             let seq = r.u64()?;
             let op = r.str()?;
             let detail = r.str()?;
-            let prev_hash = r.u64()?;
-            let hash = r.u64()?;
+            let prev_hash = r.hash()?;
+            let hash = r.hash()?;
             ledger.push(LedgerRecord {
                 seq,
                 op,
@@ -425,6 +464,108 @@ impl MindImage {
             .verify_ledger()
             .map_err(|seq| ImageError::LedgerBroken { seq })?;
         Ok(image)
+    }
+
+    /// Format 1: FNV-1a checksum, u64 ledger hashes. Verified with the
+    /// original algorithm, then upgraded in memory to a BLAKE3 chain.
+    fn decode_legacy(bytes: &[u8]) -> Result<Self, ImageError> {
+        let (body, sum) = bytes.split_at(bytes.len() - LEGACY_CHECKSUM_BYTES);
+        let stored = u64::from_le_bytes(sum.try_into().unwrap());
+        let actual = fnv1a(body);
+        if stored != actual {
+            return Err(ImageError::ChecksumMismatch {
+                expected: format!("{stored:#x}"),
+                actual: format!("{actual:#x}"),
+            });
+        }
+        let mut r = Reader::new(body);
+        if r.take(MAGIC.len())? != MAGIC {
+            return Err(ImageError::BadMagic);
+        }
+        let version = r.u32()?;
+        if version != LEGACY_FORMAT_VERSION {
+            return Err(ImageError::UnsupportedVersion(version));
+        }
+        let mind_id = r.str()?;
+        let identity_version = r.u64()?;
+        let keep_old_images = r.u32()?;
+        let mut compartments = BTreeMap::new();
+        for _ in 0..r.count()? {
+            let name = r.str()?;
+            let mut facets = Vec::new();
+            for _ in 0..r.count()? {
+                let id = r.u64()?;
+                let kind = FacetKind::from_tag(r.u8()?)?;
+                let fname = r.str()?;
+                let content = r.str()?;
+                let verified = match r.u8()? {
+                    0 => false,
+                    1 => true,
+                    other => return Err(ImageError::BadVerified(other)),
+                };
+                facets.push(Facet {
+                    id,
+                    kind,
+                    name: fname,
+                    content,
+                    verified,
+                });
+            }
+            if compartments.insert(name, facets).is_some() {
+                return Err(ImageError::DuplicateCompartment);
+            }
+        }
+        let mut legacy = Vec::new();
+        for _ in 0..r.count()? {
+            let seq = r.u64()?;
+            let op = r.str()?;
+            let detail = r.str()?;
+            let prev_hash = r.u64()?;
+            let hash = r.u64()?;
+            legacy.push((seq, op, detail, prev_hash, hash));
+        }
+        if r.remaining() != 0 {
+            return Err(ImageError::TrailingBytes);
+        }
+        // The legacy chain was written with FNV-1a over u64 hashes.
+        let mut prev = 0u64;
+        for (i, (seq, op, detail, prev_hash, hash)) in legacy.iter().enumerate() {
+            if *seq != i as u64 || *prev_hash != prev {
+                return Err(ImageError::LedgerBroken { seq: *seq });
+            }
+            let mut w = Writer(Vec::new());
+            w.u64(*prev_hash);
+            w.u64(*seq);
+            w.str(op).map_err(|_| ImageError::LedgerBroken { seq: *seq })?;
+            w.str(detail).map_err(|_| ImageError::LedgerBroken { seq: *seq })?;
+            if fnv1a(&w.0) != *hash {
+                return Err(ImageError::LedgerBroken { seq: *seq });
+            }
+            prev = *hash;
+        }
+        // Upgrade: same records, BLAKE3 chain. The next save is format 2.
+        let mut ledger = Vec::with_capacity(legacy.len());
+        let mut prev = [0u8; HASH_BYTES];
+        for (seq, op, detail, _, _) in legacy {
+            let hash = hash_ledger(&prev, seq, &op, &detail);
+            ledger.push(LedgerRecord {
+                seq,
+                op,
+                detail,
+                prev_hash: prev,
+                hash,
+            });
+            prev = hash;
+        }
+        Ok(MindImage {
+            identity: Identity {
+                mind_id,
+                version: identity_version,
+            },
+            policy: Policy { keep_old_images },
+            compartments,
+            ledger,
+        })
     }
 
     /// Write atomically and durably: temp file, fsync, rotate the old image by
@@ -533,10 +674,6 @@ mod tests {
     fn bad_magic_rejected() {
         let mut bytes = demo().encode().unwrap();
         bytes[0] = b'X';
-        // Fix the checksum so magic, not checksum, is the failure.
-        let n = bytes.len() - 8;
-        let sum = fnv1a(&bytes[..n]);
-        bytes[n..].copy_from_slice(&sum.to_le_bytes());
         assert!(matches!(
             MindImage::decode(&bytes),
             Err(ImageError::BadMagic)
@@ -648,9 +785,70 @@ mod tests {
         w.u64(1);
         w.u32(1);
         body(&mut w);
+        let sum = blake3::hash(&w.0);
+        w.0.extend_from_slice(sum.as_bytes());
+        w.0
+    }
+
+    /// Bytes exactly as format 1 wrote them: FNV checksum, u64 ledger hash.
+    fn legacy_image() -> Vec<u8> {
+        let mut w = Writer(Vec::new());
+        w.0.extend_from_slice(MAGIC);
+        w.u32(LEGACY_FORMAT_VERSION);
+        w.str("compact-mosaic").unwrap();
+        w.u64(7);
+        w.u32(1);
+        w.u32(1);
+        w.str("skills/legacy").unwrap();
+        w.u32(1);
+        w.u64(1);
+        w.u8(FacetKind::Skill.tag());
+        w.str("m").unwrap();
+        w.str("fn").unwrap();
+        w.u8(1);
+        let mut lw = Writer(Vec::new());
+        lw.u64(0);
+        lw.u64(0);
+        lw.str("init").unwrap();
+        lw.str("legacy").unwrap();
+        let hash = fnv1a(&lw.0);
+        w.u32(1);
+        w.u64(0);
+        w.str("init").unwrap();
+        w.str("legacy").unwrap();
+        w.u64(0);
+        w.u64(hash);
         let sum = fnv1a(&w.0);
         w.u64(sum);
         w.0
+    }
+
+    #[test]
+    fn format_1_images_still_load_and_upgrade_to_blake3() {
+        let img = MindImage::decode(&legacy_image()).unwrap();
+        assert_eq!(img.identity.mind_id, "compact-mosaic");
+        assert_eq!(img.identity.version, 7);
+        assert_eq!(img.compartments["skills/legacy"].len(), 1);
+        assert_eq!(img.ledger.len(), 1);
+        assert_eq!(img.verify_ledger(), Ok(()));
+        // Saving writes format 2 with a BLAKE3 chain.
+        let encoded = img.encode().unwrap();
+        assert_eq!(
+            u32::from_le_bytes(encoded[8..12].try_into().unwrap()),
+            FORMAT_VERSION
+        );
+        assert_eq!(MindImage::decode(&encoded).unwrap(), img);
+    }
+
+    #[test]
+    fn format_1_checksum_is_still_enforced() {
+        let mut bytes = legacy_image();
+        let i = bytes.len() / 2;
+        bytes[i] ^= 0xff;
+        assert!(matches!(
+            MindImage::decode(&bytes),
+            Err(ImageError::ChecksumMismatch { .. })
+        ));
     }
 
     #[test]
