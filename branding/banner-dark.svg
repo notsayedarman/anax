@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="400" viewBox="0 0 1440 400" role="img" aria-label="Anax - a local, memory-centric AI runtime (dark)">
+  <rect width="1440" height="400" fill="#191813"/>
+  <g transform="translate(96,100)">
+    <rect width="200" height="200" rx="44" fill="#F4F1E8"/>
+    <g fill="none" stroke="#191813" stroke-width="13.3" stroke-linecap="round">
+      <path d="M53 155 L100 45"/>
+      <path d="M100 45 L147 155"/>
+    </g>
+    <g>
+      <rect x="76.6" y="114" width="13.3" height="13.3" fill="#191813"/>
+      <rect x="93.4" y="114" width="13.3" height="13.3" fill="#2D5A4C"/>
+      <rect x="110.1" y="114" width="13.3" height="13.3" fill="#191813"/>
+    </g>
+  </g>
+  <text x="356" y="205" font-family="Georgia, 'Times New Roman', serif" font-size="132" fill="#F4F1E8">Anax</text>
+  <text x="360" y="258" font-family="'Space Mono', 'Courier New', monospace" font-size="27" letter-spacing="4" fill="#B9B3A5">A LOCAL, MEMORY-CENTRIC AI RUNTIME</text>
+  <line x1="96" y1="330" x2="1344" y2="330" stroke="#312E27" stroke-width="2"/>
+  <text x="96" y="364" font-family="'Space Mono', 'Courier New', monospace" font-size="19" letter-spacing="2" fill="#8D887B">MIND IMAGE · CLI · TUI · LLAMA.CPP</text>
+  <text x="1344" y="364" text-anchor="end" font-family="'Space Mono', 'Courier New', monospace" font-size="19" letter-spacing="2" fill="#8D887B">GITHUB.COM/NOTSAYEDARMAN/ANAX</text>
+</svg>
