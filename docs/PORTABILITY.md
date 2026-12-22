@@ -9,11 +9,11 @@ number of OS-specific adapters; nothing claims support that has not been checked
 
 | Platform | Architecture | Build | Run | Evidence |
 |---|---|---|---|---|
-| Linux (Omarchy) | x86_64 | supported | supported, tested | The development machine: full suite, 338 tests |
+| Linux (Omarchy) | x86_64 | supported | supported, tested | The development machine: full suite |
 | Linux | aarch64 | check ok | untested | `cargo check --target aarch64-unknown-linux-gnu` |
 | macOS | x86_64 | check ok | untested | `cargo check --target x86_64-apple-darwin` |
-| macOS | arm64 | expected (same source) | untested | Not checked here; add `aarch64-apple-darwin` to verify |
-| Windows | x86_64 | check ok | untested | `cargo check --target x86_64-pc-windows-gnu` |
+| macOS | arm64 | check ok | tested in CI | GitHub `macos-latest` is `aarch64-apple-darwin`; the suite passes there (run 51081837146) |
+| Windows | x86_64 | check ok | tested in CI | Suite plus the daemon lifecycle test over TCP (`engine_windows.rs`) pass on `x86_64-pc-windows-msvc` |
 | Other Rust targets | any | expected where Rust and llama.cpp build | untested | - |
 
 The engine crates (`anax-core`, `anax-env`) are pure Rust and were checked on all targets
