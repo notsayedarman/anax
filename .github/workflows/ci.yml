@@ -74,6 +74,8 @@ jobs:
           $server = Start-Process python -ArgumentList "-m","http.server","8099","--directory","target/release" -PassThru
           Start-Sleep -Seconds 2
           try {
+            # Local manifest installs are gated by an admin setting on the runner.
+            winget settings --enable LocalManifestFiles | Out-Null
             winget install --manifest $dir --accept-package-agreements --accept-source-agreements --disable-interactivity
             $link = Join-Path $env:LOCALAPPDATA "Microsoft/WinGet/Links/anax.exe"
             if (Test-Path $link) { & $link --version } else { anax --version }
