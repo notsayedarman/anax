@@ -82,11 +82,15 @@ jobs:
             pacman -Sy --noconfirm --needed base-devel rust git >/dev/null
             useradd -m builder
             cp -a /src /work && chown -R builder /work
-            cd /work/packaging/aur
-            mkdir -p src/anax-git
-            tar -C /work --exclude=target -cf - . | tar -C src/anax-git -xf -
-            su builder -c "cd /work/packaging/aur && makepkg -f --noextract --nodeps"
-            pacman -U --noconfirm anax-git-*.pkg.tar.zst
+            su builder -c "
+              set -e
+              cd /work/packaging/aur
+              rm -rf src pkg
+              mkdir -p src/anax-git
+              tar -C /work --exclude=target --exclude=packaging/aur/src -cf - . | tar -C src/anax-git -xf -
+              makepkg -f --noextract --nodeps
+            "
+            pacman -U --noconfirm /work/packaging/aur/anax-git-*.pkg.tar.zst
             anax --version
             anax doctor | head -3
           '
