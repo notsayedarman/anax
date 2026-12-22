@@ -20,6 +20,9 @@ jobs:
       - run: cargo test --workspace --exclude anax-kv
       - name: Validate the Homebrew formula
         if: matrix.os == 'macos-latest'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_ANALYTICS: "1"
         run: |
           ruby -c packaging/homebrew/anax.rb
           brew style packaging/homebrew/anax.rb
