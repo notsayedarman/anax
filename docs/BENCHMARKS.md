@@ -61,6 +61,10 @@ baseline yet.
 > - End-to-end demonstration recorded (`reports/demo-e2e-20261222-114502`, protocol next to the
 >   transcript): assimilate -> ask 12 -> source removed -> ask 15 -> image verify PASS ->
 >   daemon image open and branch fork -> sign -> trusted verify.
+> - HumanEval at official scale, full 164-problem set: pass@1 0.3963 (65/164), prompt-echo
+>   baseline 0.0, mean 21.4 s/problem, 4 CPU threads, bwrap sandbox
+>   (`reports/eval-humaneval-20261222-115301`). The earlier n=10 probe was 0.60; small samples
+>   move a lot. This measures the frozen 1.46B organ, not the method-memory contribution.
 
 ## Dev metrics (105-metric harness)
 
