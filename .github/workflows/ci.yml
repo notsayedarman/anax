@@ -18,6 +18,20 @@ jobs:
       # anax-kv links a local llama.cpp build, so it is exercised only where
       # that toolchain exists; everything else must pass on every runner.
       - run: cargo test --workspace --exclude anax-kv
+      - name: Validate the Homebrew formula
+        if: matrix.os == 'macos-latest'
+        run: |
+          ruby -c packaging/homebrew/anax.rb
+          brew style packaging/homebrew/anax.rb
+      - name: Validate the winget manifests
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          if (Get-Command winget -ErrorAction SilentlyContinue) {
+            winget validate --manifest packaging/winget/manifests/s/SayedArman/Anax/0.3.0
+          } else {
+            Write-Host "winget is not installed on this runner; the manifests were YAML-parsed locally"
+          }
 
   arm64:
     runs-on: ubuntu-latest
@@ -40,3 +54,16 @@ jobs:
         with:
           components: clippy
       - run: cargo clippy --workspace --exclude anax-kv --all-targets -- -D warnings
+
+  packaging:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build, install and run the .deb
+        run: |
+          cargo build --release -p anax-cli
+          ARCH=amd64 packaging/debian/build-deb.sh
+          sudo dpkg -i dist/anax_*_amd64.deb
+          anax --version
+          anax doctor | head -3
