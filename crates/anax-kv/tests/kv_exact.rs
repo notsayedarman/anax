@@ -86,6 +86,92 @@ fn two_forks_diverge_independently() {
     );
 }
 
+/// Second-highest logit index, for a diverging fork.
+fn second_best(v: &[f32]) -> i32 {
+    let best = argmax(v);
+    let mut second = if best == 0 { 1 } else { 0 };
+    for (i, &value) in v.iter().enumerate() {
+        if i != best as usize && value > v[second] {
+            second = i;
+        }
+    }
+    second as i32
+}
+
+/// One exactness battery over every prompt at a given context size:
+/// clone into another sequence, restore into a context that never saw the
+/// prompt, roll back, and diverge two forks. Returns the number of checks.
+fn battery(model: &str, n_ctx: i32, prompts: &[&str]) -> usize {
+    let mut checks = 0;
+    let mut rt = KvRuntime::load(model, n_ctx, 128, 4, 4).expect("load model");
+    let mut fresh = KvRuntime::load(model, n_ctx, 128, 4, 4).expect("load second context");
+    for prompt in prompts {
+        assert!(rt.remove_sequence(0));
+        assert!(fresh.remove_sequence(0));
+        let tokens = rt.tokenize(prompt).expect("tokenize");
+        assert!(rt.decode_prompt(&tokens));
+        let base = rt.last_logits().expect("prompt logits");
+        let (t0, t1) = (argmax(&base), second_best(&base));
+        let pos = tokens.len() as i32;
+        let state = rt.save_state(0).expect("save state");
+        assert!(!state.is_empty());
+
+        let reference = rt.decode_one(t0, pos, 0).expect("reference");
+
+        assert!(rt.remove_sequence(1));
+        assert!(rt.restore_state(1, &state));
+        assert_eq!(
+            rt.decode_one(t0, pos, 1).unwrap(),
+            reference,
+            "clone into seq 1"
+        );
+        checks += 1;
+
+        assert!(fresh.restore_state(0, &state));
+        assert_eq!(
+            fresh.decode_one(t0, pos, 0).unwrap(),
+            reference,
+            "restore into a context that never saw the prompt"
+        );
+        checks += 1;
+
+        assert!(rt.remove_sequence(2));
+        assert!(rt.restore_state(2, &state));
+        let before = rt.decode_one(t0, pos, 2).expect("before rollback");
+        assert!(rt.remove_sequence(2));
+        assert!(rt.restore_state(2, &state));
+        assert_eq!(rt.decode_one(t0, pos, 2).unwrap(), before, "rollback");
+        checks += 1;
+
+        assert!(rt.remove_sequence(2));
+        assert!(rt.restore_state(2, &state));
+        let other = rt.decode_one(t1, pos, 2).expect("diverging fork");
+        assert_ne!(other, before, "a different token must change the logits");
+        assert_ne!(argmax(&other), argmax(&before));
+        checks += 1;
+    }
+    checks
+}
+
+#[test]
+fn kv_exactness_battery_across_prompts_contexts_and_rollback() {
+    let Some(model) = model_path() else {
+        eprintln!("skip: model not found");
+        return;
+    };
+    let prompts = [
+        "The capital of France is",
+        "def add(a, b): return",
+        "Once upon a time",
+    ];
+    let mut checks = 0;
+    for n_ctx in [512i32, 1024] {
+        checks += battery(&model, n_ctx, &prompts);
+    }
+    println!("kv battery: {checks} exactness checks passed across 2 contexts x 3 prompts");
+    assert_eq!(checks, 2 * prompts.len() * 4);
+}
+
 #[test]
 fn device_memory_reports_the_linked_backends() {
     let devices = device_memory();
