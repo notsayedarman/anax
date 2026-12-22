@@ -96,6 +96,11 @@ unsigned long long kv_state_restore(void * c, int seq, const void * src, unsigne
     return (unsigned long long) llama_state_seq_set_data((llama_context *) c, (const uint8_t *) src, (size_t) size, seq);
 }
 
+// Bytes held by the context: the KV cache and runtime state allocated at load.
+unsigned long long kv_ctx_state_size(void * c) {
+    return (unsigned long long) llama_state_get_size((llama_context *) c);
+}
+
 // Bytes held by the loaded model weights.
 unsigned long long kv_model_size(void * m) {
     return (unsigned long long) llama_model_size((llama_model *) m);

@@ -37,6 +37,7 @@ unsafe extern "C" {
     fn kv_state_save(c: *mut c_void, seq: c_int, dst: *mut c_void, cap: u64) -> u64;
     fn kv_state_restore(c: *mut c_void, seq: c_int, src: *const c_void, size: u64) -> u64;
     fn kv_model_size(m: *mut c_void) -> u64;
+    fn kv_ctx_state_size(c: *mut c_void) -> u64;
     fn kv_seq_rm(c: *mut c_void, seq: c_int) -> c_int;
     fn kv_device_count() -> c_int;
     fn kv_device_info(
@@ -107,6 +108,11 @@ pub struct KvRuntime {
     n_vocab: usize,
 }
 
+// llama.cpp contexts are not thread-safe, but the handle can move between
+// threads: the engine daemon serializes every access through its state mutex,
+// so no two calls ever use the context concurrently.
+unsafe impl Send for KvRuntime {}
+
 impl KvRuntime {
     /// Load a GGUF model and create a CPU context.
     pub fn load(
@@ -141,6 +147,12 @@ impl KvRuntime {
     /// Bytes held by the loaded model weights.
     pub fn model_size_bytes(&self) -> u64 {
         unsafe { kv_model_size(self.model) }
+    }
+
+    /// Bytes held by the context: the KV cache and runtime state allocated at
+    /// load. This is the real in-process allocation a budget must cover.
+    pub fn context_size_bytes(&self) -> u64 {
+        unsafe { kv_ctx_state_size(self.ctx) }
     }
 
     /// Drop one sequence's tokens from the KV cache (branch eviction).

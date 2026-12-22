@@ -179,6 +179,26 @@ impl BranchingKv {
         self.runtime.model_size_bytes()
     }
 
+    /// Bytes used by one branch's sequence state.
+    pub fn state_size_bytes(&self, name: &str) -> Option<u64> {
+        let seq = self.sequence(name)?;
+        Some(self.runtime.state_size_bytes(seq))
+    }
+
+    /// Bytes held by the whole context allocation.
+    pub fn context_size_bytes(&self) -> u64 {
+        self.runtime.context_size_bytes()
+    }
+
+    /// Bytes held by a branch's rollback snapshot.
+    pub fn snapshot_size_bytes(&self, name: &str) -> Option<u64> {
+        self.branches
+            .get(name)?
+            .snapshot
+            .as_ref()
+            .map(|s| s.len() as u64)
+    }
+
     /// Upper-bound bytes held for the model, every live sequence and every
     /// snapshot. Sequence states may share KV blocks upstream, so this can
     /// over-count; it never under-counts.

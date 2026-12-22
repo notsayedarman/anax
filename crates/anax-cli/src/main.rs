@@ -271,6 +271,11 @@ enum RuntimeCmd {
         #[command(subcommand)]
         cmd: EnvCmd,
     },
+    /// In-process KV context (the engine must be built with the `kv` feature).
+    Kv {
+        #[command(subcommand)]
+        cmd: KvCmd,
+    },
     /// Save, load or resume the spatial map in an image.
     MapImage {
         /// save | load | resume
@@ -343,6 +348,40 @@ enum RuntimeMethodCmd {
     },
     /// Render verified methods as an SVG sheet.
     Draw { out: String },
+}
+
+#[derive(Subcommand, Debug)]
+enum KvCmd {
+    /// Load a GGUF model and open the KV context in the engine.
+    Open {
+        model: String,
+        #[arg(long)]
+        n_ctx: Option<u32>,
+        #[arg(long)]
+        n_batch: Option<u32>,
+        #[arg(long)]
+        n_seq_max: Option<u32>,
+        #[arg(long)]
+        threads: Option<u32>,
+    },
+    /// Fork a branch from another (default parent: main).
+    Fork {
+        name: String,
+        #[arg(long)]
+        parent: Option<String>,
+    },
+    /// Decode one token at a position on a branch.
+    Decode { name: String, token: u32, pos: u32 },
+    /// Save the branch's rollback point.
+    Snapshot { name: String },
+    /// Restore the branch's snapshot.
+    Rollback { name: String },
+    /// Drop a branch (the root cannot be evicted).
+    Evict { name: String },
+    /// Release the context and its accounting.
+    Close,
+    /// Show branches, sizes and residency.
+    Show,
 }
 
 #[derive(Subcommand, Debug)]
@@ -916,6 +955,7 @@ fn runtime_cmd(flags: &EngineFlags, cmd: RuntimeCmd) -> anyhow::Result<()> {
             compartment,
             max_steps,
         } => commands::runtime::map_image(&engine, &op, image, compartment, max_steps),
+        RuntimeCmd::Kv { cmd } => kv_cmd(&engine, cmd),
     }
 }
 
@@ -1147,6 +1187,66 @@ fn shell_tokens(line: &str) -> Vec<String> {
         out.push(cur);
     }
     out
+}
+
+fn kv_cmd(engine: &engine::state::EngineConfig, cmd: KvCmd) -> anyhow::Result<()> {
+    match cmd {
+        KvCmd::Open {
+            model,
+            n_ctx,
+            n_batch,
+            n_seq_max,
+            threads,
+        } => {
+            let mut pairs = vec![("model", Json::Str(model))];
+            if let Some(v) = n_ctx {
+                pairs.push(("nCtx", j_num(v as f64)));
+            }
+            if let Some(v) = n_batch {
+                pairs.push(("nBatch", j_num(v as f64)));
+            }
+            if let Some(v) = n_seq_max {
+                pairs.push(("nSeqMax", j_num(v as f64)));
+            }
+            if let Some(v) = threads {
+                pairs.push(("threads", j_num(v as f64)));
+            }
+            commands::runtime::post(engine, "/api/kv/open", j_obj(pairs))
+        }
+        KvCmd::Fork { name, parent } => {
+            let mut pairs = vec![("name", Json::Str(name))];
+            if let Some(parent) = parent {
+                pairs.push(("parent", Json::Str(parent)));
+            }
+            commands::runtime::post(engine, "/api/kv/fork", j_obj(pairs))
+        }
+        KvCmd::Decode { name, token, pos } => commands::runtime::post(
+            engine,
+            "/api/kv/decode",
+            j_obj(vec![
+                ("name", Json::Str(name)),
+                ("token", j_num(token as f64)),
+                ("pos", j_num(pos as f64)),
+            ]),
+        ),
+        KvCmd::Snapshot { name } => commands::runtime::post(
+            engine,
+            "/api/kv/snapshot",
+            j_obj(vec![("name", Json::Str(name))]),
+        ),
+        KvCmd::Rollback { name } => commands::runtime::post(
+            engine,
+            "/api/kv/rollback",
+            j_obj(vec![("name", Json::Str(name))]),
+        ),
+        KvCmd::Evict { name } => commands::runtime::post(
+            engine,
+            "/api/kv/evict",
+            j_obj(vec![("name", Json::Str(name))]),
+        ),
+        KvCmd::Close => commands::runtime::post(engine, "/api/kv/close", Json::Null),
+        KvCmd::Show => commands::runtime::get(engine, "/api/kv"),
+    }
 }
 
 #[cfg(test)]

@@ -8,11 +8,18 @@ rust-version = "1.88"
 name = "anax"
 path = "src/main.rs"
 
+[features]
+default = []
+# In-process KV context in the daemon. Links llama.cpp, so it stays optional:
+# default builds and the fresh-clone reproduction do not need the local toolchain.
+kv = ["dep:anax-kv"]
+
 # The engine crates stay dependency-free. This application crate carries the
 # terminal UI dependencies; see docs/DECISIONS.md for the dependency decision.
 [dependencies]
 anax-core = { path = "../anax-core" }
 anax-env = { path = "../anax-env" }
+anax-kv = { path = "../anax-kv", optional = true }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 clap_complete = "4"

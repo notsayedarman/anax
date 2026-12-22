@@ -273,3 +273,18 @@ journal), M3 (thresholds) and M5 (JEPA).
   invalidate every existing signature. It is a protocol constant, not a product name.
 - Configuration reads fall back to the previous `~/.config/xenarchy/config.json` when the
   Anax path does not exist; nothing is ever written there.
+
+## D25 - The daemon can own a KV context (2026-12-22)
+
+- `anax-cli` has an optional `kv` feature that links `anax-kv`; default builds and the
+  fresh-clone reproduction stay free of the llama.cpp toolchain.
+- With the feature, the engine daemon hosts one KV context: `runtime kv open|fork|decode|
+  snapshot|rollback|evict|close|show`. The model and the context allocation are admitted
+  into the residency table with the sizes llama.cpp reports, against the policy budget and
+  the device's free memory.
+- Branches are metadata over that one fixed allocation: llama.cpp allocates the KV cache
+  at context load, so per-branch objects would double-count. `resident_bytes` (model,
+  context, snapshots) is reported alongside the residency total.
+- Verified live: 856 MiB model admitted, a fork decoded to a 55 MiB sequence state,
+  snapshot and rollback advanced the branch version, close returned residency to 0 and
+  the daemon RSS from ~1.77 GiB to ~51 MiB.

@@ -17,6 +17,7 @@ version = "0.1.0"
 dependencies = [
  "anax-core",
  "anax-env",
+ "anax-kv",
  "anyhow",
  "clap",
  "clap_complete",

@@ -128,6 +128,9 @@ pub struct RuntimeState {
     /// Measured high-water marks per organ: (peak VRAM MiB, peak RSS KiB).
     /// Admission for an organ uses its recorded VRAM peak.
     pub organ_peaks: std::collections::BTreeMap<String, (u32, u64)>,
+    /// In-process KV context, when the `kv` feature is enabled.
+    #[cfg(feature = "kv")]
+    pub kv: Option<anax_kv::BranchingKv>,
 }
 
 impl std::fmt::Debug for RuntimeState {
@@ -157,6 +160,8 @@ impl RuntimeState {
             env: None,
             device_free_override: None,
             organ_peaks: Default::default(),
+            #[cfg(feature = "kv")]
+            kv: None,
         }
     }
 

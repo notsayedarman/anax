@@ -16,6 +16,8 @@
 pub mod branch;
 pub mod env;
 pub mod image;
+#[cfg(feature = "kv")]
+pub mod kv;
 pub mod methods;
 pub mod sense;
 pub mod state;
@@ -87,6 +89,22 @@ pub fn dispatch(app: &Daemon, method: &str, path: &str, body: &Json) -> Result<J
         ("POST", "/api/resource/admit") => branch::admit(app, body).map(ok_json),
         ("POST", "/api/resource/release") => branch::release(app, body).map(ok_json),
         ("POST", "/api/sense") => sense::sense(app, body).map(ok_json),
+        #[cfg(feature = "kv")]
+        ("GET", "/api/kv") => kv::show(app).map(ok_json),
+        #[cfg(feature = "kv")]
+        ("POST", "/api/kv/open") => kv::open(app, body).map(ok_json),
+        #[cfg(feature = "kv")]
+        ("POST", "/api/kv/fork") => kv::fork(app, body).map(ok_json),
+        #[cfg(feature = "kv")]
+        ("POST", "/api/kv/decode") => kv::decode(app, body).map(ok_json),
+        #[cfg(feature = "kv")]
+        ("POST", "/api/kv/snapshot") => kv::snapshot(app, body).map(ok_json),
+        #[cfg(feature = "kv")]
+        ("POST", "/api/kv/rollback") => kv::rollback(app, body).map(ok_json),
+        #[cfg(feature = "kv")]
+        ("POST", "/api/kv/evict") => kv::evict(app, body).map(ok_json),
+        #[cfg(feature = "kv")]
+        ("POST", "/api/kv/close") => kv::close(app).map(ok_json),
         (_, path) if path.starts_with("/api/") => {
             Err(ApiError::not_found(format!("unknown endpoint {path}")))
         }
