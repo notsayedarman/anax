@@ -64,8 +64,12 @@ named here.
 Packaging is exercised in CI without publishing: the Ubuntu job builds the `.deb`,
 installs it with `dpkg -i` and runs the installed `anax`; the Windows runner's
 `winget validate` accepts the manifests (after an invalid `PortableCommandAlias` field was
-removed); the Homebrew formula is checked with `brew style` on the macOS runner (four style
-offenses were found and fixed; the re-check was still queued at the end of the session).
+removed); the Homebrew formula's four `brew style` offenses were found and fixed, but the re-check has
+not completed: the macOS runner stayed queued across runs.
+
+**Proven deployment path: the Debian package only** (built, `dpkg -i`, executed). AUR,
+Homebrew and winget are validated manifests, not published or installed packages; installing
+through those package managers has never been demonstrated.
 
 The released x86_64 binary is glibc-linked. musl distributions (Alpine) and other
 architectures build from source; both were verified for the engine crates (Alpine in a
