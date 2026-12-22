@@ -5,7 +5,7 @@ owns. The manifests below are real, but only the ones this machine can build are
 
 | Method | Manifest | Status on this machine |
 |---|---|---|
-| Arch (AUR) | `aur/PKGBUILD` (`anax-git`) | `makepkg` builds it and the packaged binary runs; not published |
+| Arch (AUR) | `aur/PKGBUILD` (`anax-git`) | `makepkg` builds it; `pacman -U` installed it in an Arch container; not published |
 | Homebrew | `homebrew/anax.rb` | `brew style` passes in CI (Homebrew on Linux); `ruby -c` locally |
 | winget | `winget/manifests/...` | YAML parsed locally; `winget validate` passes on the Windows CI runner |
 | Debian/Ubuntu | `debian/control`, `debian/build-deb.sh` | staged by script; `dpkg-deb` not installed here |
