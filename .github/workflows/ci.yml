@@ -18,6 +18,31 @@ jobs:
       # anax-kv links a local llama.cpp build, so it is exercised only where
       # that toolchain exists; everything else must pass on every runner.
       - run: cargo test --workspace --exclude anax-kv
+      - name: Install the formula from a local tap
+        if: matrix.os == 'macos-latest'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_ANALYTICS: "1"
+        run: |
+          set -euo pipefail
+          TARBALL="$RUNNER_TEMP/anax-src.tar.gz"
+          git archive --format=tar.gz --prefix=anax/ HEAD -o "$TARBALL"
+          SHA=$(shasum -a 256 "$TARBALL" | cut -d' ' -f1)
+          python3 -m http.server 8123 --directory "$RUNNER_TEMP" &
+          SERVER=$!
+          trap 'kill $SERVER' EXIT
+          TAP="$(brew --repository)/Library/Taps/local/homebrew-anax/Formula"
+          mkdir -p "$TAP"
+          sed -e "s|^  url .*|  url \"http://127.0.0.1:8123/anax-src.tar.gz\"|" \
+              -e "s|^  sha256 :no_check.*|  sha256 \"$SHA\"|" \
+              packaging/homebrew/anax.rb > "$TAP/anax.rb"
+          if command -v cargo >/dev/null 2>&1; then
+            sed -i '' '/depends_on "rust"/d' "$TAP/anax.rb"
+          fi
+          brew install --build-from-source local/anax/anax
+          anax --version
+          brew uninstall anax || true
+
       - name: Validate the winget manifests
         if: matrix.os == 'windows-latest'
         shell: pwsh
@@ -26,6 +51,34 @@ jobs:
             winget validate --manifest packaging/winget/manifests/s/SayedArman/Anax/0.3.0
           } else {
             Write-Host "winget is not installed on this runner; the manifests were YAML-parsed locally"
+          }
+      - name: Install from the local winget manifests
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            Write-Host "winget is not installed on this runner"
+            exit 0
+          }
+          cargo build --release -p anax-cli
+          $exe = "target/release/anax.exe"
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash
+          $dir = Join-Path $env:RUNNER_TEMP "winget-local"
+          Copy-Item -Recurse "packaging/winget/manifests/s/SayedArman/Anax/0.3.0" $dir
+          $installer = Join-Path $dir "SayedArman.Anax.installer.yaml"
+          (Get-Content $installer) `
+            -replace 'InstallerUrl: .*', 'InstallerUrl: http://127.0.0.1:8099/anax.exe' `
+            -replace 'InstallerSha256: .*', "InstallerSha256: $hash" |
+            Set-Content $installer
+          $server = Start-Process python -ArgumentList "-m","http.server","8099","--directory","target/release" -PassThru
+          Start-Sleep -Seconds 2
+          try {
+            winget install --manifest $dir --accept-package-agreements --accept-source-agreements --disable-interactivity
+            $link = Join-Path $env:LOCALAPPDATA "Microsoft/WinGet/Links/anax.exe"
+            if (Test-Path $link) { & $link --version } else { anax --version }
+          } finally {
+            Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
           }
 
   arm64:
