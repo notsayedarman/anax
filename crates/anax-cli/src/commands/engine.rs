@@ -287,15 +287,11 @@ pub fn logs(follow: bool, lines: Option<usize>) -> Result<()> {
 
 /// Follow the engine's event stream, one JSON object per line, until Ctrl-C.
 pub fn events(engine: &EngineConfig) -> Result<()> {
-    use std::io::BufRead;
-    let reader = crate::engine::subscribe_events(&engine.socket)
-        .map_err(|e| anyhow::anyhow!("engine not reachable on {}: {e}", engine.socket.display()))?;
-    for line in reader.lines() {
-        let line = line?;
-        if line.trim().is_empty() {
-            continue;
+    crate::engine::subscribe_events(&engine.socket, &mut |line| {
+        if !line.trim().is_empty() {
+            println!("{line}");
         }
-        println!("{line}");
-    }
-    Ok(())
+        true
+    })
+    .map_err(|e| anyhow::anyhow!("engine not reachable on {}: {e}", engine.socket.display()))
 }

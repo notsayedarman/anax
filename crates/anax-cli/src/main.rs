@@ -467,6 +467,9 @@ enum ModelCmd {
         /// File inside the repository (default: the only GGUF, else required).
         #[arg(long)]
         file: Option<String>,
+        /// Destination directory (default: the configured model directory).
+        #[arg(long)]
+        dir: Option<PathBuf>,
         /// Print the resolved URL and destination only.
         #[arg(long)]
         dry_run: bool,
@@ -609,9 +612,10 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             ModelCmd::Pull {
                 repo,
                 file,
+                dir,
                 dry_run,
             } => {
-                let dir = config::Config::load().model_dir;
+                let dir = dir.unwrap_or_else(|| config::Config::load().model_dir);
                 commands::models::pull(&repo, file.as_deref(), &dir, dry_run)
                     .map_err(anyhow::Error::msg)?;
                 Ok(())

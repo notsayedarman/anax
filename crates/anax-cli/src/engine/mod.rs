@@ -25,16 +25,13 @@ pub mod state;
 use crate::engine::state::{ApiError, Daemon, EngineConfig};
 use anax_core::json::Json;
 use std::collections::BTreeMap;
-#[cfg(unix)]
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 #[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
-#[cfg(unix)]
 use std::sync::Arc;
-#[cfg(unix)]
 use std::time::Duration;
 
 fn obj(pairs: Vec<(&str, Json)>) -> Json {
@@ -118,27 +115,27 @@ pub fn dispatch(app: &Daemon, method: &str, path: &str, body: &Json) -> Result<J
 }
 
 /// Serve one client connection: read request lines until EOF, answer each.
-#[cfg(unix)]
-pub fn handle_conn(app: &Daemon, mut stream: UnixStream) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-    let read_stream = match stream.try_clone() {
-        Ok(s) => s,
-        Err(_) => return,
-    };
-    let mut reader = BufReader::new(read_stream);
-    let mut line = String::new();
+/// Generic over the stream so the Unix socket and the TCP fallback share
+/// exactly one protocol implementation.
+fn serve_connection<S: Read + Write>(app: &Daemon, mut stream: S) {
+    let mut buffer: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 4096];
     loop {
-        line.clear();
-        match reader.read_line(&mut line) {
-            Ok(0) => return,
-            Ok(_) => {}
-            Err(_) => return,
-        }
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
+        let line = loop {
+            if let Some(pos) = buffer.iter().position(|b| *b == b'\n') {
+                let line: Vec<u8> = buffer.drain(..=pos).collect();
+                break String::from_utf8_lossy(&line).trim().to_string();
+            }
+            match stream.read(&mut chunk) {
+                Ok(0) => return,
+                Ok(n) => buffer.extend_from_slice(&chunk[..n]),
+                Err(_) => return,
+            }
+        };
+        if line.is_empty() {
             continue;
         }
-        let response = match Json::parse(trimmed) {
+        let response = match Json::parse(&line) {
             Ok(request) => {
                 let method = request
                     .get("method")
@@ -173,10 +170,15 @@ pub fn handle_conn(app: &Daemon, mut stream: UnixStream) {
     }
 }
 
-/// Stream engine events as JSON lines until the client goes away.
+/// Unix transport: a Unix domain socket.
 #[cfg(unix)]
-fn stream_events(app: &Daemon, mut stream: UnixStream) {
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
+pub fn handle_conn(app: &Daemon, stream: UnixStream) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+    serve_connection(app, stream)
+}
+
+/// Stream engine events as JSON lines until the client goes away.
+fn stream_events<S: Write>(app: &Daemon, mut stream: S) {
     let events = app.subscribe();
     loop {
         match events.recv_timeout(Duration::from_secs(15)) {
@@ -206,17 +208,53 @@ fn stream_events(app: &Daemon, mut stream: UnixStream) {
     }
 }
 
-/// Run the engine daemon in the foreground until killed.
-/// The engine daemon needs a Unix domain socket. Elsewhere the CLI still runs
-/// every stateless command; daemon-backed ones report this instead.
+/// On platforms without Unix sockets, the configured path is a text file
+/// holding the loopback address of the daemon (`127.0.0.1:PORT`).
 #[cfg(not(unix))]
-pub fn run_daemon(_config: EngineConfig) -> Result<(), String> {
-    Err("the engine daemon needs a Unix socket; this platform runs the stateless CLI only".into())
+fn tcp_addr(socket: &Path) -> Result<String, String> {
+    std::fs::read_to_string(socket)
+        .map(|s| s.trim().to_string())
+        .map_err(|e| format!("engine not reachable on {}: {e}", socket.display()))
 }
 
+/// Run the engine daemon in the foreground until killed (TCP loopback).
 #[cfg(not(unix))]
-pub fn request(_socket: &Path, _method: &str, _path: &str, _body: &Json) -> Result<Json, String> {
-    Err("the engine daemon needs a Unix socket; this platform runs the stateless CLI only".into())
+pub fn run_daemon(config: EngineConfig) -> Result<(), String> {
+    use std::net::TcpListener;
+    let socket = config.socket.clone();
+    if let Some(parent) = socket.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
+    }
+    if socket.exists() {
+        let running = std::fs::read_to_string(&socket)
+            .ok()
+            .map(|addr| std::net::TcpStream::connect(addr.trim()).is_ok())
+            .unwrap_or(false);
+        if running {
+            return Err(format!(
+                "an engine is already listening on {}",
+                socket.display()
+            ));
+        }
+        let _ = std::fs::remove_file(&socket);
+    }
+    let listener =
+        TcpListener::bind(("127.0.0.1", 0)).map_err(|e| format!("bind loopback: {e}"))?;
+    let addr = listener.local_addr().map_err(|e| e.to_string())?;
+    std::fs::write(&socket, addr.to_string())
+        .map_err(|e| format!("write {}: {e}", socket.display()))?;
+    let pid = pid_path(&socket);
+    std::fs::write(&pid, std::process::id().to_string())
+        .map_err(|e| format!("write {}: {e}", pid.display()))?;
+    let app = Arc::new(Daemon::new(config));
+    println!("anax engine on {} (tcp {addr})", socket.display());
+    for stream in listener.incoming() {
+        let Ok(stream) = stream else { continue };
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+        let app = app.clone();
+        std::thread::spawn(move || serve_connection(&app, stream));
+    }
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -258,20 +296,41 @@ pub fn run_daemon(config: EngineConfig) -> Result<(), String> {
     Ok(())
 }
 
-/// Subscribe to the engine's event stream and return its line reader.
-/// On platforms without a Unix socket there is nothing to subscribe to.
+/// Subscribe to the engine's event stream and hand each line to `on_line`.
+/// Returning false from the callback stops the subscription.
 #[cfg(unix)]
-pub fn subscribe_events(socket: &Path) -> std::io::Result<impl BufRead> {
+pub fn subscribe_events(
+    socket: &Path,
+    on_line: &mut dyn FnMut(&str) -> bool,
+) -> std::io::Result<()> {
     use std::io::Write as _;
     let mut stream = UnixStream::connect(socket)?;
     stream.write_all(b"{\"method\":\"GET\",\"path\":\"/api/events\"}\n")?;
     stream.flush()?;
-    Ok(BufReader::new(stream))
+    for line in BufReader::new(stream).lines() {
+        if !on_line(&line?) {
+            return Ok(());
+        }
+    }
+    Ok(())
 }
 
 #[cfg(not(unix))]
-pub fn subscribe_events(_socket: &Path) -> std::io::Result<std::io::Cursor<Vec<u8>>> {
-    Ok(std::io::Cursor::new(Vec::new()))
+pub fn subscribe_events(
+    socket: &Path,
+    on_line: &mut dyn FnMut(&str) -> bool,
+) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let addr = tcp_addr(socket).map_err(std::io::Error::other)?;
+    let mut stream = std::net::TcpStream::connect(addr.trim())?;
+    stream.write_all(b"{\"method\":\"GET\",\"path\":\"/api/events\"}\n")?;
+    stream.flush()?;
+    for line in BufReader::new(stream).lines() {
+        if !on_line(&line?) {
+            return Ok(());
+        }
+    }
+    Ok(())
 }
 
 /// Pid file next to the socket.
@@ -279,13 +338,13 @@ pub fn pid_path(socket: &Path) -> std::path::PathBuf {
     socket.with_file_name("engine.pid")
 }
 
-/// One request to a running daemon. Returns the response body, or the
-/// engine's error message.
-#[cfg(unix)]
-pub fn request(socket: &Path, method: &str, path: &str, body: &Json) -> Result<Json, String> {
-    let mut stream = UnixStream::connect(socket)
-        .map_err(|e| format!("engine not reachable on {}: {e}", socket.display()))?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(120)));
+/// The request/response exchange over any stream.
+fn request_on<S: Read + Write>(
+    mut stream: S,
+    method: &str,
+    path: &str,
+    body: &Json,
+) -> Result<Json, String> {
     let request = obj(vec![
         ("method", Json::Str(method.into())),
         ("path", Json::Str(path.into())),
@@ -318,6 +377,25 @@ pub fn request(socket: &Path, method: &str, path: &str, body: &Json) -> Result<J
     Ok(body)
 }
 
+/// One request to a running daemon. Returns the response body, or the
+/// engine's error message.
+#[cfg(unix)]
+pub fn request(socket: &Path, method: &str, path: &str, body: &Json) -> Result<Json, String> {
+    let stream = UnixStream::connect(socket)
+        .map_err(|e| format!("engine not reachable on {}: {e}", socket.display()))?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(120)));
+    request_on(stream, method, path, body)
+}
+
+#[cfg(not(unix))]
+pub fn request(socket: &Path, method: &str, path: &str, body: &Json) -> Result<Json, String> {
+    let addr = tcp_addr(socket)?;
+    let stream = std::net::TcpStream::connect(addr.trim())
+        .map_err(|e| format!("engine not reachable on {}: {e}", socket.display()))?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(120)));
+    request_on(stream, method, path, body)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -346,6 +424,29 @@ mod tests {
         let body = Json::parse(r#"{"op":"fork","id":"a"}"#).unwrap();
         let err = dispatch(&app, "POST", "/api/branch", &body).unwrap_err();
         assert_eq!(err.status, 409, "no image is open in a fresh daemon");
+    }
+
+    #[test]
+    fn tcp_transport_serves_the_same_protocol() {
+        use std::io::{BufRead, BufReader, Write};
+        let app = Arc::new(app());
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let a = app.clone();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            serve_connection(&a, stream);
+        });
+        let mut client = std::net::TcpStream::connect(addr).unwrap();
+        client
+            .write_all(b"{\"method\":\"GET\",\"path\":\"/api/health\"}\n")
+            .unwrap();
+        client.shutdown(std::net::Shutdown::Write).unwrap();
+        let mut reply = String::new();
+        BufReader::new(client).read_line(&mut reply).unwrap();
+        let parsed = Json::parse(reply.trim()).unwrap();
+        assert_eq!(parsed.get("status").and_then(Json::as_f64), Some(200.0));
+        server.join().unwrap();
     }
 
     #[test]

@@ -13,7 +13,7 @@ number of OS-specific adapters; nothing claims support that has not been checked
 | Linux | aarch64 | check ok | untested | `cargo check --target aarch64-unknown-linux-gnu` |
 | macOS | x86_64 | check ok | untested | `cargo check --target x86_64-apple-darwin` |
 | macOS | arm64 | expected (same source) | untested | Not checked here; add `aarch64-apple-darwin` to verify |
-| Windows | x86_64 | check ok (CLI) | untested; no engine daemon | `cargo check --target x86_64-pc-windows-gnu` |
+| Windows | x86_64 | check ok | untested | `cargo check --target x86_64-pc-windows-gnu` |
 | Other Rust targets | any | expected where Rust and llama.cpp build | untested | - |
 
 The engine crates (`anax-core`, `anax-env`) are pure Rust and were checked on all targets
@@ -34,7 +34,7 @@ named here.
 
 | Area | OS-specific thing | Adapter | Behaviour elsewhere |
 |---|---|---|---|
-| Engine transport | Unix domain socket (`engine/mod.rs`) | `#[cfg(unix)]` | Windows: daemon commands explain that they need a Unix socket; stateless CLI commands work |
+| Engine transport | Unix domain socket on Unix; TCP loopback on other platforms, with the address kept in the configured path file (`engine/mod.rs`) | Two transports over one protocol implementation | No Unix socket needed: `anax engine start` works on Windows in principle; untested at runtime |
 | Process measurement | `/proc` (`procstat.rs`) | Linux reads | Other OSes report 0 RSS/VRAM instead of failing |
 | GPU memory | `nvidia-smi` (`platform::gpu`, `vram_free_mib`) | Optional probe | No GPU or no driver: `None`, budget falls back to 2048 MiB |
 | System RAM | `/proc/meminfo`, `sysctl` (`platform::ram_gib`) | Per-OS probe | Windows: `None`, reported as unknown |
