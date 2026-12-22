@@ -62,7 +62,8 @@ named here.
 | Package managers | None published yet (AUR/Homebrew/winget need registry accounts) |
 
 Packaging is exercised in CI without publishing: the Ubuntu job builds the `.deb`,
-installs it with `dpkg -i` and runs the installed `anax`; the Windows runner's
+installs it with `dpkg -i` and runs the installed `anax`; an Arch container builds the AUR
+package from the checkout and installs it with `pacman -U`, then runs it; the Windows runner's
 `winget validate` accepts the manifests (after an invalid `PortableCommandAlias` field was
 removed); the Homebrew formula passes `brew style` (run on a Linux runner, where Homebrew also
 runs; the macOS runner stayed queued for capacity).
