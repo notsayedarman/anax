@@ -18,7 +18,7 @@ use crate::daemon_env;
 use crate::daemon_image;
 use crate::daemon_methods;
 use crate::daemon_sense;
-use crate::daemon_state::{ApiError, App, EngineConfig};
+use crate::daemon_state::{ApiError, Daemon, EngineConfig};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -43,7 +43,7 @@ fn ok_json(value: Json) -> Json {
     Json::Obj(map)
 }
 
-fn health(app: &App) -> Json {
+fn health(app: &Daemon) -> Json {
     let state = app.state();
     obj(vec![
         ("version", Json::Str(env!("CARGO_PKG_VERSION").into())),
@@ -58,7 +58,7 @@ fn health(app: &App) -> Json {
 }
 
 /// Route one request. Mirrors the former HTTP route table without transport.
-pub fn dispatch(app: &App, method: &str, path: &str, body: &Json) -> Result<Json, ApiError> {
+pub fn dispatch(app: &Daemon, method: &str, path: &str, body: &Json) -> Result<Json, ApiError> {
     match (method, path) {
         ("GET", "/api/health") => Ok(ok_json(health(app))),
         ("GET", "/api/state") => Ok(ok_json(daemon_image::state_json(app))),
@@ -95,7 +95,7 @@ pub fn dispatch(app: &App, method: &str, path: &str, body: &Json) -> Result<Json
 }
 
 /// Serve one client connection: read request lines until EOF, answer each.
-pub fn handle_conn(app: &App, mut stream: UnixStream) {
+pub fn handle_conn(app: &Daemon, mut stream: UnixStream) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let read_stream = match stream.try_clone() {
         Ok(s) => s,
@@ -147,7 +147,7 @@ pub fn handle_conn(app: &App, mut stream: UnixStream) {
 }
 
 /// Stream engine events as JSON lines until the client goes away.
-fn stream_events(app: &App, mut stream: UnixStream) {
+fn stream_events(app: &Daemon, mut stream: UnixStream) {
     let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
     let events = app.subscribe();
     loop {
@@ -203,7 +203,7 @@ pub fn run_daemon(config: EngineConfig) -> Result<(), String> {
     std::fs::write(&pid_path, std::process::id().to_string())
         .map_err(|e| format!("write {}: {e}", pid_path.display()))?;
 
-    let app = Arc::new(App::new(config));
+    let app = Arc::new(Daemon::new(config));
     println!("anax engine on {}", socket.display());
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
@@ -266,10 +266,10 @@ mod tests {
     use super::*;
     use std::io::Read;
 
-    fn app() -> App {
+    fn app() -> Daemon {
         let dir = std::env::temp_dir().join(format!("anax-daemon-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        App::new(EngineConfig::for_test(dir))
+        Daemon::new(EngineConfig::for_test(dir))
     }
 
     #[test]

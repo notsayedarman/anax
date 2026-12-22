@@ -211,7 +211,7 @@ mod tests {
             2,
             "stops at the unconfirmed irreversible call"
         );
-        assert_eq!(report.results[1], Err(ToolError::NeedsConfirmation));
+        assert_eq!(report.results[1], Err(ToolError::ConfirmationRequired));
         assert_eq!(ran.get(), 1);
     }
 

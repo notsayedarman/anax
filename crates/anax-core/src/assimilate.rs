@@ -161,7 +161,7 @@ impl fmt::Display for MethodError {
 
 /// What happened to one group of rows.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Outcome {
+pub enum AdoptionOutcome {
     Committed(Method),
     Quarantined {
         arity: usize,
@@ -397,12 +397,12 @@ pub const DEFAULT_MIN_HELD_OUT: f64 = 0.9;
 
 /// Organize by arity, induce one method per group, verify on held-out rows,
 /// commit or quarantine with the default threshold.
-pub fn assimilate(dataset: &Dataset, max_nodes: usize) -> Vec<Outcome> {
+pub fn assimilate(dataset: &Dataset, max_nodes: usize) -> Vec<AdoptionOutcome> {
     assimilate_with(dataset, max_nodes, DEFAULT_MIN_HELD_OUT)
 }
 
 /// Same pipeline with an explicit held-out threshold.
-pub fn assimilate_with(dataset: &Dataset, max_nodes: usize, min_held_out: f64) -> Vec<Outcome> {
+pub fn assimilate_with(dataset: &Dataset, max_nodes: usize, min_held_out: f64) -> Vec<AdoptionOutcome> {
     let mut by_arity: std::collections::BTreeMap<usize, Vec<Example>> = Default::default();
     for r in &dataset.rows {
         by_arity.entry(r.inputs.len()).or_default().push(r.clone());
@@ -410,7 +410,7 @@ pub fn assimilate_with(dataset: &Dataset, max_nodes: usize, min_held_out: f64) -
     let mut outcomes = Vec::new();
     for (arity, rows) in by_arity {
         if rows.len() < MIN_SUPPORT {
-            outcomes.push(Outcome::Quarantined {
+            outcomes.push(AdoptionOutcome::Quarantined {
                 arity,
                 rows: rows.len(),
                 reason: "below minimum support".into(),
@@ -435,16 +435,16 @@ pub fn assimilate_with(dataset: &Dataset, max_nodes: usize, min_held_out: f64) -
                     expr,
                 };
                 if fit_pass == 1.0 && held_out_pass >= min_held_out {
-                    outcomes.push(Outcome::Committed(method));
+                    outcomes.push(AdoptionOutcome::Committed(method));
                 } else {
-                    outcomes.push(Outcome::Quarantined {
+                    outcomes.push(AdoptionOutcome::Quarantined {
                         arity,
                         rows: rows.len(),
                         reason: format!("held-out pass {held_out_pass:.2} < {min_held_out}"),
                     });
                 }
             }
-            None => outcomes.push(Outcome::Quarantined {
+            None => outcomes.push(AdoptionOutcome::Quarantined {
                 arity,
                 rows: rows.len(),
                 reason: "no method within search bound".into(),
@@ -456,12 +456,12 @@ pub fn assimilate_with(dataset: &Dataset, max_nodes: usize, min_held_out: f64) -
 
 /// Commit verified methods into the image, one facet and ledger record each.
 /// Quarantined groups are recorded as unverified facets with their reason.
-pub fn adopt(image: &mut MindImage, dataset: &str, outcomes: &[Outcome]) -> (usize, usize) {
+pub fn adopt(image: &mut MindImage, dataset: &str, outcomes: &[AdoptionOutcome]) -> (usize, usize) {
     let (mut committed, mut quarantined) = (0, 0);
     for (i, o) in outcomes.iter().enumerate() {
         let id = image.ledger.len() as u64 + 1;
         match o {
-            Outcome::Committed(m) => {
+            AdoptionOutcome::Committed(m) => {
                 let comp = format!("methods/arity{}", m.arity);
                 let duplicate = image
                     .compartments
@@ -496,7 +496,7 @@ pub fn adopt(image: &mut MindImage, dataset: &str, outcomes: &[Outcome]) -> (usi
                 );
                 committed += 1;
             }
-            Outcome::Quarantined {
+            AdoptionOutcome::Quarantined {
                 arity,
                 rows,
                 reason,
@@ -551,7 +551,7 @@ mod tests {
         let outcomes = assimilate(&ds, 5);
         assert_eq!(outcomes.len(), 1);
         match &outcomes[0] {
-            Outcome::Committed(m) => {
+            AdoptionOutcome::Committed(m) => {
                 assert_eq!(m.held_out_pass, 1.0);
                 assert_eq!(m.expr.to_text(), "(add v0 v1)");
             }
@@ -609,14 +609,14 @@ mod tests {
         let loose = assimilate_with(&ds, 5, 0.5);
         let strict = assimilate_with(&ds, 5, DEFAULT_MIN_HELD_OUT);
         assert!(
-            matches!(loose[0], Outcome::Committed(_)),
+            matches!(loose[0], AdoptionOutcome::Committed(_)),
             "0.5 should adopt: {loose:?}"
         );
         assert!(
-            matches!(strict[0], Outcome::Quarantined { .. }),
+            matches!(strict[0], AdoptionOutcome::Quarantined { .. }),
             "0.9 should quarantine: {strict:?}"
         );
-        if let Outcome::Committed(m) = &loose[0] {
+        if let AdoptionOutcome::Committed(m) = &loose[0] {
             assert!(m.held_out_pass > 0.5 && m.held_out_pass < 0.9);
         }
     }
@@ -639,14 +639,14 @@ mod tests {
         rows[17].output += 2.5;
         let ds = clean("noisy", rows);
         let outcomes = assimilate(&ds, 5);
-        assert!(matches!(outcomes[0], Outcome::Quarantined { .. }));
+        assert!(matches!(outcomes[0], AdoptionOutcome::Quarantined { .. }));
     }
 
     #[test]
     fn tiny_group_is_quarantined() {
         let ds = clean("tiny", vec![row(&[1.0], 2.0), row(&[2.0], 4.0)]);
         let outcomes = assimilate(&ds, 5);
-        assert!(matches!(outcomes[0], Outcome::Quarantined { rows: 2, .. }));
+        assert!(matches!(outcomes[0], AdoptionOutcome::Quarantined { rows: 2, .. }));
     }
 
     #[test]
@@ -658,7 +658,7 @@ mod tests {
         let ds = clean("small", rows);
         let outcomes = assimilate(&ds, 5);
         assert!(
-            matches!(outcomes[0], Outcome::Committed(_)),
+            matches!(outcomes[0], AdoptionOutcome::Committed(_)),
             "{outcomes:?}"
         );
     }

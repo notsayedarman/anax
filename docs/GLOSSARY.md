@@ -92,12 +92,16 @@ Rule numbers refer to the `system-naming` skill. Verified by reading the source.
 
 ## Rename pass
 
-Status: due, not executed. Behavior is frozen; do it as one behavior-free commit, in the
-skill's order: domain entities first (`AdoptionOutcome`, `TransitionRule`), then
-implementations (`NearestNeighbor*`), then shared context (`Daemon`, `RuntimeState`), then
-files and paths. Use compiler-driven renames, rerun the full suite, and commit this
-glossary with the rename. P1 items change meaning across crates and are worth doing first;
-N-06/N-07 are layout-only and can wait.
+Status: executed 2026-12-22 for N-01, N-02, N-03, N-04, N-05, N-08, N-09, N-10 and N-11,
+as one behavior-free change verified by the full suite (312 tests) and clippy.
+Canonical names now in the code: `TransitionRule` / `TransitionRuleMemory` (env),
+`AdoptionOutcome` (assimilation), `NearestNeighbor*`, `DiscoveryRun`, `Daemon` /
+`RuntimeState` (daemon context), `ProcessMeasurement`, `keep_previous_images`,
+`ConfirmationRequired`.
+
+Remaining: N-06 and N-07 are layout-only (module prefixes and suffixes). They are
+deliberately deferred: moving files changes no name that callers of the engine see, and the
+skill's own rule is to defer paths until the semantic pass is settled.
 
 ## Automated check
 

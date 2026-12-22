@@ -2,7 +2,7 @@
 //! reversibility gate (A8). Every call declares its class; irreversible calls
 //! need explicit confirmation; dry runs never execute.
 
-use crate::action::{ActionClass, NeedsConfirmation, Outcome, gate};
+use crate::action::{ActionClass, ConfirmationRequired, Outcome, gate};
 use std::collections::BTreeMap;
 
 /// A callable tool with a declared reversibility class.
@@ -52,7 +52,7 @@ pub enum ToolOutcome {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolError {
     Unknown(String),
-    NeedsConfirmation,
+    ConfirmationRequired,
     Failed(String),
 }
 
@@ -92,7 +92,7 @@ impl ToolRegistry {
             .get(name)
             .ok_or_else(|| ToolError::Unknown(name.to_string()))?;
         match gate(tool.class(), confirmed, dry_run, || tool.run(input)) {
-            Err(NeedsConfirmation) => Err(ToolError::NeedsConfirmation),
+            Err(ConfirmationRequired) => Err(ToolError::ConfirmationRequired),
             Ok(Outcome::DryRun) => Ok(ToolOutcome::DryRun {
                 name: name.to_string(),
                 class: tool.class(),
@@ -171,7 +171,7 @@ mod tests {
         let reg = registry(ran.clone());
         assert_eq!(
             reg.call("purge", "x", false, false),
-            Err(ToolError::NeedsConfirmation)
+            Err(ToolError::ConfirmationRequired)
         );
         assert_eq!(ran.get(), 0);
         assert_eq!(
@@ -224,7 +224,7 @@ mod tests {
             "must stop at the unconfirmed irreversible step"
         );
         assert_eq!(out[0], Ok(ToolOutcome::Executed("read a".into())));
-        assert_eq!(out[1], Err(ToolError::NeedsConfirmation));
+        assert_eq!(out[1], Err(ToolError::ConfirmationRequired));
         assert_eq!(ran.get(), 1, "nothing after the refusal runs");
     }
 }

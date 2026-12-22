@@ -2,7 +2,7 @@
 //! and persist or resume the allocentric map through a Mind Image.
 
 use crate::daemon_image::{body_str, body_usize, obj, workspace_path};
-use crate::daemon_state::{ApiError, App, Event};
+use crate::daemon_state::{ApiError, Daemon, Event};
 use anax_core::image::{Facet, FacetKind, MindImage};
 use anax_core::journal;
 use anax_core::json::Json;
@@ -51,7 +51,7 @@ fn observation_json(obs: &Observation, mem: &SpatialMemory, reward: f32, done: b
 }
 
 /// `POST /api/env/open {envId,mapSize?,seed?}`
-pub fn open(app: &App, body: &Json) -> Result<Json, ApiError> {
+pub fn open(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
     let env_id = body.get("envId").and_then(Json::as_str).unwrap_or("MiniGrid-Empty-5x5-v0").to_string();
     let size = body_usize(body, "mapSize")?.unwrap_or(32).max(1);
     let seed = body.get("seed").and_then(Json::as_f64).unwrap_or(0xC0FFEE as f64) as u64;
@@ -74,7 +74,7 @@ pub fn open(app: &App, body: &Json) -> Result<Json, ApiError> {
 }
 
 /// `POST /api/env/step {action}`
-pub fn step(app: &App, body: &Json) -> Result<Json, ApiError> {
+pub fn step(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
     let action = body
         .get("action")
         .and_then(Json::as_f64)
@@ -102,7 +102,7 @@ pub fn step(app: &App, body: &Json) -> Result<Json, ApiError> {
 }
 
 /// `POST /api/env/close`
-pub fn close(app: &App) -> Result<Json, ApiError> {
+pub fn close(app: &Daemon) -> Result<Json, ApiError> {
     let mut state = app.state();
     let session = state
         .env
@@ -134,7 +134,7 @@ fn signature(mem: &SpatialMemory) -> String {
 }
 
 /// `POST /api/env/map-image {op:"save"|"load"|"resume", image?, compartment?, maxSteps?}`
-pub fn map_image(app: &App, body: &Json) -> Result<Json, ApiError> {
+pub fn map_image(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
     let op = body_str(body, "op")?;
     if matches!(op, "load" | "resume") && app.state().env.is_none() {
         return Err(ApiError::conflict("no environment session is open"));
@@ -309,8 +309,8 @@ mod tests {
         dir
     }
 
-    fn app_in(workspace: &std::path::Path) -> App {
-        App::new(EngineConfig::for_test(workspace.to_path_buf()))
+    fn app_in(workspace: &std::path::Path) -> Daemon {
+        Daemon::new(EngineConfig::for_test(workspace.to_path_buf()))
     }
 
     fn body(pairs: Vec<(&str, Json)>) -> Json {
@@ -319,7 +319,7 @@ mod tests {
 
     /// Skip when the Python bridge cannot start (uv or minigrid missing),
     /// the same pattern as the KV tests.
-    fn open_or_skip(app: &App, env_id: &str) -> Option<Json> {
+    fn open_or_skip(app: &Daemon, env_id: &str) -> Option<Json> {
         match open(app, &body(vec![("envId", Json::Str(env_id.into())), ("mapSize", Json::Num(16.0))])) {
             Ok(v) => Some(v),
             Err(e) if e.message.contains("uv") || e.message.contains("python") || e.message.contains("minigrid") => {

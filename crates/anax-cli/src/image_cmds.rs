@@ -35,7 +35,7 @@ pub(crate) fn image(args: &[String]) {
                 "identity {} v{}",
                 img.identity.mind_id, img.identity.version
             );
-            println!("policy keep_old_images={}", img.policy.keep_old_images);
+            println!("policy keep_previous_images={}", img.policy.keep_previous_images);
             print_signature(&img, trusted_key(args).as_ref());
             for (name, facets) in &img.compartments {
                 println!("compartment {name} facets={}", facets.len());

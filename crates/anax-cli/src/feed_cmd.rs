@@ -120,7 +120,7 @@ pub(crate) fn feed_cmd(args: &[String]) {
             let (c, pass) = if use_llm {
                 llm_propose_method(&mut image, &name, chunk, base_url.as_deref(), &model)
             } else if is_numeric {
-                use anax_core::assimilate::{self, Example, Outcome};
+                use anax_core::assimilate::{self, Example, AdoptionOutcome};
                 let raw: Vec<Example> = chunk
                     .iter()
                     .filter_map(|l| {
@@ -131,10 +131,10 @@ pub(crate) fn feed_cmd(args: &[String]) {
                     .collect();
                 let ds = assimilate::clean(&name, raw);
                 let outcomes = assimilate::assimilate_with(&ds, max_nodes, min_held_out);
-                let committed_here = outcomes.iter().any(|o| matches!(o, Outcome::Committed(_)));
+                let committed_here = outcomes.iter().any(|o| matches!(o, AdoptionOutcome::Committed(_)));
                 let pass = outcomes
                     .iter()
-                    .filter_map(|o| match o { Outcome::Committed(m) => Some(m.held_out_pass), _ => None })
+                    .filter_map(|o| match o { AdoptionOutcome::Committed(m) => Some(m.held_out_pass), _ => None })
                     .fold(0.0f64, f64::max);
                 let _ = assimilate::adopt(&mut image, &name, &outcomes);
                 (committed_here, pass)

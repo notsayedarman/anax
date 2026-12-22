@@ -3,8 +3,8 @@
 
 use crate::image_cmds::parse_rows;
 use crate::daemon_image::{body_f64, body_str, body_usize, mutate, obj, view};
-use crate::daemon_state::{ApiError, App};
-use anax_core::assimilate::{self, Outcome};
+use crate::daemon_state::{ApiError, Daemon};
+use anax_core::assimilate::{self, AdoptionOutcome};
 use anax_core::image::FacetKind;
 use anax_core::json::Json;
 use anax_core::retrieval::{self, MethodSet};
@@ -31,7 +31,7 @@ fn dataset_text(path: &Path) -> Result<String, ApiError> {
 }
 
 /// `POST /api/assimilate {dataset,maxNodes?,minHeldOut?}`
-pub fn assimilate(app: &App, body: &Json) -> Result<Json, ApiError> {
+pub fn assimilate(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
     let path = crate::daemon_image::workspace_path(&app.config.workspace, body_str(body, "dataset")?)?;
     let name = path
         .file_stem()
@@ -49,7 +49,7 @@ pub fn assimilate(app: &App, body: &Json) -> Result<Json, ApiError> {
     let methods: Vec<Json> = outcomes
         .iter()
         .filter_map(|o| match o {
-            Outcome::Committed(m) => Some(obj(vec![
+            AdoptionOutcome::Committed(m) => Some(obj(vec![
                 ("arity", Json::Num(m.arity as f64)),
                 ("method", Json::Str(m.expr.to_text())),
                 ("fit", Json::Num(m.fit_pass)),
@@ -59,7 +59,7 @@ pub fn assimilate(app: &App, body: &Json) -> Result<Json, ApiError> {
             _ => None,
         })
         .collect();
-    let quarantined: usize = outcomes.iter().filter(|o| matches!(o, Outcome::Quarantined { .. })).count();
+    let quarantined: usize = outcomes.iter().filter(|o| matches!(o, AdoptionOutcome::Quarantined { .. })).count();
     let committed = methods.len();
     let seq = mutate(app, |image| {
         let (c, q) = assimilate::adopt(image, &name, &outcomes);
@@ -81,7 +81,7 @@ pub fn assimilate(app: &App, body: &Json) -> Result<Json, ApiError> {
 }
 
 /// `POST /api/assimilate-text {dataset,maxOps?}`
-pub fn assimilate_text_cmd(app: &App, body: &Json) -> Result<Json, ApiError> {
+pub fn assimilate_text_cmd(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
     let path = crate::daemon_image::workspace_path(&app.config.workspace, body_str(body, "dataset")?)?;
     let text = dataset_text(&path)?;
     let rows: Vec<(String, String)> = text
@@ -118,7 +118,7 @@ pub fn assimilate_text_cmd(app: &App, body: &Json) -> Result<Json, ApiError> {
 }
 
 /// `POST /api/ask {inputs}`
-pub fn ask(app: &App, body: &Json) -> Result<Json, ApiError> {
+pub fn ask(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
     let inputs = inputs_from(body)?;
     let image = view(&app.state()).ok_or_else(|| ApiError::conflict("no image is open"))?;
     match assimilate::answer_from_image(&image, &inputs) {
@@ -134,7 +134,7 @@ pub fn ask(app: &App, body: &Json) -> Result<Json, ApiError> {
 }
 
 /// `POST /api/apply-text {input}`
-pub fn apply_text(app: &App, body: &Json) -> Result<Json, ApiError> {
+pub fn apply_text(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
     let input = body_str(body, "input")?;
     let image = view(&app.state()).ok_or_else(|| ApiError::conflict("no image is open"))?;
     let method = image
@@ -154,7 +154,7 @@ pub fn apply_text(app: &App, body: &Json) -> Result<Json, ApiError> {
 }
 
 /// `POST /api/ablate {mode?,methods?,queries,repeats,arities?}`
-pub fn ablate(app: &App, body: &Json) -> Result<Json, ApiError> {
+pub fn ablate(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
     let mode = body.get("mode").and_then(Json::as_str).unwrap_or("image");
     let arities = body_usize(body, "arities")?.unwrap_or(4).max(1);
     let set = match mode {
@@ -214,7 +214,7 @@ pub fn ablate(app: &App, body: &Json) -> Result<Json, ApiError> {
 }
 
 /// `POST /api/draw {out}`
-pub fn draw(app: &App, body: &Json) -> Result<Json, ApiError> {
+pub fn draw(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
     let out = crate::daemon_image::workspace_path(&app.config.workspace, body_str(body, "out")?)?;
     let image = view(&app.state()).ok_or_else(|| ApiError::conflict("no image is open"))?;
     let drawn = anax_core::draw::methods(&image);
@@ -246,11 +246,11 @@ mod tests {
         dir
     }
 
-    fn app_in(workspace: &Path) -> App {
-        App::new(EngineConfig::for_test(workspace.to_path_buf()))
+    fn app_in(workspace: &Path) -> Daemon {
+        Daemon::new(EngineConfig::for_test(workspace.to_path_buf()))
     }
 
-    fn open_new(app: &App) {
+    fn open_new(app: &Daemon) {
         crate::daemon_image::create(app, &obj(vec![("path", Json::Str("mind.mosaic".into()))])).unwrap();
     }
 

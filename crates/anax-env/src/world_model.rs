@@ -153,7 +153,7 @@ impl WorldModel {
 
 /// Exploration by uncertainty plus a measured prediction record.
 #[derive(Debug, Clone)]
-pub struct Discovery {
+pub struct DiscoveryRun {
     pub model: WorldModel,
     rng: Rng,
     predicted: u64,
@@ -162,9 +162,9 @@ pub struct Discovery {
     buckets: BTreeMap<u8, (u64, u64)>,
 }
 
-impl Discovery {
+impl DiscoveryRun {
     pub fn new(seed: u64) -> Self {
-        Discovery {
+        DiscoveryRun {
             model: WorldModel::default(),
             rng: Rng::new(seed),
             predicted: 0,
@@ -272,7 +272,7 @@ mod tests {
 
     #[test]
     fn discovery_prefers_unseen_actions() {
-        let mut d = Discovery::new(1);
+        let mut d = DiscoveryRun::new(1);
         d.model.observe(5, 0, 6, 0.0);
         d.model.observe(5, 1, 7, 0.0);
         // action 2 is unseen: uncertainty 1.0 beats known deterministic pairs (0.0)
@@ -281,7 +281,7 @@ mod tests {
 
     #[test]
     fn accuracy_counts_only_repeats() {
-        let mut d = Discovery::new(2);
+        let mut d = DiscoveryRun::new(2);
         assert_eq!(d.observe(1, 0, 2, 0.0), None);
         assert_eq!(d.observe(1, 0, 2, 0.0), Some(true));
         assert_eq!(d.observe(1, 0, 3, 0.0), Some(false));
@@ -291,7 +291,7 @@ mod tests {
 
     #[test]
     fn bucket_accuracy_tracks_experience() {
-        let mut d = Discovery::new(0);
+        let mut d = DiscoveryRun::new(0);
         d.observe(1, 0, 2, 0.0);
         d.observe(1, 0, 2, 0.0); // prior 1: hit
         d.observe(1, 0, 3, 0.0); // prior 2: miss
@@ -342,7 +342,7 @@ pub fn hamming(a: &[u8], b: &[u8]) -> usize {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-struct NnEntry {
+struct NearestNeighborEntry {
     state: Vec<u8>,
     action: u8,
     next: Vec<u8>,
@@ -351,7 +351,7 @@ struct NnEntry {
 
 /// What the nearest neighbours expect.
 #[derive(Debug, Clone, PartialEq)]
-pub struct NnPrediction {
+pub struct NearestNeighborPrediction {
     pub next: Option<Vec<u8>>,
     pub confidence: f32,
     pub expected_reward: f32,
@@ -369,16 +369,16 @@ pub const WEIGHT_SAMPLE: usize = 1_000;
 /// k-nearest-neighbour transition model over state descriptors. Generalizes
 /// across distinct-but-similar states, which exact-match counting cannot.
 #[derive(Debug, Clone, Default)]
-pub struct NnModel {
-    entries: VecDeque<NnEntry>,
+pub struct NearestNeighborModel {
+    entries: VecDeque<NearestNeighborEntry>,
 }
 
-impl NnModel {
+impl NearestNeighborModel {
     pub fn observe(&mut self, state: &[u8], action: u8, next: &[u8], reward: f32) {
         if self.entries.len() >= MAX_NN_ENTRIES {
             self.entries.pop_front();
         }
-        self.entries.push_back(NnEntry {
+        self.entries.push_back(NearestNeighborEntry {
             state: state.to_vec(),
             action,
             next: next.to_vec(),
@@ -394,15 +394,15 @@ impl NnModel {
         self.entries.is_empty()
     }
 
-    pub fn predict(&self, state: &[u8], action: u8, k: usize) -> NnPrediction {
-        let mut candidates: Vec<(usize, &NnEntry)> = self
+    pub fn predict(&self, state: &[u8], action: u8, k: usize) -> NearestNeighborPrediction {
+        let mut candidates: Vec<(usize, &NearestNeighborEntry)> = self
             .entries
             .iter()
             .filter(|e| e.action == action)
             .map(|e| (hamming(state, &e.state), e))
             .collect();
         if candidates.is_empty() {
-            return NnPrediction {
+            return NearestNeighborPrediction {
                 next: None,
                 confidence: 0.0,
                 expected_reward: 0.0,
@@ -418,7 +418,7 @@ impl NnModel {
             reward += e.reward;
         }
         let (next, count) = counts.into_iter().max_by_key(|(_, c)| *c).unwrap();
-        NnPrediction {
+        NearestNeighborPrediction {
             next: Some(next.to_vec()),
             confidence: count as f32 / total,
             expected_reward: reward / total,
@@ -436,8 +436,8 @@ impl NnModel {
 
 /// Exploration plus measured generalization for the NN model.
 #[derive(Debug, Clone)]
-pub struct NnDiscovery {
-    pub model: NnModel,
+pub struct NearestNeighborDiscovery {
+    pub model: NearestNeighborModel,
     rng: Rng,
     k: usize,
     steps: u64,
@@ -445,10 +445,10 @@ pub struct NnDiscovery {
     correct: u64,
 }
 
-impl NnDiscovery {
+impl NearestNeighborDiscovery {
     pub fn new(seed: u64, k: usize) -> Self {
-        NnDiscovery {
-            model: NnModel::default(),
+        NearestNeighborDiscovery {
+            model: NearestNeighborModel::default(),
             rng: Rng::new(seed),
             k: k.max(1),
             steps: 0,
@@ -522,7 +522,7 @@ mod nn_tests {
 
     #[test]
     fn nn_generalizes_from_a_near_neighbour() {
-        let mut m = NnModel::default();
+        let mut m = NearestNeighborModel::default();
         m.observe(&[0, 0, 0], 1, &[9, 9], 1.0);
         m.observe(&[0, 0, 1], 1, &[9, 9], 1.0);
         // Never seen exactly, but one byte away from both entries.
@@ -533,14 +533,14 @@ mod nn_tests {
 
     #[test]
     fn nn_refuses_without_candidates() {
-        let m = NnModel::default();
+        let m = NearestNeighborModel::default();
         assert_eq!(m.predict(&[1], 3, 5).next, None);
         assert_eq!(m.uncertainty(&[1], 3, 5), 1.0);
     }
 
     #[test]
     fn nn_discovery_scores_only_known() {
-        let mut d = NnDiscovery::new(1, 2);
+        let mut d = NearestNeighborDiscovery::new(1, 2);
         assert_eq!(d.observe(&[0], 0, &[1], 0.0), None);
         assert_eq!(d.observe(&[0], 0, &[1], 0.0), Some(true));
         assert_eq!(d.accuracy(), Some(1.0));
@@ -549,7 +549,7 @@ mod nn_tests {
 
     #[test]
     fn nn_memory_is_bounded_to_the_recent_entries() {
-        let mut m = NnModel::default();
+        let mut m = NearestNeighborModel::default();
         for i in 0..(MAX_NN_ENTRIES + 10) {
             m.observe(&[(i % 251) as u8], 0, &[1], 0.0);
         }
@@ -572,7 +572,7 @@ pub fn desc_hash(desc: &[u8]) -> u64 {
 #[derive(Debug, Clone)]
 pub struct HybridDiscovery {
     pub exact: WorldModel,
-    pub nn: NnModel,
+    pub nn: NearestNeighborModel,
     rng: Rng,
     k: usize,
     exact_n: u64,
@@ -587,7 +587,7 @@ impl HybridDiscovery {
     pub fn new(seed: u64, k: usize) -> Self {
         HybridDiscovery {
             exact: WorldModel::default(),
-            nn: NnModel::default(),
+            nn: NearestNeighborModel::default(),
             rng: Rng::new(seed),
             k: k.max(1),
             exact_n: 0,
@@ -810,7 +810,7 @@ mod region_tests {
 /// A generalized transition rule induced from repeated (state, action) -> next
 /// observations. `mask` marks the descriptor positions that determine `next`.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Method {
+pub struct TransitionRule {
     pub action: u8,
     pub mask: Vec<bool>,
     pub pattern: Vec<u8>,
@@ -818,7 +818,7 @@ pub struct Method {
     pub support: u32,
 }
 
-impl Method {
+impl TransitionRule {
     pub fn specificity(&self) -> usize {
         self.mask.iter().filter(|m| **m).count()
     }
@@ -836,14 +836,14 @@ impl Method {
 
 /// Compact, executable method memory induced from transition counts.
 #[derive(Debug, Clone, Default)]
-pub struct MethodMemory {
-    methods: Vec<Method>,
+pub struct TransitionRuleMemory {
+    methods: Vec<TransitionRule>,
 }
 
-impl MethodMemory {
+impl TransitionRuleMemory {
     /// Group transitions by (action, next) and generalize each group: a position
     /// is kept in the mask only when every member agrees on its value.
-    pub fn induce(model: &NnModel, min_support: u32, max_methods: usize) -> Self {
+    pub fn induce(model: &NearestNeighborModel, min_support: u32, max_methods: usize) -> Self {
         let max_len = model
             .entries
             .iter()
@@ -858,12 +858,12 @@ impl MethodMemory {
     /// one group per image cell). A group is kept whole or dropped whole: a
     /// cell either matches exactly or is ignored, never half-matched.
     pub fn induce_with_groups(
-        model: &NnModel,
+        model: &NearestNeighborModel,
         min_support: u32,
         max_methods: usize,
         groups: &[Vec<usize>],
     ) -> Self {
-        let mut grouped: BTreeMap<(u8, Vec<u8>), Vec<&NnEntry>> = BTreeMap::new();
+        let mut grouped: BTreeMap<(u8, Vec<u8>), Vec<&NearestNeighborEntry>> = BTreeMap::new();
         for e in &model.entries {
             grouped
                 .entry((e.action, e.next.clone()))
@@ -898,7 +898,7 @@ impl MethodMemory {
             if !mask.iter().any(|m| *m) {
                 continue; // would match everything: not a method
             }
-            methods.push(Method {
+            methods.push(TransitionRule {
                 action,
                 mask,
                 pattern,
@@ -912,7 +912,7 @@ impl MethodMemory {
                 .then(b.specificity().cmp(&a.specificity()))
         });
         methods.truncate(max_methods);
-        MethodMemory { methods }
+        TransitionRuleMemory { methods }
     }
 
     pub fn len(&self) -> usize {
@@ -924,7 +924,7 @@ impl MethodMemory {
     }
 
     /// Most specific matching method, then highest support.
-    pub fn predict(&self, state: &[u8], action: u8) -> Option<&Method> {
+    pub fn predict(&self, state: &[u8], action: u8) -> Option<&TransitionRule> {
         self.methods
             .iter()
             .filter(|m| m.action == action && m.matches(state))
@@ -936,8 +936,8 @@ impl MethodMemory {
 mod method_tests {
     use super::*;
 
-    fn train_model() -> NnModel {
-        let mut m = NnModel::default();
+    fn train_model() -> NearestNeighborModel {
+        let mut m = NearestNeighborModel::default();
         // Same action and outcome from two states differing only in the last byte.
         m.observe(&[1, 2, 9], 0, &[7, 7], 0.0);
         m.observe(&[1, 2, 8], 0, &[7, 7], 0.0);
@@ -947,7 +947,7 @@ mod method_tests {
 
     #[test]
     fn induced_method_drops_irrelevant_positions() {
-        let mem = MethodMemory::induce(&train_model(), 2, 100);
+        let mem = TransitionRuleMemory::induce(&train_model(), 2, 100);
         assert_eq!(mem.len(), 1);
         let m = mem.predict(&[1, 2, 55], 0).unwrap();
         assert_eq!(m.mask, vec![true, true, false]);
@@ -959,7 +959,7 @@ mod method_tests {
     #[test]
     fn method_generalizes_where_exact_has_no_entry() {
         let model = train_model();
-        let mem = MethodMemory::induce(&model, 2, 100);
+        let mem = TransitionRuleMemory::induce(&model, 2, 100);
         let unseen = [1, 2, 77];
         assert!(!model.entries.iter().any(|e| e.state == unseen));
         assert!(mem.predict(&unseen, 0).is_some());
@@ -969,21 +969,21 @@ mod method_tests {
 
     #[test]
     fn low_support_groups_are_not_methods() {
-        let mut m = NnModel::default();
+        let mut m = NearestNeighborModel::default();
         m.observe(&[1], 0, &[2], 0.0);
-        assert!(MethodMemory::induce(&m, 2, 100).is_empty());
+        assert!(TransitionRuleMemory::induce(&m, 2, 100).is_empty());
     }
 
     #[test]
     fn most_specific_method_wins() {
-        let mut m = NnModel::default();
+        let mut m = NearestNeighborModel::default();
         for _ in 0..5 {
             m.observe(&[1, 0], 0, &[9], 0.0);
         }
         for _ in 0..2 {
             m.observe(&[1, 1], 0, &[8], 0.0);
         }
-        let mem = MethodMemory::induce(&m, 2, 100);
+        let mem = TransitionRuleMemory::induce(&m, 2, 100);
         assert_eq!(mem.predict(&[1, 0], 0).unwrap().next, vec![9]);
         assert_eq!(mem.predict(&[1, 1], 0).unwrap().next, vec![8]);
         assert!(
@@ -994,14 +994,14 @@ mod method_tests {
 
     #[test]
     fn support_breaks_ties_between_conflicting_methods() {
-        let mut m = NnModel::default();
+        let mut m = NearestNeighborModel::default();
         for _ in 0..3 {
             m.observe(&[1, 0], 0, &[9], 0.0);
         }
         for _ in 0..2 {
             m.observe(&[1, 0], 0, &[8], 0.0);
         }
-        let mem = MethodMemory::induce(&m, 2, 100);
+        let mem = TransitionRuleMemory::induce(&m, 2, 100);
         assert_eq!(
             mem.predict(&[1, 0], 0).unwrap().next,
             vec![9],
@@ -1016,17 +1016,17 @@ mod structural_tests {
 
     #[test]
     fn structural_groups_keep_or_drop_whole_cells() {
-        let mut m = NnModel::default();
+        let mut m = NearestNeighborModel::default();
         // Two entries: cell [1,2] differs in its first byte, agrees in its second.
         m.observe(&[0, 1, 5], 0, &[9], 0.0);
         m.observe(&[0, 2, 5], 0, &[9], 0.0);
         let groups = vec![vec![0usize], vec![1, 2]];
-        let mem = MethodMemory::induce_with_groups(&m, 2, 100, &groups);
+        let mem = TransitionRuleMemory::induce_with_groups(&m, 2, 100, &groups);
         let method = mem.predict(&[0, 7, 5], 0).unwrap();
         // Direction kept; the whole cell is dropped although byte 2 agreed.
         assert_eq!(method.mask, vec![true, false, false]);
         // Byte-wise induction would have kept byte 2.
-        let bytewise = MethodMemory::induce(&m, 2, 100);
+        let bytewise = TransitionRuleMemory::induce(&m, 2, 100);
         assert_eq!(
             bytewise.predict(&[0, 7, 5], 0).unwrap().mask,
             vec![true, false, true]
@@ -1039,15 +1039,15 @@ mod structural_tests {
 /// For every pair of same-action entries: if agreeing at position p makes the
 /// next state agree more often than disagreeing at p does, p gets weight.
 /// Raw Hamming treats every byte as equally important; this measures it.
-pub fn position_weights(model: &NnModel) -> Vec<f32> {
+pub fn position_weights(model: &NearestNeighborModel) -> Vec<f32> {
     // Bounded recent sample: the pairwise statistic is O(sample^2 * positions).
-    let recent: Vec<&NnEntry> = model.entries.iter().rev().take(WEIGHT_SAMPLE).collect();
+    let recent: Vec<&NearestNeighborEntry> = model.entries.iter().rev().take(WEIGHT_SAMPLE).collect();
     let n = recent.first().map(|e| e.state.len()).unwrap_or(0);
     let mut weights = vec![0.0f32; n];
     if n == 0 {
         return weights;
     }
-    let mut by_action: BTreeMap<u8, Vec<&NnEntry>> = BTreeMap::new();
+    let mut by_action: BTreeMap<u8, Vec<&NearestNeighborEntry>> = BTreeMap::new();
     for e in recent {
         by_action.entry(e.action).or_default().push(e);
     }
@@ -1116,17 +1116,17 @@ pub fn weighted_hamming(a: &[u8], b: &[u8], w: &[f32]) -> f32 {
         .sum()
 }
 
-impl NnModel {
+impl NearestNeighborModel {
     /// k-NN with a learned metric instead of unweighted Hamming.
-    pub fn predict_weighted(&self, state: &[u8], action: u8, k: usize, w: &[f32]) -> NnPrediction {
-        let mut candidates: Vec<(f32, &NnEntry)> = self
+    pub fn predict_weighted(&self, state: &[u8], action: u8, k: usize, w: &[f32]) -> NearestNeighborPrediction {
+        let mut candidates: Vec<(f32, &NearestNeighborEntry)> = self
             .entries
             .iter()
             .filter(|e| e.action == action)
             .map(|e| (weighted_hamming(state, &e.state, w), e))
             .collect();
         if candidates.is_empty() {
-            return NnPrediction {
+            return NearestNeighborPrediction {
                 next: None,
                 confidence: 0.0,
                 expected_reward: 0.0,
@@ -1142,7 +1142,7 @@ impl NnModel {
             reward += e.reward;
         }
         let (next, count) = counts.into_iter().max_by_key(|(_, c)| *c).unwrap();
-        NnPrediction {
+        NearestNeighborPrediction {
             next: Some(next.to_vec()),
             confidence: count as f32 / total,
             expected_reward: reward / total,
@@ -1156,7 +1156,7 @@ mod metric_tests {
 
     #[test]
     fn weights_favor_predictive_positions() {
-        let mut m = NnModel::default();
+        let mut m = NearestNeighborModel::default();
         // Position 0 determines the next state; position 1 is noise.
         for i in 0..10u8 {
             let next = if i % 2 == 0 { vec![1u8] } else { vec![2u8] };
@@ -1175,7 +1175,7 @@ mod metric_tests {
 
     #[test]
     fn weighted_prediction_beats_noise() {
-        let mut m = NnModel::default();
+        let mut m = NearestNeighborModel::default();
         for i in 0..10u8 {
             let next = if i % 2 == 0 { vec![1u8] } else { vec![2u8] };
             m.observe(&[i % 2, i], 0, &next, 0.0);
@@ -1187,7 +1187,7 @@ mod metric_tests {
 
     #[test]
     fn position_weights_use_a_bounded_recent_sample() {
-        let mut m = NnModel::default();
+        let mut m = NearestNeighborModel::default();
         for i in 0..(WEIGHT_SAMPLE + 100) {
             m.observe(
                 &[(i % 7) as u8, (i % 13) as u8],

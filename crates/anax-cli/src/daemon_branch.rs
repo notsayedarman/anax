@@ -2,7 +2,7 @@
 //! explicit VRAM admission.
 
 use crate::daemon_image::{body_str, body_usize, obj};
-use crate::daemon_state::{Active, ApiError, App, Event};
+use crate::daemon_state::{Active, ApiError, Daemon, Event};
 use anax_core::branch::BranchError;
 use anax_core::json::Json;
 
@@ -22,7 +22,7 @@ fn branch_error(e: BranchError) -> ApiError {
 }
 
 /// `GET /api/branch`
-pub fn branch_json(app: &App) -> Result<Json, ApiError> {
+pub fn branch_json(app: &Daemon) -> Result<Json, ApiError> {
     let state = app.state();
     let store = state
         .store
@@ -57,7 +57,7 @@ pub fn branch_json(app: &App) -> Result<Json, ApiError> {
 }
 
 /// `POST /api/branch {op:"fork"|"snapshot"|"rollback"|"evict"|"switch", id?, parent?}`
-pub fn branch_op(app: &App, body: &Json) -> Result<Json, ApiError> {
+pub fn branch_op(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
     let op = body_str(body, "op")?;
     let id = body.get("id").and_then(Json::as_str);
     let parent = body.get("parent").and_then(Json::as_str);
@@ -120,7 +120,7 @@ pub fn branch_op(app: &App, body: &Json) -> Result<Json, ApiError> {
     branch_json(app)
 }
 
-fn resource_json_of(state: &crate::daemon_state::State) -> Json {
+fn resource_json_of(state: &crate::daemon_state::RuntimeState) -> Json {
     let objects: Vec<Json> = state
         .residency
         .objects()
@@ -165,14 +165,14 @@ fn resource_json_of(state: &crate::daemon_state::State) -> Json {
 }
 
 /// `GET /api/resource`
-pub fn resource_json(app: &App) -> Result<Json, ApiError> {
+pub fn resource_json(app: &Daemon) -> Result<Json, ApiError> {
     let state = app.state();
     Ok(resource_json_of(&state))
 }
 
 /// `POST /api/resource/admit {name,mib}`: register and place on the device,
 /// or refuse with the numbers and change nothing.
-pub fn admit(app: &App, body: &Json) -> Result<Json, ApiError> {
+pub fn admit(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
     let name = body_str(body, "name")?.to_string();
     let mib = body_usize(body, "mib")?.unwrap_or(0);
     if mib == 0 {
@@ -240,7 +240,7 @@ pub fn admit(app: &App, body: &Json) -> Result<Json, ApiError> {
 }
 
 /// `POST /api/resource/release {name}`
-pub fn release(app: &App, body: &Json) -> Result<Json, ApiError> {
+pub fn release(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
     let name = body_str(body, "name")?;
     let mut state = app.state();
     let freed = state
@@ -279,13 +279,13 @@ mod tests {
         dir
     }
 
-    fn app_in(workspace: &std::path::Path) -> App {
-        let app = App::new(EngineConfig::for_test(workspace.to_path_buf()));
+    fn app_in(workspace: &std::path::Path) -> Daemon {
+        let app = Daemon::new(EngineConfig::for_test(workspace.to_path_buf()));
         app.state().device_free_override = Some(2048);
         app
     }
 
-    fn open_new(app: &App) {
+    fn open_new(app: &Daemon) {
         crate::daemon_image::create(app, &obj(vec![("path", Json::Str("mind.mosaic".into()))])).unwrap();
     }
 
@@ -293,7 +293,7 @@ mod tests {
         obj(pairs)
     }
 
-    fn add_note(app: &App, text: &str) -> Result<u64, ApiError> {
+    fn add_note(app: &Daemon, text: &str) -> Result<u64, ApiError> {
         crate::daemon_image::mutate(app, |image| {
             let id = image.ledger.len() as u64 + 1;
             image.add_facet(
@@ -448,7 +448,7 @@ mod accounting_tests {
     fn resource_view_reports_peaks_and_engine_rss() {
         let dir = std::env::temp_dir().join(format!("anax-res-acc-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let app = App::new(crate::daemon_state::EngineConfig::for_test(dir.clone()));
+        let app = Daemon::new(crate::daemon_state::EngineConfig::for_test(dir.clone()));
         app.state().device_free_override = Some(1500);
         app.state().organ_peaks.insert("vision".into(), (640, 2048));
         let reply = resource_json(&app).unwrap();

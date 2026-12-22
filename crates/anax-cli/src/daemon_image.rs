@@ -1,7 +1,7 @@
 //! Image lifecycle endpoints of the runtime API: open, create, save, verify,
 //! inspect. Every mutation is durable (journal + atomic save) and ledgered.
 
-use crate::daemon_state::{ApiError, App, Event, State};
+use crate::daemon_state::{ApiError, Daemon, Event, RuntimeState};
 use anax_core::image::{Facet, FacetKind, MindImage};
 use anax_core::journal;
 use anax_core::json::Json;
@@ -87,7 +87,7 @@ pub fn workspace_path(workspace: &Path, raw: &str) -> Result<PathBuf, ApiError> 
 
 /// The effective image of the active view: the base, or the base with the
 /// branch's overlay applied. Branch writes are not in the base ledger.
-pub fn view(state: &State) -> Option<MindImage> {
+pub fn view(state: &RuntimeState) -> Option<MindImage> {
     let store = state.store.as_ref()?;
     match &state.active {
         crate::daemon_state::Active::Base => Some(store.base().clone()),
@@ -106,7 +106,7 @@ pub fn view(state: &State) -> Option<MindImage> {
 /// On a branch, only facets the mutation added are written to the overlay;
 /// the base file is never touched. A failure leaves everything untouched.
 pub fn mutate(
-    app: &App,
+    app: &Daemon,
     f: impl FnOnce(&mut MindImage) -> Result<u64, ApiError>,
 ) -> Result<u64, ApiError> {
     use crate::daemon_state::Active;
@@ -290,7 +290,7 @@ fn signature_json(image: &MindImage, trusted: Option<&[u8; 32]>) -> Json {
 }
 
 /// `POST /api/image/open {path}`
-pub fn open(app: &App, body: &Json) -> Result<Json, ApiError> {
+pub fn open(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
     let raw = body_str(body, "path")?;
     let path = workspace_path(&app.config.workspace, raw)?;
     let image = journal::open_durable(&path)
@@ -323,7 +323,7 @@ pub fn open(app: &App, body: &Json) -> Result<Json, ApiError> {
 }
 
 /// `POST /api/image/create {path}`
-pub fn create(app: &App, body: &Json) -> Result<Json, ApiError> {
+pub fn create(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
     let raw = body_str(body, "path")?;
     let path = workspace_path(&app.config.workspace, raw)?;
     if path.exists() {
@@ -355,7 +355,7 @@ pub fn create(app: &App, body: &Json) -> Result<Json, ApiError> {
 }
 
 /// `POST /api/image/save`
-pub fn save(app: &App) -> Result<Json, ApiError> {
+pub fn save(app: &Daemon) -> Result<Json, ApiError> {
     let (path, image) = {
         let state = app.state();
         if !matches!(state.active, crate::daemon_state::Active::Base) {
@@ -389,7 +389,7 @@ pub fn save(app: &App) -> Result<Json, ApiError> {
 }
 
 /// `POST /api/image/verify`
-pub fn verify(app: &App) -> Result<Json, ApiError> {
+pub fn verify(app: &Daemon) -> Result<Json, ApiError> {
     let image = view(&app.state()).ok_or_else(|| ApiError::conflict("no image is open"))?;
     let reloaded = MindImage::decode(&image.encode().map_err(|e| ApiError::internal(e.to_string()))?)
         .map_err(|e| ApiError::internal(e.to_string()))?;
@@ -417,11 +417,11 @@ fn count_methods(image: &MindImage) -> usize {
 }
 
 /// `GET /api/image`
-pub fn image_json(app: &App) -> Result<Json, ApiError> {
+pub fn image_json(app: &Daemon) -> Result<Json, ApiError> {
     let image = view(&app.state()).ok_or_else(|| ApiError::conflict("no image is open"))?;
     Ok(obj(vec![
         ("identity", identity_json(&image)),
-        ("policy", obj(vec![("keepOldImages", Json::Num(image.policy.keep_old_images as f64))])),
+        ("policy", obj(vec![("keepPreviousImages", Json::Num(image.policy.keep_previous_images as f64))])),
         ("compartments", compartment_json(&image)),
         ("ledger", ledger_json(&image)),
         ("claims", claims_json(&image)),
@@ -431,7 +431,7 @@ pub fn image_json(app: &App) -> Result<Json, ApiError> {
 }
 
 /// `GET /api/methods`
-pub fn methods_json(app: &App) -> Result<Json, ApiError> {
+pub fn methods_json(app: &Daemon) -> Result<Json, ApiError> {
     let image = view(&app.state()).ok_or_else(|| ApiError::conflict("no image is open"))?;
     let mut methods = Vec::new();
     for (compartment, facets) in &image.compartments {
@@ -454,7 +454,7 @@ pub fn methods_json(app: &App) -> Result<Json, ApiError> {
 }
 
 /// `GET /api/ledger`
-pub fn ledger(app: &App) -> Result<Json, ApiError> {
+pub fn ledger(app: &Daemon) -> Result<Json, ApiError> {
     let image = view(&app.state()).ok_or_else(|| ApiError::conflict("no image is open"))?;
     Ok(obj(vec![
         ("count", Json::Num(image.ledger.len() as f64)),
@@ -463,7 +463,7 @@ pub fn ledger(app: &App) -> Result<Json, ApiError> {
 }
 
 /// `GET /api/state`
-pub fn state_json(app: &App) -> Json {
+pub fn state_json(app: &Daemon) -> Json {
     let state = app.state();
     let image = state.store.as_ref().map(|s| s.base());
     let budget = state.budget;
@@ -512,8 +512,8 @@ mod tests {
         dir
     }
 
-    fn app_in(workspace: &Path) -> App {
-        App::new(EngineConfig::for_test(workspace.to_path_buf()))
+    fn app_in(workspace: &Path) -> Daemon {
+        Daemon::new(EngineConfig::for_test(workspace.to_path_buf()))
     }
 
     fn path_body(path: &str) -> Json {

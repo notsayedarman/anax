@@ -107,7 +107,7 @@ pub enum Active {
 }
 
 /// Runtime state owned by one daemon process. One image, one environment.
-pub struct State {
+pub struct RuntimeState {
     pub image_path: Option<PathBuf>,
     pub store: Option<anax_core::branch::BranchStore>,
     pub active: Active,
@@ -124,9 +124,9 @@ pub struct State {
     pub organ_peaks: std::collections::BTreeMap<String, (u32, u64)>,
 }
 
-impl std::fmt::Debug for State {
+impl std::fmt::Debug for RuntimeState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("State")
+        f.debug_struct("RuntimeState")
             .field("image_path", &self.image_path)
             .field("image_loaded", &self.store.is_some())
             .field("active", &self.active)
@@ -135,13 +135,13 @@ impl std::fmt::Debug for State {
     }
 }
 
-impl State {
+impl RuntimeState {
     pub fn new(config: &EngineConfig) -> Self {
         let budget = anax_core::budget::VramBudget {
             total_mib: config.vram_mib,
             reserve_mib: config.reserve_mib,
         };
-        State {
+        RuntimeState {
             image_path: None,
             store: None,
             active: Active::Base,
@@ -178,16 +178,16 @@ pub fn probe_device_free_mib() -> Option<u32> {
 }
 
 /// The daemon: configuration, shared state and the event subscriber list.
-pub struct App {
+pub struct Daemon {
     pub config: EngineConfig,
-    state: Mutex<State>,
+    state: Mutex<RuntimeState>,
     subscribers: Mutex<Vec<Sender<Event>>>,
 }
 
-impl App {
+impl Daemon {
     pub fn new(config: EngineConfig) -> Self {
-        let state = State::new(&config);
-        App {
+        let state = RuntimeState::new(&config);
+        Daemon {
             config,
             state: Mutex::new(state),
             subscribers: Mutex::new(Vec::new()),
@@ -196,7 +196,7 @@ impl App {
 
     /// Lock the runtime state. A poisoned lock is recovered: a panic in one
     /// request must not take down the whole daemon.
-    pub fn state(&self) -> MutexGuard<'_, State> {
+    pub fn state(&self) -> MutexGuard<'_, RuntimeState> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 

@@ -21,7 +21,7 @@ pub enum Outcome<T> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NeedsConfirmation;
+pub struct ConfirmationRequired;
 
 /// Run `act` only if policy allows it.
 ///
@@ -32,14 +32,14 @@ pub fn gate<T, F: FnOnce() -> T>(
     confirmed: bool,
     dry_run: bool,
     act: F,
-) -> Result<Outcome<T>, NeedsConfirmation> {
+) -> Result<Outcome<T>, ConfirmationRequired> {
     if dry_run {
         return Ok(Outcome::DryRun);
     }
     match class {
         ActionClass::Read | ActionClass::Reversible => Ok(Outcome::Executed(act())),
         ActionClass::Irreversible if confirmed => Ok(Outcome::Executed(act())),
-        ActionClass::Irreversible => Err(NeedsConfirmation),
+        ActionClass::Irreversible => Err(ConfirmationRequired),
     }
 }
 
@@ -52,7 +52,7 @@ mod tests {
     fn irreversible_without_confirmation_does_not_run() {
         let ran = Cell::new(false);
         let r = gate(ActionClass::Irreversible, false, false, || ran.set(true));
-        assert_eq!(r, Err(NeedsConfirmation));
+        assert_eq!(r, Err(ConfirmationRequired));
         assert!(!ran.get());
     }
 

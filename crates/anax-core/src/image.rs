@@ -6,7 +6,7 @@
 //! magic     8 bytes  b"MOSAIC1\0"
 //! version   u32      format version (3)
 //! identity  str mind_id, u64 identity_version
-//! policy    u32 keep_old_images
+//! policy    u32 keep_previous_images
 //! compart.  u32 count, then per compartment:
 //!             str name, u32 facet_count, then per facet:
 //!               u64 id, u8 kind, str name, str content, u8 verified
@@ -175,12 +175,12 @@ pub struct Identity {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Policy {
-    pub keep_old_images: u32,
+    pub keep_previous_images: u32,
 }
 
 impl Default for Policy {
     fn default() -> Self {
-        Policy { keep_old_images: 1 }
+        Policy { keep_previous_images: 1 }
     }
 }
 
@@ -411,7 +411,7 @@ impl MindImage {
         w.u32(FORMAT_VERSION);
         w.str(&self.identity.mind_id)?;
         w.u64(self.identity.version);
-        w.u32(self.policy.keep_old_images);
+        w.u32(self.policy.keep_previous_images);
         w.count(self.compartments.len(), "compartments")?;
         for (name, facets) in &self.compartments {
             w.str(name)?;
@@ -575,7 +575,7 @@ impl MindImage {
         }
         let mind_id = r.str()?;
         let identity_version = r.u64()?;
-        let keep_old_images = r.u32()?;
+        let keep_previous_images = r.u32()?;
         let mut compartments = BTreeMap::new();
         for _ in 0..r.count()? {
             let name = r.str()?;
@@ -642,7 +642,7 @@ impl MindImage {
                 mind_id,
                 version: identity_version,
             },
-            policy: Policy { keep_old_images },
+            policy: Policy { keep_previous_images },
             compartments,
             ledger,
             signature,
@@ -684,7 +684,7 @@ impl MindImage {
         }
         let mind_id = r.str()?;
         let identity_version = r.u64()?;
-        let keep_old_images = r.u32()?;
+        let keep_previous_images = r.u32()?;
         let mut compartments = BTreeMap::new();
         for _ in 0..r.count()? {
             let name = r.str()?;
@@ -758,7 +758,7 @@ impl MindImage {
                 mind_id,
                 version: identity_version,
             },
-            policy: Policy { keep_old_images },
+            policy: Policy { keep_previous_images },
             compartments,
             ledger,
             signature: None,
@@ -778,7 +778,7 @@ impl MindImage {
         }
         let sealed = if path.exists() {
             self.rotate_old(path)?;
-            (self.policy.keep_old_images > 0).then(|| backup_path(path, 0))
+            (self.policy.keep_previous_images > 0).then(|| backup_path(path, 0))
         } else {
             None
         };
@@ -801,10 +801,10 @@ impl MindImage {
         Ok(())
     }
 
-    /// Keep at most `policy.keep_old_images` previous images, newest at `.old`.
+    /// Keep at most `policy.keep_previous_images` previous images, newest at `.old`.
     /// Work is bounded by the backups that exist on disk.
     fn rotate_old(&self, path: &Path) -> io::Result<()> {
-        let keep = self.policy.keep_old_images as usize;
+        let keep = self.policy.keep_previous_images as usize;
         let mut n = 0usize;
         while backup_path(path, n).exists() {
             n += 1;
@@ -938,7 +938,7 @@ mod tests {
 
         let path = dir.join("none.mosaic");
         let mut img = demo();
-        img.policy.keep_old_images = 0;
+        img.policy.keep_previous_images = 0;
         img.save_atomic(&path).unwrap();
         img.identity.version = 2;
         img.append_ledger("resave", "v2");
@@ -950,7 +950,7 @@ mod tests {
 
         let path = dir.join("two.mosaic");
         let mut img = demo();
-        img.policy.keep_old_images = 2;
+        img.policy.keep_previous_images = 2;
         for v in 1..=3u64 {
             img.identity.version = v;
             img.append_ledger("v", v.to_string());

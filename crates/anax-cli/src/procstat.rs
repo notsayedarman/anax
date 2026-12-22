@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 /// Peak resources of one command run.
 #[derive(Debug, Clone)]
-pub struct Measured {
+pub struct ProcessMeasurement {
     pub wall: Duration,
     pub peak_rss_kib: u64,
     pub peak_vram_mib: u32,
@@ -114,7 +114,7 @@ fn sample(root: u32, peak_rss: &mut u64, peak_vram: &mut u32) {
 /// Spawn `command`, sample its process tree until it exits, and return the
 /// peaks. With `capture`, stdout and stderr are drained by reader threads, so
 /// a talkative child cannot block on a full pipe; otherwise they inherit.
-pub fn run_measured(mut command: Command, capture: bool) -> std::io::Result<Measured> {
+pub fn run_measured(mut command: Command, capture: bool) -> std::io::Result<ProcessMeasurement> {
     if capture {
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
     }
@@ -158,7 +158,7 @@ pub fn run_measured(mut command: Command, capture: bool) -> std::io::Result<Meas
     let join = |t: Option<std::thread::JoinHandle<Vec<u8>>>| {
         t.map(|t| t.join().unwrap_or_default()).unwrap_or_default()
     };
-    Ok(Measured {
+    Ok(ProcessMeasurement {
         wall,
         peak_rss_kib,
         peak_vram_mib,

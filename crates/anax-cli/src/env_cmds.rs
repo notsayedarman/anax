@@ -54,7 +54,7 @@ pub(crate) fn env_cmd(args: &[String]) {
 
 pub(crate) fn discover_cmd(args: &[String]) {
     use anax_env::MiniGrid;
-    use anax_env::world_model::{Discovery, StateMemory, state_key};
+    use anax_env::world_model::{DiscoveryRun, StateMemory, state_key};
 
     let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-Empty-5x5-v0");
     let episodes: usize = flag(args, "--episodes")
@@ -96,7 +96,7 @@ pub(crate) fn discover_cmd(args: &[String]) {
         eprintln!("launch {env_id}: {e}");
         std::process::exit(1)
     });
-    let mut disc = Discovery::new(seed);
+    let mut disc = DiscoveryRun::new(seed);
     const ACTIONS: usize = 7;
     let mut recent: Vec<bool> = Vec::new();
     let mut windows: Vec<f32> = Vec::new();
@@ -188,13 +188,13 @@ fn descriptor_state(
 fn discover_nn(env_id: &str, episodes: usize, max_steps: usize, k: usize, seed: u64, descriptor: &str) {
     use anax_env::MiniGrid;
     use anax_env::spatial::SpatialMemory;
-    use anax_env::world_model::NnDiscovery;
+    use anax_env::world_model::NearestNeighborDiscovery;
 
     let mut env = MiniGrid::launch(env_id).unwrap_or_else(|e| {
         eprintln!("launch {env_id}: {e}");
         std::process::exit(1)
     });
-    let mut disc = NnDiscovery::new(seed, k);
+    let mut disc = NearestNeighborDiscovery::new(seed, k);
     const ACTIONS: usize = 7;
     for ep in 0..episodes {
         let mut obs = env.reset(seed.wrapping_add(ep as u64)).unwrap_or_else(|e| {
@@ -292,7 +292,7 @@ fn ratio(c: u64, n: u64) -> Option<f32> {
 }
 
 pub(crate) fn methods_cmd(args: &[String]) {
-    use anax_env::world_model::{MethodMemory, NnModel, WorldModel, desc_hash};
+    use anax_env::world_model::{TransitionRuleMemory, NearestNeighborModel, WorldModel, desc_hash};
     use anax_env::{MiniGrid, Rng};
 
     let env_id = flag(args, "--env-id").unwrap_or("MiniGrid-DoorKey-5x5-v0");
@@ -315,7 +315,7 @@ pub(crate) fn methods_cmd(args: &[String]) {
         eprintln!("launch {env_id}: {e}");
         std::process::exit(1)
     });
-    let mut nn = NnModel::default();
+    let mut nn = NearestNeighborModel::default();
     let mut exact = WorldModel::default();
     let mut rng = Rng::new(0xC0FFEE);
     const ACTIONS: usize = 7;
@@ -353,9 +353,9 @@ pub(crate) fn methods_cmd(args: &[String]) {
         for cell in 0..9 {
             groups.push(vec![1 + cell * 3, 2 + cell * 3, 3 + cell * 3]);
         }
-        MethodMemory::induce_with_groups(&nn, min_support, 10_000, &groups)
+        TransitionRuleMemory::induce_with_groups(&nn, min_support, 10_000, &groups)
     } else {
-        MethodMemory::induce(&nn, min_support, 10_000)
+        TransitionRuleMemory::induce(&nn, min_support, 10_000)
     };
 
     let (mut en, mut ec) = (0u64, 0u64);
