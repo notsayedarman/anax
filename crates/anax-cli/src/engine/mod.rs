@@ -449,6 +449,7 @@ mod tests {
         server.join().unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn socket_line_protocol_answers_one_request() {
         let app = Arc::new(app());

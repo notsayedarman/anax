@@ -4,21 +4,7 @@ on:
   pull_request:
 
 jobs:
-  engine:
-    # anax-kv links a local llama.cpp build, so it is exercised only where
-    # that toolchain exists; the rest of the workspace is dependency-free.
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - name: test
-        run: cargo test --workspace --exclude anax-kv
-      - name: clippy
-        run: cargo clippy --workspace --exclude anax-kv --all-targets -- -D warnings
-
-  portability:
+  test:
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
@@ -26,6 +12,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      # Compile-only off Linux: the test suite assumes shell tools, /proc and
-      # Unix sockets (see docs/PORTABILITY.md).
-      - run: cargo check -p anax-cli -p anax-core -p anax-env
+      # anax-kv links a local llama.cpp build, so it is exercised only where
+      # that toolchain exists; everything else must pass on every runner.
+      - run: cargo test --workspace --exclude anax-kv
+
+  clippy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: cargo clippy --workspace --exclude anax-kv --all-targets -- -D warnings

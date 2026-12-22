@@ -184,6 +184,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn captures_output_and_measures_a_real_child() {
         let mut cmd = Command::new("sh");
@@ -196,6 +197,7 @@ mod tests {
         assert!(m.peak_rss_kib > 0, "the child's RSS was sampled");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn tree_usage_sees_a_live_child() {
         let mut child = Command::new("sh")

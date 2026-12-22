@@ -161,11 +161,14 @@ mod tests {
         assert!(sandbox_path(&dir, "../x").is_err());
         assert!(sandbox_path(&dir, "/etc/passwd").is_err());
 
-        std::os::unix::fs::symlink(&outside, dir.join("link")).unwrap();
-        assert!(
-            sandbox_path(&dir, "link/secret.txt").is_err(),
-            "a symlink inside the base must not escape it"
-        );
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, dir.join("link")).unwrap();
+            assert!(
+                sandbox_path(&dir, "link/secret.txt").is_err(),
+                "a symlink inside the base must not escape it"
+            );
+        }
 
         std::fs::remove_dir_all(&dir).unwrap();
         std::fs::remove_dir_all(&outside).unwrap();

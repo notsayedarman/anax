@@ -210,7 +210,7 @@ pub fn save_json_atomic(path: &Path, value: &Json) -> std::io::Result<()> {
     }
     let tmp = path.with_extension(format!("json.tmp.{}", std::process::id()));
     std::fs::write(&tmp, format!("{value}\n"))?;
-    std::fs::rename(&tmp, path)
+    anax_core::image::replace_file(&tmp, path)
 }
 
 #[cfg(test)]

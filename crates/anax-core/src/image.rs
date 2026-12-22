@@ -132,6 +132,36 @@ fn image_extension(path: &Path) -> &str {
         .unwrap_or(IMAGE_EXTENSION)
 }
 
+/// Rename over the destination. `std::fs::rename` cannot replace an existing
+/// file on Windows, so there it clears the read-only bit and removes first:
+/// a small non-atomic window, documented rather than hidden. On Unix the
+/// rename is atomic.
+pub fn replace_file(tmp: &Path, path: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        if path.exists() {
+            remove_file_even_readonly(path)?;
+        }
+    }
+    std::fs::rename(tmp, path)
+}
+
+/// Remove a file even when a previous save sealed it read-only (Windows
+/// refuses to delete read-only files; Unix does not care).
+pub fn remove_file_even_readonly(path: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        if let Ok(meta) = std::fs::metadata(path) {
+            let mut perms = meta.permissions();
+            if perms.readonly() {
+                perms.set_readonly(false);
+                let _ = std::fs::set_permissions(path, perms);
+            }
+        }
+    }
+    std::fs::remove_file(path)
+}
+
 /// Path of the i-th most recent backup image (0 is the read-only `.old` one).
 fn backup_path(path: &Path, index: usize) -> std::path::PathBuf {
     let ext = image_extension(path);
@@ -834,7 +864,7 @@ impl MindImage {
         } else {
             None
         };
-        std::fs::rename(&tmp, path)?;
+        replace_file(&tmp, path)?;
         if let Some(old) = sealed {
             // Seal the backup only: the live path now points at the new file.
             if let Ok(meta) = std::fs::metadata(&old) {
@@ -863,9 +893,9 @@ impl MindImage {
         }
         for i in (0..n).rev() {
             if i + 1 < keep {
-                std::fs::rename(backup_path(path, i), backup_path(path, i + 1))?;
+                replace_file(&backup_path(path, i), &backup_path(path, i + 1))?;
             } else {
-                std::fs::remove_file(backup_path(path, i))?;
+                remove_file_even_readonly(&backup_path(path, i))?;
             }
         }
         if keep == 0 {

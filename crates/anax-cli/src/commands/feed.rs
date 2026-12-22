@@ -19,7 +19,7 @@ const FEED_SAVE_EVERY: usize = 20;
 fn write_atomic(path: &str, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = format!("{path}.tmp.{}", std::process::id());
     std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, path)
+    anax_core::image::replace_file(&tmp, path)
 }
 
 /// Dataset paths for one feed run: a single file or a manifest (one path per
