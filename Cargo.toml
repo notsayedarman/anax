@@ -1,4 +1,3 @@
 [workspace]
 resolver = "2"
-members = ["crates/mosaic-core", "crates/mosaic-cli", "crates/mosaic-kv", "crates/mosaic-env"]
-exclude = ["apps/companion/src-tauri"]
+members = ["crates/xenarch-core", "crates/xenarch-cli", "crates/xenarch-kv", "crates/xenarch-env"]

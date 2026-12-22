@@ -118,3 +118,66 @@ journal), M3 (thresholds) and M5 (JEPA).
   generator on the MX150 and was never enforced in practice.
 - Alternative kept open: reduce `-ngl` below 99 if a larger reserve is ever needed.
 - The budget check still refuses any admission that would exceed 2048 MiB.
+
+## D12 - Project renamed to XenArchy (2026-12-22)
+
+- Decision: the product is XenArchy; the CLI binary is `xenarch`; the Rust crates are
+  `xenarch-core`, `xenarch-cli`, `xenarch-env`, `xenarch-kv`. User request.
+- The Mind Image format keeps its historical names: `.mosaic` extension, `MOSAIC1` magic,
+  `MOSAIC_*` environment variables and the persisted mind id. Renaming them would orphan
+  existing images and configurations, which the migration must not destroy.
+- `GOAL.md` keeps its original text with a rename note at the top.
+
+## D13 - The web applications are removed; the CLI is the primary interface (2026-12-22)
+
+- Removed: `apps/gantry` (browser harness), `apps/portfolio` (web portfolio),
+  `apps/companion` (Tauri/webview desktop overlay), the loopback progress page and the
+  web-only design documents under `docs/superpowers/`.
+- Reason: the project becomes CLI-native. The browser surface duplicated runtime access
+  that the CLI now exposes, and it kept a second server process, a Node toolchain and a
+  webview app alive for no engine capability.
+- An archive of the removed trees (source only, no `node_modules`) was written outside the
+  repository before deletion.
+- Preserved: every engine crate, the runtime API handlers, the MiniGrid bridge, the
+  benchmark scripts and the Mind Image format.
+
+## D14 - The engine daemon speaks JSON lines over a Unix socket (2026-12-22)
+
+- The former `mosaic-cli serve` loopback HTTP API is now `xenarch engine run` over a Unix
+  domain socket (mode 0600). The CLI is the only client.
+- Reason: stateful operations (memory branches, an environment session, VRAM residency)
+  need state across CLI invocations; a local socket is the minimal internal layer, and
+  filesystem permissions replace web-era Host/Origin checks.
+- The SSE event feed is gone. The engine log is the observable stream (`xenarch logs`).
+- Direct in-process integration is used wherever no cross-invocation state is needed.
+- Consequence: the daemon is Unix-only, consistent with the project's Linux-only contract.
+
+## D15 - Terminal-UI dependencies live in the CLI application crate (2026-12-22)
+
+- `xenarch-cli` now depends on Clap, anyhow, owo-colors, comfy-table, dialoguer, indicatif,
+  tracing and tracing-subscriber. `xenarch-core`, `xenarch-env` and `xenarch-kv` keep zero
+  external dependencies.
+- Reason: the zero-dependency rule is an engine property. A terminal UI is an application
+  concern; hand-rolling argument parsing, tables, colours and progress would be worse.
+- Not adopted: Tokio (no async I/O in the CLI; the daemon is thread-per-connection and the
+  commands are blocking), and Serde for the CLI's own output (the engine's `json::Json`
+  is already the single JSON value model; a second representation would duplicate it).
+
+## D16 - The CLI daemon reuses the runtime handlers (2026-12-22)
+
+- The `daemon_*` modules are the former `serve_*` handlers with the HTTP transport removed.
+  Their unit tests call the handlers directly and keep passing.
+- Reason: preserve every runtime capability (image lifecycle, methods, branches, resource
+  admission, environment session, senses) while deleting only the transport.
+
+## D17 - The agent harness and event feed moved into the CLI (2026-12-22)
+
+- `xenarch agent chat|sessions` replaces Gantry's chat agent. It talks to an
+  OpenAI-compatible endpoint taken from the config (`agent_base_url`, `agent_model`,
+  `agent_api_key_env`), calls engine tools through the daemon and workspace tools through
+  the same path sandbox, and persists JSONL sessions under the XDG data dir.
+- The permission gate is the engine's: reads run, reversible calls need approval (or
+  `--yes`), irreversible calls always ask, and `--dry-run` executes nothing.
+- `xenarch events` restores the live event feed over the daemon socket; `xenarch
+  experience` exposes the feedback learning loop that had no CLI path.
+- Limitation: the agent is non-streaming (one completion per step) in this version.

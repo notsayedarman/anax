@@ -37,7 +37,7 @@ mkdir -p "$OUT"
 "$VK/llama-mtmd-cli" -m "$ROOT/models/SmolVLM-256M-Instruct-Q8_0.gguf" --mmproj "$ROOT/models/mmproj-SmolVLM-256M-Instruct-Q8_0.gguf" -c 4096 -ngl 0 --image "$IMG" -p "Describe briefly." -n 16 --temp 0 -t 2 > "$OUT/vision.txt" 2>&1 & P2=$!
 "$WS" -m "$WM" -f "$ROOT/tools/whisper.cpp/samples/jfk.wav" -t 2 > "$OUT/hearing.txt" 2>&1 & P3=$!
 "$CPU/llama-tts" -m "$ROOT/models/Kokoro-82M-F32.gguf" --mmproj "$ROOT/models/mmproj-Kokoro-82M-F16.gguf" -p "Pooled senses." --tts-voice af_heart --output "$OUT/speech.wav" > "$OUT/speech.txt" 2>&1 & P4=$!
-"$ROOT/target/release/mosaic-cli" jepa --path "$ROOT/models/lejepa-vits16-pretrain-in1k-f16.gguf" --seed 0.5 > "$OUT/jepa.txt" 2>&1 & P5=$!
+"$ROOT/target/release/xenarch" jepa --path "$ROOT/models/lejepa-vits16-pretrain-in1k-f16.gguf" --seed 0.5 > "$OUT/jepa.txt" 2>&1 & P5=$!
 "$CPU/llama-embedding" -m "$ROOT/models/multilingual-e5-small-q8_0.gguf" -c 512 -p "The mind remembers verified methods." --pooling mean > "$OUT/embedding.txt" 2>&1 & P6=$!
 "$VB" --vad-model "$VM" --file "$ROOT/tools/whisper.cpp/samples/jfk.wav" --no-prints > "$OUT/vad.txt" 2>&1 & P7=$!
 ( timeout -s TERM 30 "$CPU/llama-server" -m "$ROOT/models/qwen3-reranker-0.6b-q8_0.gguf" -c 512 --embeddings --pooling rank --port 8642 > "$OUT/reranker-server.txt" 2>&1 || true ) & P8=$!

@@ -7,7 +7,10 @@ is proven, what is a probe, what is closed as a negative, and what is still open
 
 ## Test state
 
-`cargo test --workspace`: 111 core + 87 env + 2 KV adapter + 6 CLI tests pass.
+`cargo test --workspace` (2026-12-19): 216 tests pass: 120 core + 87 env + 2 KV adapter + 7 CLI.
+
+> 2026-12-22 correction: the suite is now 290 tests (50 CLI, 141 core, 97 env, 2 KV). The
+> count above is historical.
 
 ## Acceptance criteria
 
@@ -16,7 +19,7 @@ is proven, what is a probe, what is closed as a negative, and what is still open
 | AC1 | Named dataset yields verified methods | met for numeric and text datasets | `assimilate` / `assimilate-text` + Ledger entries |
 | AC2 | Answer with source removed | met | `ask` -> 12 and `apply-text` -> 42! after sources moved away |
 | AC3 | Reload gives identical identity and routing | met at fingerprint level | `image verify` PASS with routing fingerprint |
-| AC4 | Runs at 2 GiB VRAM, budget enforced, no OOM | met: eight-organ pool peak 1967 MiB | `reports/vram-pooled-20261218-115843`; reserve policy D11 |
+| AC4 | Runs at 2 GiB VRAM, budget enforced, no OOM | met for the eight-organ pool: peak 1967 MiB, one measured run; the full organ set is not measured (`docs/LIMITATIONS.md`) | `reports/vram-pooled-20261218-115843`; reserve policy D11 |
 | AC5 | Experience changes methods and improves a metric | met | before 0.00 -> after 1.00 |
 | AC6 | Creative output from adopted knowledge | partial | drawing organ from stored methods; vision check weak |
 | AC7 | All 15 benchmarks reported with status | met: all 15 reported; 10 rows have three-run spreads | `docs/BENCHMARKS.md` |
@@ -35,14 +38,16 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   bit-exact logits across clone, fresh context and file reload; forks diverge independently.
 - Eight-organ pool under 2 GiB VRAM (1967 MiB), all processes exit 0.
 - Hierarchy vs flat: 2.55x fewer evaluations at equal bytes, identical across runs, scaling
-  to 4.53x with eight compartments.
+  to 4.53x with eight compartments. A plain arity index built once matches the hierarchical
+  evaluation count exactly (800 methods: 6000 vs 6000), so the gain is the arity partition,
+  not hierarchy (`reports/ablate-fair-20261219-*`).
 - Spatial compartment: a MiniGrid 2D map saved as a Belief facet in the Mind Image and
   reloaded with identical cells, pose, descriptor and goal path (`map-image save|load`),
   ledger OK, `image verify` PASS.
 - Spatial memory in a live loop: a fresh process loads the saved map and the agent resumes
   from it (`map-image resume`), reproducing the fresh outcome on every seed and saving 2-4
   steps on successful episodes (`reports/spatial-resume-20261218-203616`).
-- Agent loop in the core: `mosaic-core::agent_loop` drives any Environment + Policy pair
+- Agent loop in the core: `xenarch-core::agent_loop` drives any Environment + Policy pair
   (observe, act, record); the MiniGrid bridge is an Environment and the 2D-map policy a
   Policy, and the 30x3 multi-room sweep reproduces the pre-refactor numbers per seed
   (`reports/spatial-core-loop-20261218-224712`).
@@ -99,6 +104,11 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   envs (the nearest-per-type memory wins 3 of 7) and falls to 0.171 on LockedRoom from
   0.551. Listing every object hurts: the descriptor gets longer and more states fall
   inside the same Hamming radius.
+- Pessimistic gain-based frontier (`--frontier-gain`), 30 episodes x 3 seeds per arm,
+  ObstructedMaze (`reports/frontier-gain30-20261219-*`): success 0.300 vs 0.256 default on
+  2Dlhb-v1, 0.256 vs 0.233 on 1Q-v1, 0.344 vs 0.344 on Full-v1; one 1Q seed regressed
+  (0.167 vs 0.267). Improves 2 of 3 envs on average; not a kill, not a final claim. Default
+  unchanged.
 
 ## Closed as negatives (documented, not hidden)
 
@@ -131,6 +141,9 @@ is proven, what is a probe, what is closed as a negative, and what is still open
   boxes) consulted only when the policy stalls: 0.533 / 0.433 / 0.100, identical to the
   heuristic on 10 episodes x 3 seeds. Reverted: the stall path did not change any episode.
 - SWE-bench Verified model patch: 0/1 resolved (gold harness: 1/1).
+- R-max learner over the exact transition model with optimistic value iteration: 0
+  successes in 300 episodes x 3 seeds on DoorKey-5x5
+  (`reports/learner-rmax-20261219-174648`). Kill criterion met; learner line closed.
 
 ## Open
 

@@ -1,0 +1,384 @@
+use crate::flag;
+use xenarch_core::image::MindImage;
+use std::path::Path;
+use std::process::Command;
+
+fn now_epoch() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// A save rewrites the whole image, so a long feed saves every this many
+/// batches instead of every batch; a crash loses at most this many batches,
+/// and re-feeding recovers them (duplicates are refused on adoption).
+const FEED_SAVE_EVERY: usize = 20;
+
+fn should_save(batch_done: usize, batches: usize) -> bool {
+    batch_done.is_multiple_of(FEED_SAVE_EVERY) || batch_done == batches
+}
+
+/// Write a small file atomically: temp file next to it, then rename.
+fn write_atomic(path: &str, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = format!("{path}.tmp.{}", std::process::id());
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path)
+}
+
+pub(crate) fn feed_cmd(args: &[String]) {
+    use xenarch_core::text::assimilate_text;
+    use std::time::Instant;
+
+    let dataset = flag(args, "--dataset").unwrap_or_else(|| {
+        eprintln!("--dataset required (TSV: input<TAB>output)");
+        std::process::exit(2)
+    });
+    let image_path = flag(args, "--image").unwrap_or(".mosaic");
+    let state_path = flag(args, "--state").unwrap_or("reports/feed-progress.json");
+    let batch: usize = flag(args, "--batch").and_then(|v| v.parse().ok()).unwrap_or(25);
+    let limit: usize = flag(args, "--limit").and_then(|v| v.parse().ok()).unwrap_or(usize::MAX);
+    let max_ops: usize = flag(args, "--max-ops").and_then(|v| v.parse().ok()).unwrap_or(3);
+    let use_llm = args.iter().any(|a| a == "--llm");
+    let base_url: Option<String> = flag(args, "--base-url").map(|v| v.to_string());
+    let model: String = flag(args, "--model").unwrap_or("nvidia/nemotron-3.5-lightning-30b-a3b").to_string();
+    let minutes: f64 = flag(args, "--minutes").and_then(|v| v.parse().ok()).unwrap_or(f64::MAX);
+    let max_nodes: usize = flag(args, "--max-nodes").and_then(|v| v.parse().ok()).unwrap_or(5);
+    let min_held_out: f64 = flag(args, "--min-held-out").and_then(|v| v.parse().ok()).unwrap_or(0.9);
+
+    let text = std::fs::read_to_string(dataset).unwrap_or_else(|e| {
+        eprintln!("read {dataset}: {e}");
+        std::process::exit(1)
+    });
+    // CSV rows are numeric (last column is the output); TSV rows are text pairs.
+    let is_numeric = dataset.ends_with(".csv");
+    let rows: Vec<String> = text
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        .take(limit)
+        .map(|l| l.to_string())
+        .collect();
+    let total = rows.len();
+    if total == 0 {
+        eprintln!("no rows in {dataset}");
+        std::process::exit(1);
+    }
+    let mut image = if Path::new(image_path).exists() {
+        MindImage::load(Path::new(image_path)).unwrap_or_else(|e| {
+            eprintln!("load {image_path}: {e}");
+            std::process::exit(1)
+        })
+    } else {
+        MindImage::new("compact-mosaic", 1)
+    };
+
+    let started = Instant::now();
+    let mut committed = 0usize;
+    let mut quarantined = 0usize;
+    let mut rows_done = 0usize;
+    let mut unsaved = 0usize;
+    let batches = rows.chunks(batch).len();
+    for (i, chunk) in rows.chunks(batch).enumerate() {
+        if started.elapsed().as_secs_f64() > minutes * 60.0 {
+            println!("time budget reached after {} batches", i);
+            break;
+        }
+        rows_done += chunk.len();
+        let name = format!("feed/batch{i}");
+        let (c, pass) = if use_llm {
+            llm_propose_method(&mut image, &name, chunk, base_url.as_deref(), &model)
+        } else if is_numeric {
+            use xenarch_core::assimilate::{self, Example, Outcome};
+            let raw: Vec<Example> = chunk
+                .iter()
+                .filter_map(|l| {
+                    let vals: Option<Vec<f64>> = l.split(',').map(|v| v.trim().parse().ok()).collect();
+                    let vals = vals?;
+                    (vals.len() >= 2).then(|| Example { inputs: vals[..vals.len() - 1].to_vec(), output: *vals.last().unwrap() })
+                })
+                .collect();
+            let ds = assimilate::clean(&name, raw);
+            let outcomes = assimilate::assimilate_with(&ds, max_nodes, min_held_out);
+            let committed_here = outcomes.iter().any(|o| matches!(o, Outcome::Committed(_)));
+            let pass = outcomes
+                .iter()
+                .filter_map(|o| match o { Outcome::Committed(m) => Some(m.held_out_pass), _ => None })
+                .fold(0.0f64, f64::max);
+            let _ = assimilate::adopt(&mut image, &name, &outcomes);
+            (committed_here, pass)
+        } else {
+            assimilate_text(&mut image, &name, &chunk.iter().filter_map(|l| l.split_once('\t').map(|(a, b)| (a.to_string(), b.to_string()))).collect::<Vec<_>>(), max_ops)
+        };
+        if c { committed += 1 } else { quarantined += 1 }
+        let done = rows_done;
+        let elapsed = started.elapsed().as_secs_f64();
+        let rows_per_s = done as f64 / elapsed.max(1e-9);
+        let eta = (total - done) as f64 / rows_per_s.max(1e-9);
+        let state = format!(
+            r#"{{"done":{done},"total":{total},"batch":{},"batches":{batches},"committed":{committed},"quarantined":{quarantined},"last_pass":{pass:.2},"rows_per_s":{rows_per_s:.3},"eta_s":{eta:.1},"elapsed_s":{elapsed:.3},"updated_epoch":{}}}"#,
+            i + 1,
+            now_epoch()
+        );
+        if let Err(e) = write_atomic(state_path, state.as_bytes()) {
+            eprintln!("write {state_path}: {e}");
+            std::process::exit(1)
+        }
+        image.identity.version += 1;
+        image.append_ledger("feed.batch", format!("batch={} rows={} committed={c}", i + 1, chunk.len()));
+        unsaved += 1;
+        if should_save(i + 1, batches) {
+            if let Err(e) = image.save_atomic(Path::new(image_path)) {
+                eprintln!("save {image_path}: {e}");
+                std::process::exit(1)
+            }
+            unsaved = 0;
+        }
+    }
+    // Flush when the time budget stopped the loop between two periodic saves.
+    if unsaved > 0
+        && let Err(e) = image.save_atomic(Path::new(image_path))
+    {
+        eprintln!("save {image_path}: {e}");
+        std::process::exit(1)
+    }
+    println!(
+        "fed {rows_done}/{total} rows in {:.1}s: {committed} batches with a commit, {quarantined} quarantined",
+        started.elapsed().as_secs_f64()
+    );
+}
+
+fn json_escape(s: &str) -> String {
+    let mut o = String::new();
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            '\n' => o.push_str("\\n"),
+            '\r' => o.push_str("\\r"),
+            '\t' => o.push_str("\\t"),
+            c if (c as u32) < 0x20 => o.push(' '),
+            c => o.push(c),
+        }
+    }
+    o
+}
+
+/// Extract a JSON string field without a dependency. Handles escapes.
+fn json_extract_string(body: &str, key: &str) -> Option<String> {
+    let pat = format!("\"{key}\":");
+    let bytes = body.as_bytes();
+    let mut pos = body.find(&pat)? + pat.len();
+    // Some servers pretty-print: skip whitespace, then the opening quote.
+    while bytes.get(pos).is_some_and(|b| b.is_ascii_whitespace()) {
+        pos += 1;
+    }
+    if bytes.get(pos) != Some(&b'"') {
+        return None;
+    }
+    pos += 1;
+    let mut out: Vec<u8> = Vec::new();
+    while pos < bytes.len() {
+        match bytes[pos] {
+            b'"' => return Some(String::from_utf8_lossy(&out).to_string()),
+            b'\\' => {
+                pos += 1;
+                match bytes.get(pos)? {
+                    b'n' => out.push(b'\n'),
+                    b't' => out.push(b'\t'),
+                    b'r' => out.push(b'\r'),
+                    b'"' => out.push(b'"'),
+                    b'\\' => out.push(b'\\'),
+                    b'u' => {
+                        let hex = body.get(pos + 1..pos + 5)?;
+                        let code = u32::from_str_radix(hex, 16).ok()?;
+                        let c = char::from_u32(code)?;
+                        let mut buf = [0u8; 4];
+                        out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+                        pos += 4;
+                    }
+                    other => out.push(*other),
+                }
+            }
+            b => out.push(b),
+        }
+        pos += 1;
+    }
+    None
+}
+
+/// Curl config line for the bearer header. Escaped so the key survives quotes
+/// and backslashes in curl's double-quoted config syntax.
+pub(crate) fn curl_config_header(key: &str) -> String {
+    let escaped = key.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("header = \"Authorization: Bearer {escaped}\"\n")
+}
+
+/// One chat completion against an OpenAI-compatible endpoint. The key comes
+/// from the environment (MOSAIC_API_KEY) and is never written to disk.
+fn llm_complete(base_url: &str, model: &str, prompt: &str) -> Option<String> {
+    use std::io::Write;
+
+    let key = std::env::var("MOSAIC_API_KEY").ok()?;
+    let body = format!(
+        "{{\"model\":\"{}\",\"messages\":[{{\"role\":\"user\",\"content\":\"{}\"}}],\"temperature\":0,\"max_tokens\":512}}",
+        json_escape(model),
+        json_escape(prompt)
+    );
+    let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
+    // The key goes through curl's stdin config, never argv: argv is world-readable.
+    let mut child = Command::new("curl")
+        .args(["-s", "-m", "120", &url, "-H", "Content-Type: application/json", "-d", &body, "--config", "-"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    {
+        let mut stdin = child.stdin.take()?;
+        let _ = stdin.write_all(curl_config_header(&key).as_bytes());
+    }
+    let out = child.wait_with_output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    json_extract_string(&text, "content")
+        .filter(|c| !c.trim().is_empty())
+        .or_else(|| json_extract_string(&text, "reasoning_content"))
+}
+
+/// Ask the generator to read a batch of numeric rows and write one method,
+/// then verify it: the model proposes, the checker disposes.
+fn llm_propose_method(image: &mut MindImage, name: &str, chunk: &[String], base_url: Option<&str>, model: &str) -> (bool, f64) {
+    use xenarch_core::assimilate::Expr;
+
+    let rows: Vec<(Vec<f64>, f64)> = chunk
+        .iter()
+        .filter_map(|l| {
+            let vals: Option<Vec<f64>> = l.split(',').map(|v| v.trim().parse().ok()).collect();
+            let vals = vals?;
+            (vals.len() >= 2).then(|| (vals[..vals.len() - 1].to_vec(), *vals.last().unwrap()))
+        })
+        .collect();
+    if rows.len() < 2 {
+        return (false, 0.0);
+    }
+    let shown: String = rows.iter().take(8).map(|(i, o)| format!("{i:?} -> {o}\n")).collect();
+    let prompt = format!(
+        "Examples (input list -> output):\n{shown}\nWrite one arithmetic expression that maps every input list to its output. Use variables v0, v1, ... and constants like c2, with operators add, sub, mul, div. Reply with only the expression, for example: (add v0 v1)\n"
+    );
+    let text = match base_url {
+        Some(url) => match llm_complete(url, model, &prompt) {
+            Some(t) => t,
+            None => {
+                image.append_ledger("feed.llm_reject", format!("dataset={name} reason=endpoint failure"));
+                return (false, 0.0);
+            }
+        },
+        None => {
+            let out = Command::new("tools/llama.cpp/build/bin/llama-cli")
+                .args(["-m", "models/granite-4.0-h-1b-Q4_K_M.gguf", "-c", "4096", "-p", &prompt, "-n", "48", "--temp", "0", "--no-warmup", "-t", "4"])
+                .output()
+                .unwrap_or_else(|e| {
+                    eprintln!("spawn llama-cli: {e}");
+                    std::process::exit(1)
+                });
+            String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr)
+        }
+    };
+    // Find the last parseable expression in the output.
+    let candidate = text
+        .lines()
+        .rev()
+        .filter_map(|l| {
+            let t = l.trim();
+            let start = t.find('(')?;
+            let end = t.rfind(')')?;
+            Expr::parse(&t[start..=end]).ok()
+        })
+        .next();
+    let Some(expr) = candidate else {
+        image.append_ledger("feed.llm_reject", format!("dataset={name} reason=no parseable expression"));
+        return (false, 0.0);
+    };
+    let pass = rows.iter().filter(|(i, o)| matches!(expr.eval(i), Some(v) if (v - o).abs() < 1e-9)).count() as f64 / rows.len() as f64;
+    if pass >= 0.9 {
+        // File by the method's own arity, and dedupe inside that compartment.
+        let comp = format!("methods/arity{}", expr.arity());
+        let duplicate = image
+            .compartments
+            .get(&comp)
+            .map(|fs| fs.iter().any(|f| f.verified && f.content == expr.to_text()))
+            .unwrap_or(false);
+        if duplicate {
+            image.append_ledger("feed.llm_duplicate", format!("dataset={name} pass={pass:.2} method={}", expr.to_text()));
+            return (true, pass);
+        }
+        let id = image.ledger.len() as u64 + 1;
+        image.add_facet(
+            comp,
+            xenarch_core::image::Facet {
+                id,
+                kind: xenarch_core::image::FacetKind::Procedure,
+                name: format!("{name}/llm{id}"),
+                content: expr.to_text(),
+                verified: true,
+            },
+        );
+        image.append_ledger("feed.llm_commit", format!("dataset={name} pass={pass:.2} method={}", expr.to_text()));
+        (true, pass)
+    } else {
+        image.append_ledger("feed.llm_quarantine", format!("dataset={name} pass={pass:.2} method={}", expr.to_text()));
+        (false, pass)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+
+    #[test]
+    fn write_atomic_replaces_the_file_and_leaves_no_temp() {
+        let dir = std::env::temp_dir().join(format!("xenarch-cli-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        std::fs::write(&path, b"old").unwrap();
+        write_atomic(path.to_str().unwrap(), b"new").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+        assert_eq!(
+            std::fs::read_dir(&dir).unwrap().count(),
+            1,
+            "no temp file left"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn curl_config_header_escapes_the_key() {
+        assert_eq!(
+            curl_config_header("k\"1\\2"),
+            "header = \"Authorization: Bearer k\\\"1\\\\2\"\n"
+        );
+    }
+
+    #[test]
+    fn feed_saves_periodically_and_at_the_end() {
+        assert!(!should_save(1, 100));
+        assert!(should_save(FEED_SAVE_EVERY, 100));
+        assert!(should_save(100, 100), "the last batch always saves");
+        assert!(should_save(1, 1));
+    }
+
+    #[test]
+    fn json_extract_accepts_a_space_after_the_colon() {
+        assert_eq!(
+            json_extract_string(r#"{"content":"x"}"#, "content").as_deref(),
+            Some("x")
+        );
+        assert_eq!(
+            json_extract_string(r#"{"content": "x"}"#, "content").as_deref(),
+            Some("x"),
+            "servers that pretty-print JSON put a space after the colon"
+        );
+        assert_eq!(
+            json_extract_string(r#"{"reasoning_content": "y"}"#, "content"),
+            None,
+            "a key suffix must not match"
+        );
+    }
+}

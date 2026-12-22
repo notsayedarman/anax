@@ -1,0 +1,19 @@
+name: ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  engine:
+    # xenarch-kv links a local llama.cpp build, so it is exercised only where
+    # that toolchain exists; the rest of the workspace is dependency-free.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: test
+        run: cargo test --workspace --exclude xenarch-kv
+      - name: clippy
+        run: cargo clippy --workspace --exclude xenarch-kv --all-targets -- -D warnings

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rank where a map-policy episode wastes its steps.
 
-Runs `mosaic-cli map --trace` for each seed and summarizes:
+Runs `xenarch map --trace` for each seed and summarizes:
   - outcome (success, steps),
   - action histogram,
   - top (action, object in front) pairs,
@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def run(seed, env, max_steps):
     cmd = [
-        "cargo", "run", "-q", "-p", "mosaic-cli", "--", "map",
+        "cargo", "run", "-q", "-p", "xenarch-cli", "--", "map",
         "--env-id", env, "--seed", str(seed), "--episodes", "1",
         "--max-steps", str(max_steps), "--trace",
     ]

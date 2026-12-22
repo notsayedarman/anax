@@ -1,7 +1,7 @@
 # Architecture
 
-Status: M11. The shape below is from M1 and still accurate; modules added since are listed
-in `crates/mosaic-core/src/lib.rs`.
+Status: M11. The shape below is from M1; the module inventory lives in
+`crates/xenarch-core/src/lib.rs`.
 
 ## Shape
 
@@ -9,10 +9,10 @@ in `crates/mosaic-core/src/lib.rs`.
 User
   |
   v
-Controller (CLI + loopback HTTP server)       crates/mosaic-cli
+Controller (CLI + engine daemon)             crates/xenarch-cli
   |
   v
-Runtime (Rust core)                          crates/mosaic-core
+Runtime (Rust core)                          crates/xenarch-core
   |-- loads Mind Image (.mosaic)
   |-- hosts organ models
   |-- enforces VRAM budget
@@ -58,28 +58,38 @@ and routing.
 ## Organs and placement - M1/M2/M5
 
 Organ slate and tiers: `docs/DECISIONS.md` D4. Placement is admitted against the VRAM budget
-table (`mosaic-core::budget`). At most one heavy sense is hot at 2 GiB.
+table (`xenarch-core::budget`). At most one heavy sense is hot at 2 GiB.
 
 ## Measurement - M1
 
 Six clocks per action: observation, transport, inference, dispatch, response, feedback
-(`mosaic-core::metrics`). Every benchmark writes its protocol next to its numbers.
+(`xenarch-core::metrics`). Every benchmark writes its protocol next to its numbers.
 
 ## Control - M1+
 
-`mosaic-cli`:
-- `doctor`: readiness report in plain language, with the fix for each missing piece.
-- `budget --required-mib N [--reserve-mib M]`: VRAM admission check.
-- later: `assimilate`, `ask`, `branch`, `serve`.
+`xenarch` (the CLI is the primary interface):
+- `doctor`, `diagnostics`, `budget`: readiness, combined report, VRAM admission.
+- `init`, `config`: persisted CLI configuration.
+- `image`, `assimilate`, `assimilate-text`, `apply-text`, `ask`, `draw`, `ablate`,
+  `ablate-image`, `sense`, `plan`, `agent`, `model`, `gguf`, `jepa`, `measure`, `feed`:
+  implemented models, senses, plans and measurements.
+- `env`, `discover`, `methods`, `learn`, `learn-options`, `learn-multi`, `map`,
+  `map-image`: MiniGrid environment and spatial memory.
 
-The server binds loopback only. Egress only to the user-configured OpenAI-compatible
-endpoint, recorded per A13.
+Stateful operations run in the engine daemon (`xenarch engine start|stop|status`), reached
+over a Unix socket (mode 0600): `runtime branch`, `runtime resource`, `runtime env` and
+`runtime map-image`. There is no network listener and no browser surface. Egress is only to
+the user-configured OpenAI-compatible endpoint, recorded per A13.
 
 ## Repository layout
 
 ```
-crates/mosaic-core    library: budget, metrics, (later) image, facets, ledger, residency
-crates/mosaic-cli     local CLI and controller
+crates/xenarch-core    library: image, assimilation, routing, retrieval, KV, residency,
+                      budget, metrics (module list in src/lib.rs)
+crates/xenarch-cli     the `xenarch` binary: CLI command tree plus the Unix-socket engine
+                      daemon for stateful operations
+crates/xenarch-env     MiniGrid bridge, learners, world models
+crates/xenarch-kv      FFI adapter over llama.cpp sequence state (C shim)
 scripts/              benchmark and data scripts
 models/               local weights (gitignored)
 tools/                local toolchains such as llama.cpp (gitignored)

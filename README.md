@@ -1,12 +1,14 @@
-# Compact Mosaic
+# XenArchy
 
 A portable, versioned mind: a fixed Runtime loads a Mind Image (`.mosaic`), hosts multiple
-organ models on local GPU and CPU, assimilates datasets into verified hierarchical methods, and
-grows by memory. Project name: Mosaic Runtime.
+organ models on local GPU and CPU, assimilates datasets into verified methods, and grows by
+memory. The project was previously named Compact Mosaic; the Mind Image keeps its historical
+`.mosaic` name so existing images keep working.
 
-Status: M11 in progress; M9 (2 GiB envelope) and M10 (paper) are partial. See `GOAL.md` for the contract,
-`docs/DECISIONS.md` for resolved decisions and `docs/MILESTONES.md` for evidence.
-Setup: `docs/SETUP.md`. Limits: `docs/LIMITATIONS.md`. Benchmarks: `docs/BENCHMARKS.md`.
+Status: experimental research prototype. The browser control surface was removed on
+2026-12-22; the CLI is the primary interface. See `GOAL.md` for the contract,
+`docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `docs/LIMITATIONS.md`, `docs/BENCHMARKS.md` and
+the internal `research-dossier/` audit.
 
 ## Hardware target
 
@@ -20,30 +22,84 @@ cargo build --workspace
 cargo test --workspace
 ```
 
+The workspace needs a local llama.cpp build for `xenarch-kv` (see `docs/SETUP.md`).
+
 ## CLI
+
+The binary is `xenarch` (package `xenarch-cli`).
 
 ```bash
 # Readiness report: OS, CPU, RAM, GPU, models, runner.
-cargo run -p mosaic-cli -- doctor
+cargo run -p xenarch-cli -- doctor
+
+# Or build once and use the binary.
+cargo build -p xenarch-cli
+./target/debug/xenarch doctor
+./target/debug/xenarch diagnostics --json
 
 # VRAM admission against the 2048 MiB budget with the 64 MiB default reserve.
-cargo run -p mosaic-cli -- budget --required-mib 1200 --reserve-mib 64
+xenarch budget --required-mib 1200 --reserve-mib 64
 
 # Mind Image: create, inspect, reload-verify.
-cargo run -p mosaic-cli -- image init /tmp/mind.mosaic
-cargo run -p mosaic-cli -- image show /tmp/mind.mosaic
-cargo run -p mosaic-cli -- image verify /tmp/mind.mosaic
+xenarch image init /tmp/mind.mosaic
+xenarch image show /tmp/mind.mosaic
+xenarch image verify /tmp/mind.mosaic
 
 # Assimilate a CSV (last column is the output) into the image, then answer.
-cargo run -p mosaic-cli -- assimilate --dataset rows.csv --image /tmp/mind.mosaic
-cargo run -p mosaic-cli -- ask --image /tmp/mind.mosaic --inputs 3,4
+xenarch assimilate --dataset rows.csv --image /tmp/mind.mosaic
+xenarch ask --image /tmp/mind.mosaic --inputs 3,4
 
 # Draw verified methods as SVG (drawing organ).
-cargo run -p mosaic-cli -- draw --image /tmp/mind.mosaic --out drawing.svg
+xenarch draw --image /tmp/mind.mosaic --out drawing.svg
 
-# RQ2 ablation: hierarchical vs flat method lookup.
-cargo run --release -p mosaic-cli -- ablate --methods 400 --queries 200 --repeats 20
+# RQ2 ablation: arity-partitioned vs flat method lookup, with a fair index arm.
+cargo run --release -p xenarch-cli -- ablate --methods 400 --queries 200 --repeats 20
 ```
+
+### Engine daemon (stateful commands)
+
+Stateless commands open the image in-process. Operations that need state across
+invocations (memory branches, an environment session, VRAM residency) run in a local engine
+daemon over a Unix socket (mode 0600, no network port):
+
+```bash
+xenarch engine start
+xenarch engine status
+xenarch runtime branch list
+xenarch runtime resource show
+xenarch runtime env open --env-id MiniGrid-Empty-5x5-v0
+xenarch runtime env step 2
+xenarch runtime env close
+xenarch engine stop
+```
+
+`xenarch logs --follow` tails the engine log. `xenarch config show|get|set` manages the
+persisted CLI configuration.
+
+The `runtime` group mirrors every engine endpoint, so the daemon is fully controllable
+without raw requests:
+
+```bash
+xenarch runtime --start image create mind.mosaic   # start the engine if needed
+xenarch runtime method assimilate rows.csv
+xenarch runtime method ask 3,9
+xenarch runtime image methods
+xenarch runtime sense text "Say hello"
+xenarch shell                                       # interactive; one command per line
+```
+
+Agent chat, events and feedback learning are also CLI-native:
+
+```bash
+xenarch agent chat "Read /api/health and summarize it" --yes   # tool-calling chat
+xenarch agent sessions list                                   # JSONL sessions
+xenarch events                                               # follow engine events
+xenarch experience --image mind.mosaic --feedback feedback.csv
+```
+
+The agent uses an OpenAI-compatible endpoint (`agent_base_url`, `agent_model`,
+`agent_api_key_env`; `xenarch config set ...`). Irreversible tools always ask; `--yes` only
+covers reversible ones; `--dry-run` executes nothing.
 
 ## Senses (local tooling, gitignored)
 
@@ -54,11 +110,18 @@ cargo run --release -p mosaic-cli -- ablate --methods 400 --queries 200 --repeat
 
 Each sense runs as a separate pooled process; at most one heavy sense is hot at a time.
 
+## Compatibility notes
+
+- The Mind Image format keeps `.mosaic`, the `MOSAIC1` magic, `MOSAIC_*` environment
+  variables and the persisted mind id, so images and configs from before the rename load
+  unchanged.
+- Linux only. The engine daemon uses a Unix domain socket.
+
 ## License
 
 Apache-2.0. See `LICENSE` and `NOTICE`.
 
 ## Contact
 
-Sayed Arman - sayedarman9064@gmail.com - for questions, collaboration or use of the benchmarks.
-
+Sayed Arman - sayedarman9064@gmail.com - for questions, collaboration or use of the
+benchmarks.

@@ -1,8 +1,0 @@
-[package]
-name = "mosaic-cli"
-version = "0.1.0"
-edition = "2024"
-
-[dependencies]
-mosaic-core = { path = "../mosaic-core" }
-mosaic-env = { path = "../mosaic-env" }

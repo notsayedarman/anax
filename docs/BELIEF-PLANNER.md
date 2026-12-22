@@ -1,5 +1,9 @@
 # Belief-space planner over the remembered map
 
+> 2026-12-22 note: the "Proposed approximation" below (200 rollouts, depth 30, UCB) was
+> never implemented. The code is flat rollout averaging with 60/20 defaults
+> (`env_cmds.rs`, `spatial.rs::mcts_action`). Treat that section as design history.
+
 Status: stage 1 killed; stage 2 (flat Monte Carlo action selection) implemented and
 passing its kill criterion (0.422 / 0.422 / 0.722 vs 0.367 / 0.422 / 0.678).
 
@@ -57,7 +61,7 @@ Depth-limited Monte Carlo tree search with an information-gain bonus:
 - re-plan every step, execute the first action.
 
 This reuses `SpatialMemory` queries (`cell`, `passable`, `path_to_where`) and
-`mosaic-core::agent_loop` for execution.
+`xenarch-core::agent_loop` for execution.
 
 ## Kill criterion
 

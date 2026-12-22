@@ -1,4 +1,12 @@
-# Compact Mosaic - Project Contract
+# XenArchy - Project Contract
+
+> Rename note (2026-12-22): the project is now XenArchy and the CLI is `xenarch`. The
+> browser applications were removed; the CLI is the primary interface and stateful
+> operations run in a local engine daemon over a Unix socket. The Mind Image format keeps
+> its historical names (`.mosaic`, `MOSAIC1`, `MOSAIC_*`, the persisted mind id) for data
+> compatibility. RQ2's "hierarchical" arm is arity partitioning; a plain arity index matches
+> it exactly (`paper/PAPER.md` 4.3), so the hierarchy claim is not established. The contract
+> text below is preserved as written at M0.
 
 Restated from the M0 master prompt (2026-12-17). Normative requirements are preserved; wording is
 compressed. Where this restatement and the original prompt differ, the original prompt wins.
