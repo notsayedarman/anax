@@ -64,8 +64,8 @@ named here.
 Packaging is exercised in CI without publishing: the Ubuntu job builds the `.deb`,
 installs it with `dpkg -i` and runs the installed `anax`; the Windows runner's
 `winget validate` accepts the manifests (after an invalid `PortableCommandAlias` field was
-removed); the Homebrew formula's four `brew style` offenses were found and fixed, but the re-check has
-not completed: the macOS runner stayed queued across runs.
+removed); the Homebrew formula passes `brew style` (run on a Linux runner, where Homebrew also
+runs; the macOS runner stayed queued for capacity).
 
 **Proven deployment path: the Debian package only** (built, `dpkg -i`, executed). AUR,
 Homebrew and winget are validated manifests, not published or installed packages; installing
