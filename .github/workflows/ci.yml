@@ -13,6 +13,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - name: platform
+        run: uname -m && rustc -vV
       # anax-kv links a local llama.cpp build, so it is exercised only where
       # that toolchain exists; everything else must pass on every runner.
       - run: cargo test --workspace --exclude anax-kv
