@@ -54,7 +54,9 @@ provenance and policy that a chat context cannot hold.
 
 ### Terminal
 
-A real session (transcript recorded by `scripts/demo_e2e.sh`):
+![Anax terminal interface: help, doctor, the TUI and an end-to-end session](docs/images/terminal.png)
+
+<details><summary>Text version of the recorded session</summary>
 
 ```console
 $ anax assimilate --dataset arith.csv --image demo.anax
@@ -66,9 +68,9 @@ $ anax ask --image demo.anax --inputs 7,8
 15
 $ anax image verify demo.anax
 PASS identity and routing identical after reload: compact-mosaic v2
-$ anax image verify demo.anax --pubkey keys/mind.pub
-signature: TRUSTED 03b816d8...
 ```
+
+</details>
 
 ### Interfaces
 
