@@ -5,7 +5,7 @@ Status: M11. Every item is known and recorded rather than hidden.
 ## Capability
 
 - Method induction covers numeric expressions and a v0 set of text transforms
-  (`crates/xenarch-core/src/text.rs`). Richer text methods, string transformations and
+  (`crates/anax-core/src/text.rs`). Richer text methods, string transformations and
   multi-step procedures are not implemented.
 - The generator is a 1.46B local organ (granite-4.0-h-1b Q4). It is English-centric and weak
   on reasoning: MMLU 0.40, PIQA 0.475, HellaSwag 0.50. It is not a frontier model.
@@ -48,12 +48,12 @@ Status: M11. Every item is known and recorded rather than hidden.
 > 2026-12-22 note: later runs measured six, seven and eight organs (peak 1967 MiB, 81 MiB
 > headroom). The lines above describe the M9 state only; see `docs/BENCHMARKS.md`.
 - Not measured: the full organ set. Embedding, JEPA, VAD and reranker organs lack local GGUF
-  runners in the pool. The budget table is enforced in code (`xenarch-core::budget`,
+  runners in the pool. The budget table is enforced in code (`anax-core::budget`,
   `residency`), but a full-set measurement is open.
 
 ## Architecture
 
-- KV branching exists as an exact block-store/state-adapter layer (`kv.rs`, `xenarch-kv`), not as
+- KV branching exists as an exact block-store/state-adapter layer (`kv.rs`, `anax-kv`), not as
   a serving loop inside a real attention kernel.
 - The Mind Image compartments are path-namespaced keys in a flat map; the chamber taxonomy is
   enforced by construction, not by a nested container type.

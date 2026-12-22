@@ -61,7 +61,7 @@ Depth-limited Monte Carlo tree search with an information-gain bonus:
 - re-plan every step, execute the first action.
 
 This reuses `SpatialMemory` queries (`cell`, `passable`, `path_to_where`) and
-`xenarch-core::agent_loop` for execution.
+`anax-core::agent_loop` for execution.
 
 ## Kill criterion
 

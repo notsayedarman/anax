@@ -16,7 +16,7 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-Expected: 200+ tests pass, including `crates/xenarch-kv` exactness tests when a local GGUF and the
+Expected: 200+ tests pass, including `crates/anax-kv` exactness tests when a local GGUF and the
 llama.cpp build exist (otherwise they skip).
 
 ## Local inference toolchain (gitignored)
@@ -58,16 +58,16 @@ curl -L -o models/lejepa-vits16-pretrain-in1k-f16.gguf https://huggingface.co/je
 ## Run
 
 ```bash
-cargo run -p xenarch-cli -- doctor
-# or, after `cargo build -p xenarch-cli`:
-./target/debug/xenarch doctor
-./target/debug/xenarch engine start   # stateful operations run in the engine daemon
+cargo run -p anax-cli -- doctor
+# or, after `cargo build -p anax-cli`:
+./target/debug/anax doctor
+./target/debug/anax engine start   # stateful operations run in the engine daemon
 scripts/demo.sh
 ```
 
 `doctor` reports readiness in plain language and names the fix for anything missing. The
-engine daemon listens on a local Unix socket (`$XDG_RUNTIME_DIR/xenarchy/engine.sock` by
-default); `xenarch engine stop` shuts it down.
+engine daemon listens on a local Unix socket (`$XDG_RUNTIME_DIR/anax/engine.sock` by
+default); `anax engine stop` shuts it down.
 
 ## Benchmarks
 

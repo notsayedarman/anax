@@ -45,7 +45,7 @@ NN_RE = re.compile(
 
 
 def cli(args):
-    cmd = ["cargo", "run", "-q", "-p", "xenarch-cli", "--", *args]
+    cmd = ["cargo", "run", "-q", "-p", "anax-cli", "--", *args]
     proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
     if proc.returncode != 0:
         sys.stderr.write(proc.stderr)
@@ -137,7 +137,7 @@ def main():
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
 
     protocol = f"""benchmark: spatial-memory (2D map navigation + memory vs view descriptor)
-runner: cargo run -q -p xenarch-cli -- map | discover --model nn
+runner: cargo run -q -p anax-cli -- map | discover --model nn
 envs: {", ".join(ENVS)}
 seeds: {SEEDS} (episode reset seeds = seed + episode index)
 episodes: {EPISODES} per run

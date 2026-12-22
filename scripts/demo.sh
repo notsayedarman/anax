@@ -8,7 +8,7 @@
 # Usage: scripts/demo.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-CLI="$ROOT/target/debug/xenarch"
+CLI="$ROOT/target/debug/anax"
 WORK="$(mktemp -d /tmp/opencode/mosaic-demo-XXXXXX)"
 IMAGE="$WORK/mind.mosaic"
 CSV="$WORK/arith.csv"
@@ -16,7 +16,7 @@ CSV="$WORK/arith.csv"
 step() { printf '\n=== %s ===\n' "$1"; }
 
 cd "$ROOT"
-cargo build -q -p xenarch-cli
+cargo build -q -p anax-cli
 
 step "readiness"
 "$CLI" doctor

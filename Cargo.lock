@@ -12,6 +12,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "anax-cli"
+version = "0.1.0"
+dependencies = [
+ "anax-core",
+ "anax-env",
+ "anyhow",
+ "clap",
+ "comfy-table",
+ "dialoguer",
+ "indicatif",
+ "libc",
+ "owo-colors",
+ "rustyline",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "anax-core"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "ed25519-dalek",
+]
+
+[[package]]
+name = "anax-env"
+version = "0.1.0"
+
+[[package]]
+name = "anax-kv"
+version = "0.1.0"
+dependencies = [
+ "anax-core",
+]
+
+[[package]]
 name = "anstream"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1256,43 +1293,6 @@ name = "windows_x86_64_msvc"
 version = "0.52.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
-
-[[package]]
-name = "xenarch-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "comfy-table",
- "dialoguer",
- "indicatif",
- "libc",
- "owo-colors",
- "rustyline",
- "tracing",
- "tracing-subscriber",
- "xenarch-core",
- "xenarch-env",
-]
-
-[[package]]
-name = "xenarch-core"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "ed25519-dalek",
-]
-
-[[package]]
-name = "xenarch-env"
-version = "0.1.0"
-
-[[package]]
-name = "xenarch-kv"
-version = "0.1.0"
-dependencies = [
- "xenarch-core",
-]
 
 [[package]]
 name = "zeroize"

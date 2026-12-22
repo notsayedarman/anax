@@ -1,0 +1,10 @@
+[package]
+name = "anax-core"
+version = "0.1.0"
+edition = "2024"
+
+# The zero-dependency convention has one recorded exception: a vetted
+# cryptographic hash. See docs/DECISIONS.md D19.
+[dependencies]
+blake3 = "1"
+ed25519-dalek = "2"

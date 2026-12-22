@@ -261,3 +261,15 @@ journal), M3 (thresholds) and M5 (JEPA).
 - `scripts/demo_e2e.sh` records the end-to-end demonstration under
   `reports/demo-e2e-<timestamp>/` (protocol, raw PTY capture, normalized transcript) and
   fails if a required moment is missing.
+
+## D24 - Project and app renamed to Anax (2026-12-22)
+
+- Product: Anax. CLI binary: `anax`. Crates: `anax-core`, `anax-cli`, `anax-env`, `anax-kv`.
+- The earlier rename (D12) stays in the record. The `.mosaic` format names, the
+  `MOSAIC_*` environment variables and the persisted mind id stay frozen for data
+  compatibility.
+- The Ed25519 signature domain separator keeps the literal
+  `XENARCHY-IMAGE-SIGNATURE-v1`: it is part of the signed message, so changing it would
+  invalidate every existing signature. It is a protocol constant, not a product name.
+- Configuration reads fall back to the previous `~/.config/xenarchy/config.json` when the
+  Anax path does not exist; nothing is ever written there.

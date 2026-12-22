@@ -18,7 +18,7 @@ on top of Compact Mosaic, not a replacement for it.
 
 | Layer | Purpose | Current state |
 |---|---|---|
-| Environment adapter | Any Gymnasium env behind one line protocol | MiniGrid adapter (`xenarch-env`) |
+| Environment adapter | Any Gymnasium env behind one line protocol | MiniGrid adapter (`anax-env`) |
 | Perception | Observation -> stable state descriptor | Object-centric descriptor added (nearest key/door/goal); still 0 DoorKey successes |
 | World model | (state, action) -> next state, reward, uncertainty | Count table + k-NN + hybrid |
 | Method memory | Compress transitions into executable rules | Mask induction: no gain yet |
@@ -44,7 +44,7 @@ evidence <artifact path or ledger facet id>
 ```
 
 Claims enter shared memory only after a machine check and independent review (A16). The
-epistemic ledger in `xenarch-core::chambers` already stores claims with evidence and keeps
+epistemic ledger in `anax-core::chambers` already stores claims with evidence and keeps
 contradictions side by side.
 
 ## Experiment queue (kill criteria included)

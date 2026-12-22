@@ -1,0 +1,9 @@
+[package]
+name = "anax-kv"
+version = "0.1.0"
+edition = "2024"
+description = "Rust adapter over llama.cpp sequence state save/restore for Compact Mosaic"
+build = "build.rs"
+
+[dev-dependencies]
+anax-core = { path = "../anax-core" }

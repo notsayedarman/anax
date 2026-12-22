@@ -26,7 +26,7 @@ Each milestone ends with what changed, commands run, results, blockers and the n
   `reports/eval-mmlu-20261217-154752`.
 - GSM8K, 20 items, 0-shot, 256 new tokens: accuracy 0.65 (13/20). Raw:
   `reports/eval-gsm8k-20261217-180954`.
-- Dev-metrics scaffold: `xenarch-core::metrics` (six clocks), `scripts/bench_llama.sh`
+- Dev-metrics scaffold: `anax-core::metrics` (six clocks), `scripts/bench_llama.sh`
   (protocol next to raw numbers).
 - Rust CLI `doctor` readiness report and `budget` admission check; 17 tests passing.
 
@@ -74,7 +74,7 @@ Each milestone ends with what changed, commands run, results, blockers and the n
   local screenshot.
 - Hearing: whisper.cpp base multilingual model; transcribed `samples/jfk.wav` correctly.
 - Speech out: Kokoro-82M GGUF via `llama-tts` - in progress.
-- VRAM budget: `xenarch-core::budget` + `xenarch budget` enforce the 2048 MiB table with a
+- VRAM budget: `anax-core::budget` + `anax budget` enforce the 2048 MiB table with a
   512 MiB reserve; hot-set admission is checked against measured file sizes. Actual GPU
   residency and the CUDA build are M9 work.
 - Senses are pooled: each runs as a separate process, one heavy sense at a time.
@@ -92,7 +92,7 @@ Each milestone ends with what changed, commands run, results, blockers and the n
   same-context clone max_abs_diff=0, fresh-context restore 0, file save/load 0, and a fork
   continuing with a different token diverges independently. State blob 58.1 MB at n_ctx 512
   with a 5-token prompt, so SSD spill is meaningful.
-- Rust KV adapter (`crates/xenarch-kv`): a C shim isolates llama.h structs; safe Rust wraps
+- Rust KV adapter (`crates/anax-kv`): a C shim isolates llama.h structs; safe Rust wraps
   opaque handles. Integration tests pass: restored state reproduces next-token logits
   bit-for-bit, and two forks from one snapshot diverge independently. This closes the
   "Rust side of the llama.cpp state integration" gap.
@@ -126,7 +126,7 @@ Each milestone ends with what changed, commands run, results, blockers and the n
 
 ## RQ2 probe - hierarchical vs flat method lookup
 
-Command: `cargo run --release -p xenarch-cli -- ablate --methods N --queries Q --repeats 20`.
+Command: `cargo run --release -p anax-cli -- ablate --methods N --queries Q --repeats 20`.
 Same method set on both sides; interleaved A/B; medians; CPU only; seed fixed.
 
 | Methods | Queries | Agree | Flat evals | Hier evals | Eval ratio | Median ns flat/hier | Time ratio |
@@ -177,14 +177,14 @@ timing on a throttled laptop.
   evaluation regimes, local models plus the user's API key.
 - Environment choice: MiniGrid (`Farama-Foundation/Minigrid`, MIT) behind Gymnasium,
   with an adapter so other environments plug in.
-- Rust adapter (`crates/xenarch-env`): line-protocol bridge to MiniGrid, deterministic
+- Rust adapter (`crates/anax-env`): line-protocol bridge to MiniGrid, deterministic
   xorshift RNG, and the first learning-progress metric (windowed mean return, first/last
   delta). 5 tests.
 - Random-policy baseline on `MiniGrid-Empty-5x5-v0`, 10 episodes, 50 steps max:
   returns 0.00-0.72; progress windows [0.2578, 0.1442], delta -0.1136. This is a
   baseline, not learning.
 - Next: predictive world model over observations, then the discovery/assimilation loop.
-- World model (`xenarch-env::world_model`): count-based action-conditioned transition
+- World model (`anax-env::world_model`): count-based action-conditioned transition
   table over hashed observations (direction + image), with confidence, expected reward and
   uncertainty. The discovery loop picks the highest-uncertainty action, then updates.
   Accuracy is scored only on repeated transitions. 11 env tests.
@@ -297,12 +297,12 @@ timing on a throttled laptop.
   invariant by test) vs region descriptor, DoorKey, 20 train / 10 eval episodes:
   exact 0.874 both; methods 0.831 vs 0.832; NN k=1 0.844 vs 0.841. No meaningful
   difference: spatial arrangement is not the missing information. 38 env tests.
-- Text assimilation v0 (`xenarch-core::text`): enumerative induction over text primitives
+- Text assimilation v0 (`anax-core::text`): enumerative induction over text primitives
   (case, trim, reverse, strip/add prefix/suffix, replace), MDL shortest-first with
   behaviour dedupe, 70/30 held-out verification, commit above 0.9 or quarantine.
   12-row TSV `item-N -> N!` produced `strip_prefix[item-] | add_suffix[!]`, held-out 1.00,
   stored as a verified Skill facet with a ledger record. 5 tests.
-- Dev metrics: `xenarch measure -- CMD` fills a BenchRecord (wall time, peak RSS, peak
+- Dev metrics: `anax measure -- CMD` fills a BenchRecord (wall time, peak RSS, peak
   VRAM) for any subprocess. VRAM is GPU-wide, so it includes other processes.
 - LoCoMo three runs folded: F1 0.0 / 0.0 / 0.0, exact match 0.0, evidence recall@10 0.425
   in all three, spread 0.00. Six benchmarks now have three runs (MMLU, HellaSwag, PIQA,
@@ -359,7 +359,7 @@ timing on a throttled laptop.
   shaping 0.5 -> 1 success (0.002); shaping 2.0 -> 1 success (identical window 0.03568).
   Reading: a single success, no sustained learning, no sensitivity to the shaping weight.
   The learned values do not yet reorder actions enough to escape the sparse-reward trap.
-- Options-based learner (`xenarch-env::options` + `learn-options`): macro-actions
+- Options-based learner (`anax-env::options` + `learn-options`): macro-actions
   go-to-key+pickup, go-to-door+open, go-to-goal, wander, with a semi-MDP update through an
   explicit target (`QTable::update_target`). DoorKey-5x5, 300 episodes: 108 Q entries,
   0 successes. Reading: offset-following options lack pathfinding around walls and doors,

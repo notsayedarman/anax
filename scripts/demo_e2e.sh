@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Recorded end-to-end demonstration of the XenArchy CLI.
+# Recorded end-to-end demonstration of the Anax CLI.
 #
 # Shows, in one uninterrupted PTY capture:
 #   image init -> assimilate -> ask -> remove the source -> ask again
@@ -13,11 +13,11 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-cargo build -q -p xenarch-cli
-BIN="$ROOT/target/debug/xenarch"
+cargo build -q -p anax-cli
+BIN="$ROOT/target/debug/anax"
 STAMP=$(date +%Y%m%d-%H%M%S)
 OUT="$ROOT/reports/demo-e2e-$STAMP"
-WORK="/tmp/opencode/xenarchy-demo-$STAMP"
+WORK="/tmp/opencode/anax-demo-$STAMP"
 mkdir -p "$OUT" "$WORK"
 
 cat > "$OUT/commands.sh" <<'EOS'

@@ -1,4 +1,4 @@
-# XenArchy
+# Anax
 
 A portable, versioned mind: a fixed Runtime loads a Mind Image (`.mosaic`), hosts multiple
 organ models on local GPU and CPU, assimilates datasets into verified methods, and grows by
@@ -22,44 +22,44 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-The workspace needs a local llama.cpp build for `xenarch-kv` (see `docs/SETUP.md`).
+The workspace needs a local llama.cpp build for `anax-kv` (see `docs/SETUP.md`).
 
 ## CLI
 
-The binary is `xenarch` (package `xenarch-cli`).
+The binary is `anax` (package `anax-cli`).
 
 ```bash
 # Readiness report: OS, CPU, RAM, GPU, models, runner.
-cargo run -p xenarch-cli -- doctor
+cargo run -p anax-cli -- doctor
 
 # Or build once and use the binary.
-cargo build -p xenarch-cli
-./target/debug/xenarch doctor
-./target/debug/xenarch diagnostics --json
+cargo build -p anax-cli
+./target/debug/anax doctor
+./target/debug/anax diagnostics --json
 
 # VRAM admission against the 2048 MiB budget with the 64 MiB default reserve.
-xenarch budget --required-mib 1200 --reserve-mib 64
+anax budget --required-mib 1200 --reserve-mib 64
 
 # Mind Image: create, inspect, reload-verify.
-xenarch image init /tmp/mind.mosaic
-xenarch image show /tmp/mind.mosaic
-xenarch image verify /tmp/mind.mosaic
+anax image init /tmp/mind.mosaic
+anax image show /tmp/mind.mosaic
+anax image verify /tmp/mind.mosaic
 
 # Signed integrity: generate a key, sign, and verify against the trusted key.
-xenarch image keygen                       # <config>/keys/mind.key, mind.pub
-xenarch image sign /tmp/mind.mosaic
-xenarch image verify /tmp/mind.mosaic --pubkey "$(cat ~/.config/xenarchy/keys/mind.pub)"
-xenarch config set trusted_pubkey "$(cat ~/.config/xenarchy/keys/mind.pub)"  # engine open enforces it
+anax image keygen                       # <config>/keys/mind.key, mind.pub
+anax image sign /tmp/mind.mosaic
+anax image verify /tmp/mind.mosaic --pubkey "$(cat ~/.config/anax/keys/mind.pub)"
+anax config set trusted_pubkey "$(cat ~/.config/anax/keys/mind.pub)"  # engine open enforces it
 
 # Assimilate a CSV (last column is the output) into the image, then answer.
-xenarch assimilate --dataset rows.csv --image /tmp/mind.mosaic
-xenarch ask --image /tmp/mind.mosaic --inputs 3,4
+anax assimilate --dataset rows.csv --image /tmp/mind.mosaic
+anax ask --image /tmp/mind.mosaic --inputs 3,4
 
 # Draw verified methods as SVG (drawing organ).
-xenarch draw --image /tmp/mind.mosaic --out drawing.svg
+anax draw --image /tmp/mind.mosaic --out drawing.svg
 
 # RQ2 ablation: arity-partitioned vs flat method lookup, with a fair index arm.
-cargo run --release -p xenarch-cli -- ablate --methods 400 --queries 200 --repeats 20
+cargo run --release -p anax-cli -- ablate --methods 400 --queries 200 --repeats 20
 ```
 
 ### Engine daemon (stateful commands)
@@ -69,52 +69,52 @@ invocations (memory branches, an environment session, VRAM residency) run in a l
 daemon over a Unix socket (mode 0600, no network port):
 
 ```bash
-xenarch engine start
-xenarch engine status
-xenarch runtime branch list
-xenarch runtime resource show
-xenarch runtime env open --env-id MiniGrid-Empty-5x5-v0
-xenarch runtime env step 2
-xenarch runtime env close
-xenarch engine stop
+anax engine start
+anax engine status
+anax runtime branch list
+anax runtime resource show
+anax runtime env open --env-id MiniGrid-Empty-5x5-v0
+anax runtime env step 2
+anax runtime env close
+anax engine stop
 ```
 
-`xenarch logs --follow` tails the engine log. `xenarch config show|get|set` manages the
+`anax logs --follow` tails the engine log. `anax config show|get|set` manages the
 persisted CLI configuration.
 
 The `runtime` group mirrors every engine endpoint, so the daemon is fully controllable
 without raw requests:
 
 ```bash
-xenarch runtime --start image create mind.mosaic   # start the engine if needed
-xenarch runtime method assimilate rows.csv
-xenarch runtime method ask 3,9
-xenarch runtime image methods
-xenarch runtime sense text "Say hello"
-xenarch shell                                       # interactive; one command per line
+anax runtime --start image create mind.mosaic   # start the engine if needed
+anax runtime method assimilate rows.csv
+anax runtime method ask 3,9
+anax runtime image methods
+anax runtime sense text "Say hello"
+anax shell                                       # interactive; one command per line
 ```
 
 Agent chat, events and feedback learning are also CLI-native:
 
 ```bash
-xenarch agent chat "Read /api/health and summarize it" --yes   # tool-calling chat
-xenarch agent sessions list                                   # JSONL sessions
-xenarch events                                               # follow engine events
-xenarch experience --image mind.mosaic --feedback feedback.csv
+anax agent chat "Read /api/health and summarize it" --yes   # tool-calling chat
+anax agent sessions list                                   # JSONL sessions
+anax events                                               # follow engine events
+anax experience --image mind.mosaic --feedback feedback.csv
 scripts/demo_e2e.sh                                  # recorded end-to-end demo artifact
 ```
 
 The agent uses an OpenAI-compatible endpoint (`agent_base_url`, `agent_model`,
-`agent_api_key_env`; `xenarch config set ...`). Irreversible tools always ask; `--yes` only
+`agent_api_key_env`; `anax config set ...`). Irreversible tools always ask; `--yes` only
 covers reversible ones; `--dry-run` executes nothing.
 
 ## Presentation
 
-`presentation/xenarchy.html` is a self-contained slide deck: no CDN, no build step, arrow
+`presentation/anax.html` is a self-contained slide deck: no CDN, no build step, arrow
 keys navigate, and the print stylesheet exports one slide per page.
-`presentation/xenarchy.pdf` is the 14-page render.
+`presentation/anax.pdf` is the 14-page render.
 
-`presentation/xenarchy-presentation.mp4` is a 93 s, 1920x1080 presentation video built with
+`presentation/anax-presentation.mp4` is a 93 s, 1920x1080 presentation video built with
 HyperFrames from `presentation/video/` (nine scenes, a quiet synthesized ambient bed). The
 editable project is committed; `.hyperframes/` and `renders/` are ignored.
 

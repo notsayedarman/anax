@@ -5,7 +5,7 @@ measured, and what is not.
 
 ## What it does
 
-`xenarch_env::spatial::SpatialMemory` is a bounded allocentric map. It turns
+`anax_env::spatial::SpatialMemory` is a bounded allocentric map. It turns
 egocentric MiniGrid views (7x7, agent at bottom-centre facing "up") plus the
 agent pose into a persistent world grid: object, colour, door state and a visit
 count per cell. Objects stay remembered after they leave the view.
@@ -20,7 +20,7 @@ On top of the map:
 
 ## How it is used
 
-- `xenarch map`: frontier exploration, goal navigation, matching-key door
+- `anax map`: frontier exploration, goal navigation, matching-key door
   opening, box toggling, ball relocation, mission-target pickup, object-matching
   memory tasks.
 - `map-image save|load|resume`: the map lives in a `.mosaic` Mind Image as a
@@ -38,18 +38,18 @@ On top of the map:
 | ObstructedMaze-2Dlhb / 1Q / Full (30 episodes x 3 seeds, env step budget) | 0.367 / 0.422 / 0.678 |
 | Mind Image save/reload | identical cells, pose, descriptor, goal path; `image verify` PASS |
 | Cross-process resume | same outcome, 2-4 fewer steps on successful episodes |
-| Core agent loop | `xenarch-core::agent_loop` drives the map policy; behavior-preserving |
+| Core agent loop | `anax-core::agent_loop` drives the map policy; behavior-preserving |
 | Descriptor vs view descriptor (4 designs) | no consistent gain in any |
 | Learners (tabular Q, linear Q, REINFORCE) | 0 successes each |
 
 ## Reproduce
 
 ```
-cargo run -p xenarch-cli -- map --env-id MiniGrid-LockedRoom-v0 --episodes 5 --show
-cargo run -p xenarch-cli -- map-image save --image /tmp/mind.mosaic --env-id MiniGrid-LockedRoom-v0
-cargo run -p xenarch-cli -- map-image resume --image /tmp/mind.mosaic --env-id MiniGrid-LockedRoom-v0
+cargo run -p anax-cli -- map --env-id MiniGrid-LockedRoom-v0 --episodes 5 --show
+cargo run -p anax-cli -- map-image save --image /tmp/mind.mosaic --env-id MiniGrid-LockedRoom-v0
+cargo run -p anax-cli -- map-image resume --image /tmp/mind.mosaic --env-id MiniGrid-LockedRoom-v0
 uv run --python 3.12 python scripts/spatial_memory_sweep.py MiniGrid-MemoryS13-v0
-cargo test -p xenarch-env
+cargo test -p anax-env
 ```
 
 ## Limits

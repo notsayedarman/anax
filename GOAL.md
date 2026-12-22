@@ -1,5 +1,8 @@
-# XenArchy - Project Contract
+# Anax - Project Contract
 
+> Rename note 2 (2026-12-22): the project and app name is now Anax and the CLI is `anax`.
+> The note below names the previous name and is kept as history.
+>
 > Rename note (2026-12-22): the project is now XenArchy and the CLI is `xenarch`. The
 > browser applications were removed; the CLI is the primary interface and stateful
 > operations run in a local engine daemon over a Unix socket. The Mind Image format keeps

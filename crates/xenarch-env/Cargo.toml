@@ -1,7 +1,0 @@
-[package]
-name = "xenarch-env"
-version = "0.1.0"
-edition = "2024"
-description = "Environment adapters for Compact Mosaic: MiniGrid over a line protocol"
-
-[dependencies]
