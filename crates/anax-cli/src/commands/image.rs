@@ -189,11 +189,36 @@ pub(crate) fn assimilate_cmd(args: &[String]) {
         image.identity.version
     );
     if args.iter().any(|a| a == "--chunks") {
-        let cc = assimilate::compare_method_vs_chunks(&ds, max_nodes);
-        println!(
-            "chunks: method_bytes={} method_held_out={:.3} best_chunk={:?} fit={} held={}",
-            cc.method_bytes, cc.method_held_out, cc.best_chunk, cc.fit_rows, cc.held_rows
-        );
+        let seeds: u64 = flag(args, "--seeds")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1)
+            .max(1);
+        let mut method = Vec::new();
+        let mut chunk = Vec::new();
+        for seed in 0..seeds {
+            let cc = assimilate::compare_method_vs_chunks_seeded(&ds, max_nodes, seed);
+            let chunk_acc = cc.best_chunk.map(|(_, _, acc)| acc).unwrap_or(0.0);
+            println!(
+                "seed {seed}: method_bytes={} method_held_out={:.3} best_chunk={:?} fit={} held={}",
+                cc.method_bytes, cc.method_held_out, cc.best_chunk, cc.fit_rows, cc.held_rows
+            );
+            method.push(cc.method_held_out);
+            chunk.push(chunk_acc);
+        }
+        if seeds > 1 {
+            let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+            let spread = |v: &[f64]| {
+                let m = mean(v);
+                v.iter().map(|x| (x - m).abs()).fold(0.0f64, f64::max)
+            };
+            println!(
+                "summary seeds={seeds}: method mean={:.3} spread={:.3}; chunk mean={:.3} spread={:.3}",
+                mean(&method),
+                spread(&method),
+                mean(&chunk),
+                spread(&chunk)
+            );
+        }
     }
 }
 

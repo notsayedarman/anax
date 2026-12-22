@@ -203,6 +203,34 @@ pub(crate) fn split(rows: &[Example]) -> (Vec<Example>, Vec<Example>) {
     (fit, held)
 }
 
+/// SplitMix64 step: a reproducible shuffle without a dependency.
+fn splitmix(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9E3779B97F4A7C15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
+    z ^ (z >> 31)
+}
+
+/// Seeded 70/30 split. Seed 0 is the historical interleaved split; any other
+/// seed shuffles once (Fisher-Yates) and then cuts 70/30.
+pub(crate) fn split_seeded(rows: &[Example], seed: u64) -> (Vec<Example>, Vec<Example>) {
+    if seed == 0 {
+        return split(rows);
+    }
+    let mut order: Vec<usize> = (0..rows.len()).collect();
+    let mut state = seed;
+    for i in (1..order.len()).rev() {
+        let j = (splitmix(&mut state) % (i as u64 + 1)) as usize;
+        order.swap(i, j);
+    }
+    let cut = order.len() * 7 / 10;
+    (
+        order[..cut].iter().map(|&i| rows[i].clone()).collect(),
+        order[cut..].iter().map(|&i| rows[i].clone()).collect(),
+    )
+}
+
 pub(crate) fn pass_rate(expr: &Expr, rows: &[Example]) -> f64 {
     if rows.is_empty() {
         return 0.0;
@@ -236,7 +264,16 @@ pub struct ChunkComparison {
 /// do not exceed the method artifact's bytes. Accounting: a chunk row costs
 /// `8 * (inputs + 1)` bytes; a method costs `size_of::<Expr>()` per node.
 pub fn compare_method_vs_chunks(ds: &Dataset, max_nodes: usize) -> ChunkComparison {
-    let (fit, held) = split(&ds.rows);
+    compare_method_vs_chunks_seeded(ds, max_nodes, 0)
+}
+
+/// The same comparison on a seeded split, so one lucky split cannot carry it.
+pub fn compare_method_vs_chunks_seeded(
+    ds: &Dataset,
+    max_nodes: usize,
+    seed: u64,
+) -> ChunkComparison {
+    let (fit, held) = split_seeded(&ds.rows, seed);
     let mut methods: Vec<(usize, Expr)> = Vec::new();
     let mut arities: Vec<usize> = fit.iter().map(|r| r.inputs.len()).collect();
     arities.sort_unstable();
@@ -597,6 +634,53 @@ mod tests {
             c.best_chunk.as_ref().expect("chunk arm ran").2 < 1.0,
             "raw chunks at equal bytes must not reach the method accuracy"
         );
+    }
+
+    #[test]
+    fn seeded_splits_are_deterministic_disjoint_and_seed_dependent() {
+        let rows: Vec<Example> = (0..20).map(|i| row(&[i as f64], i as f64)).collect();
+        let a = split_seeded(&rows, 7);
+        assert_eq!(a, split_seeded(&rows, 7), "same seed, same split");
+        assert_eq!((a.0.len(), a.1.len()), (14, 6));
+        assert_ne!(
+            a,
+            split_seeded(&rows, 8),
+            "different seeds shuffle differently"
+        );
+        assert_eq!(
+            split_seeded(&rows, 0),
+            split(&rows),
+            "seed 0 keeps the old split"
+        );
+        for seed in 1..5u64 {
+            let (fit, held) = split_seeded(&rows, seed);
+            let mut all: Vec<Example> = fit.into_iter().chain(held).collect();
+            all.sort_by(|x, y| x.output.total_cmp(&y.output));
+            let expected: Vec<Example> = (0..20).map(|i| row(&[i as f64], i as f64)).collect();
+            assert_eq!(all, expected, "the split only permutes rows");
+        }
+    }
+
+    #[test]
+    fn equal_bytes_result_holds_across_seeds() {
+        let mut rows = Vec::new();
+        for i in 1..=12 {
+            for j in 1..=12 {
+                rows.push(Example {
+                    inputs: vec![i as f64, j as f64],
+                    output: (i * j) as f64,
+                });
+            }
+        }
+        let ds = clean("mul-seeds", rows);
+        for seed in 0..4 {
+            let c = compare_method_vs_chunks_seeded(&ds, 5, seed);
+            assert_eq!(c.method_held_out, 1.0, "seed {seed}");
+            assert!(
+                c.best_chunk.as_ref().expect("chunk arm ran").2 < 1.0,
+                "seed {seed}: raw chunks at equal bytes must not reach the method accuracy"
+            );
+        }
     }
 
     #[test]

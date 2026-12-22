@@ -66,6 +66,11 @@ baseline yet.
 >   (`reports/eval-humaneval-20261222-115301`). The earlier n=10 probe was 0.60; small samples
 >   move a lot. This measures the frozen 1.46B organ, not the method-memory contribution.
 
+> 2026-12-22 equal-bytes, multi-seed (500 arithmetic datasets x 5 seeds): method held-out
+> mean 0.768 vs best raw chunk 0.268; method wins 282, chunk wins 8, ties 210
+> (`reports/equal-bytes-20261222-160646`). Text-transform datasets are skipped: the chunk
+> baseline is numeric-only. Synthetic rows, one machine.
+
 ## Dev metrics (105-metric harness)
 
 Tracked now: per-item latency (ms), process RSS (via `/usr/bin/time -v` when used),
