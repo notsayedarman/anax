@@ -16,6 +16,10 @@ stated per claim in `docs/LIMITATIONS.md` and `docs/BENCHMARKS.md`.
 
 ## Quick start
 
+Full installation guide (release binary, source installer, completions, uninstall):
+`docs/INSTALL.md`.
+
+
 ```bash
 # Build and test
 cargo build --workspace

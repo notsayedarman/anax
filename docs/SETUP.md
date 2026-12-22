@@ -33,6 +33,8 @@ cargo test -p anax-cli --features kv
 
 ## Install
 
+See `docs/INSTALL.md` for the release binary and the completion setup.
+
 ```bash
 scripts/install.sh                  # ~/.local/bin, config, readiness report
 scripts/install.sh --prefix DIR     # elsewhere

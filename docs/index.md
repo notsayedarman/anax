@@ -41,6 +41,7 @@ rewritten.
 | `docs/LIMITATIONS.md` | Assessment | researchers, decision-makers | current |
 | `docs/STATUS.md` | Assessment | maintainers | current, updated with dated notes |
 | `docs/BENCHMARKS.md` | Evidence | researchers | current, updated with dated notes |
+| `docs/INSTALL.md` | Guide | operators, newcomers | current |
 | `docs/SETUP.md` | Guide | operators | current |
 | `docs/REPRODUCIBILITY.md` | Guide | operators, reviewers | current |
 | `docs/DECISIONS.md` | Record | maintainers | append-only history |
