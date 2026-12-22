@@ -18,6 +18,7 @@ cargo build --workspace
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all -- --check
+cargo llvm-cov --workspace --summary-only   # coverage (needs cargo-llvm-cov + llvm-tools)
 ```
 
 The `anax-kv` crate and the CLI's `kv` feature need a local llama.cpp build and a GGUF

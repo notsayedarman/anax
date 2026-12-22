@@ -20,7 +20,8 @@
 
   <!-- daemon layer -->
   <g font-family="'Space Mono', monospace" font-size="18" fill="#191813">
-    <text x="1180" y="356" text-anchor="end" font-size="14" letter-spacing="3" fill="#7C776A">ENGINE DAEMON · UNIX SOCKET (MODE 0600) · ONE PROCESS, ONE IMAGE</text>
+    <text x="90" y="356" font-size="14" letter-spacing="3" fill="#7C776A">ENGINE DAEMON · UNIX SOCKET (MODE 0600)</text>
+    <text x="1180" y="356" text-anchor="end" font-size="14" letter-spacing="3" fill="#7C776A">ONE PROCESS · ONE IMAGE</text>
     <rect x="90" y="372" width="1090" height="150" rx="6" fill="#ECE8DC" stroke="#A8A294" stroke-width="1.5"/>
     <g>
       <rect x="112" y="396" width="230" height="48" rx="3" fill="#F4F1E8" stroke="#A8A294"/><text x="227" y="426" text-anchor="middle" font-size="16">Mind Image store</text>

@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-label="Anax architecture">
+  <rect width="1600" height="900" fill="#191813"/>
+  <text x="90" y="86" font-family="'Space Mono', monospace" font-size="17" letter-spacing="5" fill="#8D887B">ANAX · ARCHITECTURE</text>
+  <text x="90" y="140" font-family="Georgia, serif" font-size="44" fill="#F4F1E8">One runtime, explicit layers.</text>
+
+  <!-- interface layer -->
+  <g font-family="'Space Mono', monospace" font-size="18" fill="#F4F1E8">
+    <text x="90" y="212" font-size="14" letter-spacing="3" fill="#8D887B">INTERFACE · RUST CLI</text>
+    <g>
+      <rect x="90" y="228" width="250" height="64" rx="4" fill="#1E2B25" stroke="#8FC3AE" stroke-width="2"/>
+      <text x="215" y="267" text-anchor="middle">anax CLI</text>
+      <rect x="370" y="228" width="250" height="64" rx="4" fill="#23211B" stroke="#575245"/>
+      <text x="495" y="267" text-anchor="middle">anax TUI</text>
+      <rect x="650" y="228" width="250" height="64" rx="4" fill="#23211B" stroke="#575245"/>
+      <text x="775" y="267" text-anchor="middle">anax shell</text>
+      <rect x="930" y="228" width="250" height="64" rx="4" fill="#23211B" stroke="#575245"/>
+      <text x="1055" y="267" text-anchor="middle">agent · planner</text>
+    </g>
+  </g>
+
+  <!-- daemon layer -->
+  <g font-family="'Space Mono', monospace" font-size="18" fill="#F4F1E8">
+    <text x="90" y="356" font-size="14" letter-spacing="3" fill="#8D887B">ENGINE DAEMON · UNIX SOCKET (MODE 0600)</text>
+    <text x="1180" y="356" text-anchor="end" font-size="14" letter-spacing="3" fill="#8D887B">ONE PROCESS · ONE IMAGE</text>
+    <rect x="90" y="372" width="1090" height="150" rx="6" fill="#23211B" stroke="#575245" stroke-width="1.5"/>
+    <g>
+      <rect x="112" y="396" width="230" height="48" rx="3" fill="#23211B" stroke="#575245"/><text x="227" y="426" text-anchor="middle" font-size="16">Mind Image store</text>
+      <rect x="358" y="396" width="230" height="48" rx="3" fill="#23211B" stroke="#575245"/><text x="473" y="426" text-anchor="middle" font-size="16">methods · routing</text>
+      <rect x="604" y="396" width="230" height="48" rx="3" fill="#23211B" stroke="#575245"/><text x="719" y="426" text-anchor="middle" font-size="16">memory branches</text>
+      <rect x="850" y="396" width="308" height="48" rx="3" fill="#23211B" stroke="#575245"/><text x="1004" y="426" text-anchor="middle" font-size="16">residency · VRAM budget</text>
+      <rect x="112" y="456" width="360" height="44" rx="3" fill="#23211B" stroke="#575245"/><text x="292" y="484" text-anchor="middle" font-size="16">environment session · senses</text>
+      <rect x="488" y="456" width="360" height="44" rx="3" fill="#23211B" stroke="#575245"/><text x="668" y="484" text-anchor="middle" font-size="16">KV context (optional feature)</text>
+      <rect x="864" y="456" width="294" height="44" rx="3" fill="#23211B" stroke="#575245"/><text x="1011" y="484" text-anchor="middle" font-size="16">JSON lines protocol</text>
+    </g>
+  </g>
+
+  <!-- substrates -->
+  <g font-family="'Space Mono', monospace" font-size="18" fill="#F4F1E8">
+    <text x="90" y="576" font-size="14" letter-spacing="3" fill="#8D887B">SUBSTRATES</text>
+    <rect x="90" y="592" width="340" height="110" rx="4" fill="#23211B" stroke="#575245"/>
+    <text x="110" y="632" font-size="19">llama.cpp / ggml</text>
+    <text x="110" y="660" font-size="14" fill="#B9B3A5">C++ · CPU / CUDA / Vulkan</text>
+    <text x="110" y="684" font-size="14" fill="#B9B3A5">GGUF organs · KV state</text>
+
+    <rect x="456" y="592" width="340" height="110" rx="4" fill="#23211B" stroke="#575245"/>
+    <text x="476" y="632" font-size="19">MiniGrid bridge</text>
+    <text x="476" y="660" font-size="14" fill="#B9B3A5">Python 3.12 child process</text>
+    <text x="476" y="684" font-size="14" fill="#B9B3A5">line protocol · spatial memory</text>
+
+    <rect x="822" y="592" width="336" height="110" rx="4" fill="#23211B" stroke="#575245"/>
+    <text x="842" y="632" font-size="19">SSD · reports</text>
+    <text x="842" y="660" font-size="14" fill="#B9B3A5">mind.anax · objects · refs</text>
+    <text x="842" y="684" font-size="14" fill="#B9B3A5">protocol.txt next to every run</text>
+  </g>
+
+  <!-- installer strip -->
+  <g font-family="'Space Mono', monospace" font-size="18" fill="#F4F1E8">
+    <rect x="90" y="740" width="1068" height="64" rx="4" fill="#1E2B25" stroke="#8FC3AE" stroke-width="1.5"/>
+    <text x="114" y="779">install.sh · cargo · completions · doctor</text>
+    <text x="1000" y="779" text-anchor="end" font-size="14" fill="#B7D8C9">NO SUDO · NO SYSTEM CHANGES</text>
+  </g>
+
+  <!-- arrows: interface to daemon -->
+  <g stroke="#B9B3A5" stroke-width="2" fill="none">
+    <line x1="635" y1="292" x2="635" y2="368"/>
+    <path d="M 630 360 L 635 370 L 640 360" fill="#B9B3A5" stroke="none"/>
+    <line x1="635" y1="522" x2="635" y2="588"/>
+    <path d="M 630 580 L 635 590 L 640 580" fill="#B9B3A5" stroke="none"/>
+  </g>
+
+  <text x="1510" y="856" text-anchor="end" font-family="'Space Mono', monospace" font-size="14" letter-spacing="2" fill="#8D887B">ONE USER · ONE MACHINE · NO NETWORK LISTENER</text>
+  <text x="90" y="856" font-family="'Space Mono', monospace" font-size="14" letter-spacing="2" fill="#8D887B">ANAX 0.3.0</text>
+</svg>

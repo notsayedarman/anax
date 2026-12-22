@@ -20,6 +20,7 @@
 [![Clippy: clean](https://img.shields.io/badge/clippy-clean-2D5A4C)](CONTRIBUTING.md)
 [![Tests: cargo test](https://img.shields.io/badge/tests-cargo%20test-56534A)](CONTRIBUTING.md)
 [![Security policy](https://img.shields.io/badge/security-policy-7A5318)](SECURITY.md)
+[![Coverage: 68% lines](https://img.shields.io/badge/coverage-68.24%25%20lines-2D5A4C)](docs/REPRODUCIBILITY.md)
 
 [Overview](#what-is-anax) · [Install](docs/INSTALL.md) · [Docs](docs/index.md) · [Architecture](docs/ARCHITECTURE.md) · [Benchmarks](docs/BENCHMARKS.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [License](#license)
 
@@ -112,7 +113,10 @@ $ anax completions bash           completion script
 
 ### Architecture
 
-![Anax architecture: interface, engine daemon, substrates](branding/architecture.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="branding/architecture-dark.png" />
+  <img src="branding/architecture.png" alt="Anax architecture: interface, engine daemon, substrates" />
+</picture>
 
 <details><summary>Text version</summary>
 

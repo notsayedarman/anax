@@ -54,6 +54,9 @@ stand for the adopted method among stored ones.
 | Lockup (mark + wordmark) | `branding/logo.svg` |
 | README banner | `branding/banner.svg` (PNG render: `branding/banner.png`) |
 | Application icon | `branding/mark-512.png`, `branding/mark-128.png` |
+| README banner, dark | `branding/banner-dark.svg` (PNG: `banner-dark.png`) |
+| Architecture diagram | `branding/architecture.svg` (dark: `architecture-dark.png`) |
+| Feature icons | `branding/icons/*.svg` (sheet: `branding/icons.png`) |
 
 Clear space: at least the height of the crossbar tile on every side. Minimum size: 24 px
 (the tiles then merge and the A alone reads). Never stretch, rotate, outline, or recolor the
