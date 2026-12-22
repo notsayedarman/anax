@@ -54,6 +54,26 @@ install -m 0755 target/release/anax ~/.local/bin/anax
 anax init
 ```
 
+## Guided setup
+
+`anax install` shows an installation screen with the detected hardware (OS, CPU, RAM,
+GPU), recommends catalog models that fit it, lets you customize the selection and the model
+directory, writes the configuration, and downloads the chosen files only after you confirm.
+Flags: `--yes` (no prompts), `--models` (download in `--yes` mode), `--no-models`,
+`--dry-run`, `--model-dir DIR`.
+
+## Models from Hugging Face
+
+```bash
+anax model recommend                              # catalog rows that fit this machine
+anax model search granite                         # GGUF repositories, live from the HF API
+anax model pull ibm-granite/granite-4.0-h-1b-GGUF --file granite-4.0-h-1b-Q4_K_M.gguf
+anax model pull ggml-org/SmolVLM-256M-Instruct-GGUF --dry-run   # print URL and destination
+```
+
+Downloads go to the configured model directory. Set `HF_TOKEN` for gated repositories; it
+is passed to curl on stdin, never in the command line or on disk.
+
 ## Shell completion
 
 ```bash

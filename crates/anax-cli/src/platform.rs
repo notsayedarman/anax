@@ -113,7 +113,10 @@ pub fn ram_gib() -> Option<f64> {
     }
     #[cfg(target_os = "macos")]
     {
-        let out = Command::new("sysctl").args(["-n", "hw.memsize"]).output().ok()?;
+        let out = Command::new("sysctl")
+            .args(["-n", "hw.memsize"])
+            .output()
+            .ok()?;
         let bytes: f64 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
         Some(bytes / 1024.0 / 1024.0 / 1024.0)
     }

@@ -89,6 +89,8 @@ struct InitArgs {
 enum Command {
     /// Create the config and state directories with their default config.
     Init(InitArgs),
+    /// Guided installation: hardware screen, model choice, configuration.
+    Install(Legacy),
     /// Start the engine daemon (alias of `engine start`).
     Start(EngineFlags),
     /// Stop the engine daemon (alias of `engine stop`).
@@ -457,6 +459,20 @@ enum ModelCmd {
     Test { path: String },
     /// Run the frozen JEPA encoder on a pseudo-image.
     Jepa(Legacy),
+    /// Search Hugging Face for GGUF repositories.
+    Search { query: String },
+    /// Download a GGUF file from a Hugging Face repository.
+    Pull {
+        repo: String,
+        /// File inside the repository (default: the only GGUF, else required).
+        #[arg(long)]
+        file: Option<String>,
+        /// Print the resolved URL and destination only.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Recommend catalog models for this machine's hardware.
+    Recommend,
 }
 
 #[derive(Subcommand, Debug)]
@@ -536,6 +552,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
 
     match cli.command {
         Command::Init(args) => init(args),
+        Command::Install(args) => commands::install::install(&args.args),
         Command::Start(flags) => commands::engine::start(engine_flags(&flags)?),
         Command::Stop(flags) => commands::engine::stop(&socket_only(&flags)),
         Command::Restart(flags) => commands::engine::restart(engine_flags(&flags)?),
@@ -588,6 +605,18 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                 commands::model::jepa_cmd(&args.args);
                 Ok(())
             }
+            ModelCmd::Search { query } => commands::models::search(&query, json),
+            ModelCmd::Pull {
+                repo,
+                file,
+                dry_run,
+            } => {
+                let dir = config::Config::load().model_dir;
+                commands::models::pull(&repo, file.as_deref(), &dir, dry_run)
+                    .map_err(anyhow::Error::msg)?;
+                Ok(())
+            }
+            ModelCmd::Recommend => commands::models::recommend_cmd(json),
         },
         Command::Image { cmd } => {
             let mut args: Vec<String> = Vec::new();

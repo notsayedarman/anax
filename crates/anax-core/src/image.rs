@@ -817,7 +817,11 @@ impl MindImage {
     /// policy, then one rename over the path. The path always names a complete
     /// image: a crash leaves either the old or the new version there.
     pub fn save_atomic(&self, path: &Path) -> io::Result<()> {
-        let tmp = path.with_extension(format!("{}.tmp.{}", image_extension(path), std::process::id()));
+        let tmp = path.with_extension(format!(
+            "{}.tmp.{}",
+            image_extension(path),
+            std::process::id()
+        ));
         let bytes = self.encode().map_err(io::Error::other)?;
         {
             let mut f = std::fs::File::create(&tmp)?;
