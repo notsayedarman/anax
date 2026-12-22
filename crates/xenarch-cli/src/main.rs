@@ -25,7 +25,7 @@ mod runtime_cmd;
 mod sense_cmd;
 
 use clap::{Args, Parser, Subcommand};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use xenarch_core::json::Json;
 
@@ -923,7 +923,7 @@ fn j_num(n: f64) -> Json {
 /// process. A command that exits or panics cannot take the shell down, and
 /// daemon state persists across lines because the engine owns it.
 fn shell(json: bool, quiet: bool, verbose: bool) -> anyhow::Result<()> {
-    use std::io::Write;
+    use std::io::Write as _;
     let exe = std::env::current_exe()?;
     let mut prefix: Vec<&str> = Vec::new();
     if json {
@@ -938,6 +938,9 @@ fn shell(json: bool, quiet: bool, verbose: bool) -> anyhow::Result<()> {
     if !quiet {
         println!("XenArchy shell. `help` lists commands, `exit` leaves.");
     }
+    if std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+        return shell_interactive(&exe, &prefix, quiet);
+    }
     let stdin = std::io::stdin();
     loop {
         print!("xenarch> ");
@@ -946,25 +949,62 @@ fn shell(json: bool, quiet: bool, verbose: bool) -> anyhow::Result<()> {
         if stdin.read_line(&mut line)? == 0 {
             break;
         }
-        let tokens = shell_tokens(&line);
-        if tokens.is_empty() {
-            continue;
-        }
-        if tokens.len() == 1 && matches!(tokens[0].as_str(), "exit" | "quit") {
+        if !shell_line(&exe, &prefix, &line)? {
             break;
         }
-        if tokens[0] == "shell" {
-            eprintln!("already in a shell");
-            continue;
-        }
-        let status = std::process::Command::new(&exe)
-            .args(&prefix)
-            .args(&tokens)
-            .status()?;
-        if !status.success() {
-            eprintln!("[exit {}]", status.code().unwrap_or(-1));
+    }
+    Ok(())
+}
+
+/// One shell line: run it as its own `xenarch` process. Returns false to exit.
+fn shell_line(exe: &Path, prefix: &[&str], line: &str) -> anyhow::Result<bool> {
+    let tokens = shell_tokens(line);
+    if tokens.is_empty() {
+        return Ok(true);
+    }
+    if tokens.len() == 1 && matches!(tokens[0].as_str(), "exit" | "quit") {
+        return Ok(false);
+    }
+    if tokens[0] == "shell" {
+        eprintln!("already in a shell");
+        return Ok(true);
+    }
+    let status = std::process::Command::new(exe)
+        .args(prefix)
+        .args(&tokens)
+        .status()?;
+    if !status.success() {
+        eprintln!("[exit {}]", status.code().unwrap_or(-1));
+    }
+    Ok(true)
+}
+
+/// Interactive shell: rustyline gives line editing and persistent history.
+fn shell_interactive(exe: &Path, prefix: &[&str], quiet: bool) -> anyhow::Result<()> {
+    use rustyline::error::ReadlineError;
+    let history = config::data_dir().join("shell_history.txt");
+    if let Some(parent) = history.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut editor = rustyline::DefaultEditor::new()?;
+    let _ = editor.load_history(&history);
+    if !quiet {
+        println!("Line editing on. History: {}", history.display());
+    }
+    loop {
+        match editor.readline("xenarch> ") {
+            Ok(line) => {
+                let _ = editor.add_history_entry(line.as_str());
+                if !shell_line(exe, prefix, &line)? {
+                    break;
+                }
+            }
+            Err(ReadlineError::Interrupted) => continue,
+            Err(ReadlineError::Eof) => break,
+            Err(e) => return Err(e.into()),
         }
     }
+    let _ = editor.save_history(&history);
     Ok(())
 }
 

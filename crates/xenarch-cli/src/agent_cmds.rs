@@ -414,10 +414,16 @@ fn walk(
 
 // ------------------------------------------------------------------ model
 
-/// One chat completion against an OpenAI-compatible endpoint, non-streaming.
-/// curl is the HTTP client (the project's existing pattern for the LLM path):
-/// the bearer key travels through curl's stdin config, never argv or disk.
-fn complete(config: &Config, messages: &[Json]) -> Result<Json> {
+/// One streamed chat completion against an OpenAI-compatible endpoint.
+/// `on_delta` receives assistant text as it arrives; tool-call fragments are
+/// accumulated across chunks. curl is the HTTP client (the project's existing
+/// pattern): the bearer key travels through curl's stdin config, never argv or
+/// disk, and the request body goes through a private temp file.
+fn complete_streaming(
+    config: &Config,
+    messages: &[Json],
+    on_delta: &mut dyn FnMut(&str),
+) -> Result<Json> {
     let url = format!(
         "{}/chat/completions",
         config.agent_base_url.trim_end_matches('/')
@@ -427,6 +433,7 @@ fn complete(config: &Config, messages: &[Json]) -> Result<Json> {
         ("messages", Json::Arr(messages.to_vec())),
         ("tools", Json::Arr(tool_defs())),
         ("temperature", Json::Num(0.0)),
+        ("stream", Json::Bool(true)),
     ]);
     let body_path = std::env::temp_dir().join(format!(
         "xenarch-agent-body-{}-{}.json",
@@ -445,6 +452,7 @@ fn complete(config: &Config, messages: &[Json]) -> Result<Json> {
     let mut child = Command::new("curl")
         .args([
             "-s",
+            "-N",
             "-m",
             "180",
             &url,
@@ -465,25 +473,116 @@ fn complete(config: &Config, messages: &[Json]) -> Result<Json> {
             let _ = stdin.write_all(crate::feed_cmd::curl_config_header(&key).as_bytes());
         }
     }
-    let output = child.wait_with_output()?;
-    let _ = std::fs::remove_file(&body_path);
-    let text = String::from_utf8_lossy(&output.stdout).to_string();
-    let reply = Json::parse(text.trim()).map_err(|e| {
-        anyhow!(
-            "provider reply is not JSON ({e}): {}",
-            clip(&text, 300)
-        )
-    })?;
-    if let Some(error) = reply.get("error") {
-        bail!("provider error: {error}");
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| anyhow!("curl gave no stdout"))?;
+    let mut reader = std::io::BufReader::new(stdout);
+    let mut line = String::new();
+    let mut content = String::new();
+    // index -> (id, name, arguments); fragments concatenate in arrival order.
+    let mut calls: BTreeMap<usize, (String, String, String)> = BTreeMap::new();
+    loop {
+        line.clear();
+        if std::io::BufRead::read_line(&mut reader, &mut line)? == 0 {
+            break;
+        }
+        let trimmed = line.trim();
+        let Some(data) = trimmed.strip_prefix("data:") else {
+            continue;
+        };
+        let data = data.trim();
+        if data.is_empty() {
+            continue;
+        }
+        if data == "[DONE]" {
+            break;
+        }
+        let Ok(chunk) = Json::parse(data) else {
+            continue;
+        };
+        if let Some(error) = chunk.get("error") {
+            let _ = std::fs::remove_file(&body_path);
+            bail!("provider error: {error}");
+        }
+        let Some(delta) = chunk
+            .get("choices")
+            .and_then(Json::as_array)
+            .and_then(|choices| choices.first())
+            .and_then(|choice| choice.get("delta"))
+        else {
+            continue;
+        };
+        if let Some(text) = delta.get("content").and_then(Json::as_str) {
+            content.push_str(text);
+            on_delta(text);
+        }
+        if let Some(tool_calls) = delta.get("tool_calls").and_then(Json::as_array) {
+            for call in tool_calls {
+                let index = call.get("index").and_then(Json::as_f64).unwrap_or(0.0) as usize;
+                let entry = calls
+                    .entry(index)
+                    .or_insert((String::new(), String::new(), String::new()));
+                if let Some(id) = call.get("id").and_then(Json::as_str) {
+                    entry.0 = id.to_string();
+                }
+                if let Some(function) = call.get("function") {
+                    if let Some(name) = function.get("name").and_then(Json::as_str) {
+                        entry.1.push_str(name);
+                    }
+                    if let Some(fragment) = function.get("arguments").and_then(Json::as_str) {
+                        entry.2.push_str(fragment);
+                    }
+                }
+            }
+        }
     }
-    reply
-        .get("choices")
-        .and_then(Json::as_array)
-        .and_then(|choices| choices.first())
-        .and_then(|choice| choice.get("message"))
-        .cloned()
-        .ok_or_else(|| anyhow!("provider reply has no choices[0].message"))
+    let status = child.wait()?;
+    let _ = std::fs::remove_file(&body_path);
+    if !status.success() {
+        bail!("curl exited {:?}", status.code());
+    }
+    let mut message = BTreeMap::new();
+    message.insert("role".to_string(), Json::Str("assistant".into()));
+    message.insert(
+        "content".to_string(),
+        if content.is_empty() {
+            Json::Null
+        } else {
+            Json::Str(content)
+        },
+    );
+    if !calls.is_empty() {
+        message.insert(
+            "tool_calls".to_string(),
+            Json::Arr(
+                calls
+                    .into_iter()
+                    .map(|(index, (id, name, arguments))| {
+                        obj(vec![
+                            (
+                                "id",
+                                Json::Str(if id.is_empty() {
+                                    format!("call_{index}")
+                                } else {
+                                    id
+                                }),
+                            ),
+                            ("type", Json::Str("function".into())),
+                            (
+                                "function",
+                                obj(vec![
+                                    ("name", Json::Str(name)),
+                                    ("arguments", Json::Str(arguments)),
+                                ]),
+                            ),
+                        ])
+                    })
+                    .collect(),
+            ),
+        );
+    }
+    Ok(Json::Obj(message))
 }
 
 // ---------------------------------------------------------------- commands
@@ -535,7 +634,15 @@ pub fn chat(args: &[String]) -> Result<()> {
         messages.push(user.clone());
         append_message(&dir, &session, &user)?;
         for _ in 0..max_steps {
-            let reply = complete(&config, messages)?;
+            let mut printed = false;
+            let reply = complete_streaming(&config, messages, &mut |delta| {
+                print!("{delta}");
+                let _ = std::io::stdout().flush();
+                printed = true;
+            })?;
+            if printed {
+                println!();
+            }
             messages.push(reply.clone());
             append_message(&dir, &session, &reply)?;
             if let Some(content) = reply.get("content").and_then(Json::as_str)
@@ -741,12 +848,11 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    #[test]
-    fn complete_parses_a_provider_reply() {
+    fn fake_provider(chunks: Vec<&'static str>) -> (String, std::thread::JoinHandle<()>) {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let addr = listener.local_addr().unwrap();
-        let server = std::thread::spawn(move || {
+        let handle = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             stream
                 .set_read_timeout(Some(std::time::Duration::from_secs(10)))
@@ -755,21 +861,68 @@ mod tests {
             let n = stream.read(&mut buf).unwrap();
             let request = String::from_utf8_lossy(&buf[..n]).to_string();
             assert!(request.contains("POST /v1/chat/completions"), "{request}");
-            let body = r#"{"choices":[{"message":{"role":"assistant","content":"hello"}}]}"#;
+            let mut body = String::new();
+            for chunk in chunks {
+                body.push_str(&format!("data: {chunk}\n\n"));
+            }
+            body.push_str("data: [DONE]\n\n");
             let response = format!(
-                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
                 body.len(),
                 body
             );
             stream.write_all(response.as_bytes()).unwrap();
         });
-        let config = Config {
-            agent_base_url: format!("http://{addr}/v1"),
+        (format!("http://{addr}/v1"), handle)
+    }
+
+    fn config_for(url: String) -> Config {
+        Config {
+            agent_base_url: url,
             agent_api_key_env: "XENARCH_TEST_UNSET_KEY".into(),
             ..Config::default()
-        };
-        let reply = complete(&config, &[msg("user", "hi")]).unwrap();
+        }
+    }
+
+    #[test]
+    fn streams_content_deltas() {
+        let (url, server) = fake_provider(vec![
+            r#"{"choices":[{"delta":{"content":"hel"}}]}"#,
+            r#"{"choices":[{"delta":{"content":"lo"}}]}"#,
+        ]);
+        let config = config_for(url);
+        let mut seen = String::new();
+        let reply = complete_streaming(&config, &[msg("user", "hi")], &mut |delta| {
+            seen.push_str(delta)
+        })
+        .unwrap();
+        assert_eq!(seen, "hello", "deltas arrive as they stream");
         assert_eq!(reply.get("content").and_then(Json::as_str), Some("hello"));
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn accumulates_tool_call_fragments() {
+        let (url, server) = fake_provider(vec![
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"runtime_call","arguments":"{\"method\":\"GET\","}}]}}]}"#,
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"path\":\"/api/health\"}"}}]}}]}"#,
+        ]);
+        let config = config_for(url);
+        let reply = complete_streaming(&config, &[msg("user", "go")], &mut |_| {}).unwrap();
+        let calls = reply.get("tool_calls").and_then(Json::as_array).unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].get("id").and_then(Json::as_str), Some("call_1"));
+        assert_eq!(
+            calls[0].get("function").and_then(|f| f.get("name")).and_then(Json::as_str),
+            Some("runtime_call")
+        );
+        let arguments = calls[0]
+            .get("function")
+            .and_then(|f| f.get("arguments"))
+            .and_then(Json::as_str)
+            .unwrap();
+        let parsed = Json::parse(arguments).unwrap();
+        assert_eq!(parsed.get("path").and_then(Json::as_str), Some("/api/health"));
         server.join().unwrap();
     }
 

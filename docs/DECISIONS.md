@@ -220,3 +220,13 @@ journal), M3 (thresholds) and M5 (JEPA).
   A live text sense measured ~1.8 GiB peak RSS and 0 MiB VRAM on the CPU runner.
 - Still open: the daemon does not own the KV allocations of external model processes, so
   the residency table tracks what the daemon measures or is told, not every byte on the GPU.
+
+## D21 - Streaming agent output and an editable shell (2026-12-22)
+
+- The agent parses the provider's SSE stream (`data:` chunks) and prints assistant
+  deltas as they arrive; tool-call id/name/argument fragments are accumulated across
+  chunks into one assistant message. Non-streaming is gone; a reply with no content and
+  no tool calls is still a complete (empty) turn.
+- `xenarch shell` uses rustyline when stdin is a terminal: line editing and persistent
+  history at `<data dir>/shell_history.txt`. Piped input keeps the plain loop, and each
+  line still runs as its own `xenarch` process.
