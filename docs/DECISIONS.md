@@ -230,3 +230,18 @@ journal), M3 (thresholds) and M5 (JEPA).
 - `xenarch shell` uses rustyline when stdin is a terminal: line editing and persistent
   history at `<data dir>/shell_history.txt`. Piped input keeps the plain loop, and each
   line still runs as its own `xenarch` process.
+
+## D22 - Signed Mind Images (2026-12-22)
+
+- Format 3 adds an optional Ed25519 signature over a domain-separated message: the
+  BLAKE3 digest of the content before the signature field plus the ledger head hash.
+  The public key is stored beside the signature; the whole image keeps its BLAKE3 checksum.
+- Formats 1 and 2 remain readable (unsigned). Any mutation of a `MindImage` drops its
+  signature (`add_facet`, `append_ledger`), and a stored signature that does not match its
+  own key and content is rejected on load.
+- Keys: `xenarch image keygen` writes `mind.key` (hex seed, mode 0600) and `mind.pub`;
+  `xenarch image sign` signs in place. Trust is explicit: `--pubkey`, or the
+  `trusted_pubkey` config key. When a trusted key is configured, the daemon refuses to
+  open an unsigned or differently signed image.
+- `ed25519-dalek` is the second engine dependency (with `blake3`), justified by the same
+  rule: no hand-written cryptography. The repository stays single-user and local.

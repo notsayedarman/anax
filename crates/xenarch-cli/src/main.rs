@@ -440,7 +440,28 @@ enum ImageCmd {
         text: bool,
     },
     /// Reload and compare identity and routing.
-    Verify { path: String },
+    Verify {
+        path: String,
+        /// Trusted public key as hex or a file (default: config trusted_pubkey).
+        #[arg(long)]
+        pubkey: Option<String>,
+    },
+    /// Generate an Ed25519 key pair (mind.key, mind.pub).
+    Keygen {
+        /// Directory for the keys (default: <config>/keys).
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Replace an existing key.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Sign an image with an Ed25519 key.
+    Sign {
+        path: String,
+        /// Secret key file (default: <config>/keys/mind.key).
+        #[arg(long)]
+        key: Option<PathBuf>,
+    },
 }
 
 fn engine_flags(flags: &EngineFlags) -> anyhow::Result<daemon_state::EngineConfig> {
@@ -545,9 +566,21 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                         args.push("--text".into());
                     }
                 }
-                ImageCmd::Verify { path } => {
+                ImageCmd::Verify { path, pubkey } => {
                     args.push("verify".into());
                     args.push(path);
+                    if let Some(key) = pubkey {
+                        args.push("--pubkey".into());
+                        args.push(key);
+                    }
+                }
+                ImageCmd::Keygen { out, force } => {
+                    image_cmds::keygen(out.as_deref(), force);
+                    return Ok(());
+                }
+                ImageCmd::Sign { path, key } => {
+                    image_cmds::sign_cmd(&path, key.as_deref());
+                    return Ok(());
                 }
             }
             image_cmds::image(&args);

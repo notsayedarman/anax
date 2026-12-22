@@ -68,6 +68,8 @@ pub struct Config {
     pub agent_base_url: String,
     pub agent_model: String,
     pub agent_api_key_env: String,
+    /// Hex Ed25519 public key an opened image must be signed by.
+    pub trusted_pubkey: String,
 }
 
 impl Default for Config {
@@ -82,6 +84,7 @@ impl Default for Config {
             agent_base_url: "http://127.0.0.1:8081/v1".into(),
             agent_model: "granite-4.0-h-1b".into(),
             agent_api_key_env: "MOSAIC_API_KEY".into(),
+            trusted_pubkey: String::new(),
         }
     }
 }
@@ -101,7 +104,7 @@ fn detected_vram_mib() -> Option<u32> {
         .ok()
 }
 
-const KEYS: [&str; 8] = [
+const KEYS: [&str; 9] = [
     "workspace",
     "socket",
     "vram_mib",
@@ -110,6 +113,7 @@ const KEYS: [&str; 8] = [
     "agent_base_url",
     "agent_model",
     "agent_api_key_env",
+    "trusted_pubkey",
 ];
 
 impl Config {
@@ -147,6 +151,7 @@ impl Config {
                 ("agent_base_url", self.agent_base_url.clone()),
                 ("agent_model", self.agent_model.clone()),
                 ("agent_api_key_env", self.agent_api_key_env.clone()),
+                ("trusted_pubkey", self.trusted_pubkey.clone()),
             ]
             .into_iter()
             .map(|(k, v)| (k.to_string(), Json::Str(v)))
@@ -164,6 +169,7 @@ impl Config {
             "agent_base_url" => Some(self.agent_base_url.clone()),
             "agent_model" => Some(self.agent_model.clone()),
             "agent_api_key_env" => Some(self.agent_api_key_env.clone()),
+            "trusted_pubkey" => Some(self.trusted_pubkey.clone()),
             _ => None,
         }
     }
@@ -180,6 +186,7 @@ impl Config {
             "agent_base_url" => self.agent_base_url = value.to_string(),
             "agent_model" => self.agent_model = value.to_string(),
             "agent_api_key_env" => self.agent_api_key_env = value.to_string(),
+            "trusted_pubkey" => self.trusted_pubkey = value.to_string(),
             other => return Err(format!("unknown key {other}; known: {}", KEYS.join(", "))),
         }
         Ok(())
@@ -197,6 +204,8 @@ impl Config {
             vram_mib: self.vram_mib,
             reserve_mib: self.reserve_mib,
             socket: self.socket.clone(),
+            // Lenient here; `engine_cmd::resolve` rejects a malformed key.
+            trusted_pubkey: xenarch_core::image::hash_from_hex(&self.trusted_pubkey),
         }
     }
 }

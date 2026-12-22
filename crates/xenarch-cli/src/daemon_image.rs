@@ -264,12 +264,42 @@ fn identity_json(image: &MindImage) -> Json {
     ])
 }
 
+/// Signature state, checked against the trusted key when one is configured.
+fn signature_json(image: &MindImage, trusted: Option<&[u8; 32]>) -> Json {
+    use xenarch_core::image::{SignatureStatus, hex};
+    match image.verify_signature(trusted) {
+        SignatureStatus::Unsigned => obj(vec![("state", Json::Str("unsigned".into()))]),
+        SignatureStatus::Signed { public_key } => obj(vec![
+            ("state", Json::Str("signed".into())),
+            ("publicKey", Json::Str(hex(&public_key))),
+        ]),
+        SignatureStatus::Trusted { public_key } => obj(vec![
+            ("state", Json::Str("trusted".into())),
+            ("publicKey", Json::Str(hex(&public_key))),
+        ]),
+        SignatureStatus::Untrusted { public_key, trusted } => obj(vec![
+            ("state", Json::Str("untrusted".into())),
+            ("publicKey", Json::Str(hex(&public_key))),
+            ("trusted", Json::Str(hex(&trusted))),
+        ]),
+        SignatureStatus::Invalid { public_key } => obj(vec![
+            ("state", Json::Str("invalid".into())),
+            ("publicKey", Json::Str(hex(&public_key))),
+        ]),
+    }
+}
+
 /// `POST /api/image/open {path}`
 pub fn open(app: &App, body: &Json) -> Result<Json, ApiError> {
     let raw = body_str(body, "path")?;
     let path = workspace_path(&app.config.workspace, raw)?;
     let image = journal::open_durable(&path)
         .map_err(|e| ApiError::bad_request(format!("open {}: {e}", path.display())))?;
+    if let Some(trusted) = app.config.trusted_pubkey {
+        image.require_trusted(&trusted).map_err(|e| {
+            ApiError::bad_request(format!("open {}: {e}", path.display()))
+        })?;
+    }
     {
         let mut state = app.state();
         state.image_path = Some(path.clone());
@@ -395,6 +425,7 @@ pub fn image_json(app: &App) -> Result<Json, ApiError> {
         ("compartments", compartment_json(&image)),
         ("ledger", ledger_json(&image)),
         ("claims", claims_json(&image)),
+        ("signature", signature_json(&image, app.config.trusted_pubkey.as_ref())),
         ("path", Json::Str(app.state().image_path.as_ref().map(|p| p.display().to_string()).unwrap_or_default())),
     ]))
 }

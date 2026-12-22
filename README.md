@@ -45,6 +45,12 @@ xenarch image init /tmp/mind.mosaic
 xenarch image show /tmp/mind.mosaic
 xenarch image verify /tmp/mind.mosaic
 
+# Signed integrity: generate a key, sign, and verify against the trusted key.
+xenarch image keygen                       # <config>/keys/mind.key, mind.pub
+xenarch image sign /tmp/mind.mosaic
+xenarch image verify /tmp/mind.mosaic --pubkey "$(cat ~/.config/xenarchy/keys/mind.pub)"
+xenarch config set trusted_pubkey "$(cat ~/.config/xenarchy/keys/mind.pub)"  # engine open enforces it
+
 # Assimilate a CSV (last column is the output) into the image, then answer.
 xenarch assimilate --dataset rows.csv --image /tmp/mind.mosaic
 xenarch ask --image /tmp/mind.mosaic --inputs 3,4

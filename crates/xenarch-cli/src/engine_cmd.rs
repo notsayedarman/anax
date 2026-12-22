@@ -19,11 +19,22 @@ pub fn resolve(
     reserve_mib: Option<u32>,
 ) -> Result<EngineConfig> {
     let config = config::Config::load();
+    let trusted_pubkey = if config.trusted_pubkey.trim().is_empty() {
+        None
+    } else {
+        Some(xenarch_core::image::hash_from_hex(&config.trusted_pubkey).ok_or_else(|| {
+            anyhow::anyhow!(
+                "trusted_pubkey must be 64 hex characters: {}",
+                config.trusted_pubkey
+            )
+        })?)
+    };
     let engine = EngineConfig {
         workspace: workspace.unwrap_or(config.workspace),
         socket: socket.unwrap_or(config.socket),
         vram_mib: vram_mib.unwrap_or(config.vram_mib),
         reserve_mib: reserve_mib.unwrap_or(config.reserve_mib),
+        trusted_pubkey,
     };
     if engine.reserve_mib >= engine.vram_mib {
         bail!(

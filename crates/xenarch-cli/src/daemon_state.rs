@@ -12,6 +12,8 @@ pub struct EngineConfig {
     pub vram_mib: u32,
     pub reserve_mib: u32,
     pub socket: PathBuf,
+    /// When set, an opened image must carry a valid signature by this key.
+    pub trusted_pubkey: Option<[u8; 32]>,
 }
 
 impl EngineConfig {
@@ -38,6 +40,7 @@ impl EngineConfig {
             vram_mib: 2048,
             reserve_mib: 64,
             socket: PathBuf::from("/tmp/xenarch-test.sock"),
+            trusted_pubkey: None,
         }
     }
 }

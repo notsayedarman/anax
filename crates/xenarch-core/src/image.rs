@@ -1,10 +1,10 @@
 //! Mind Image (`.mosaic`): identity, compartments of facets, policy, ledger.
 //!
-//! Binary layout, format 2 (little endian):
+//! Binary layout, format 3 (little endian):
 //!
 //! ```text
 //! magic     8 bytes  b"MOSAIC1\0"
-//! version   u32      format version (2)
+//! version   u32      format version (3)
 //! identity  str mind_id, u64 identity_version
 //! policy    u32 keep_old_images
 //! compart.  u32 count, then per compartment:
@@ -12,16 +12,18 @@
 //!               u64 id, u8 kind, str name, str content, u8 verified
 //! ledger    u32 count, then per record:
 //!             u64 seq, str op, str detail, 32-byte prev_hash, 32-byte hash
+//! signed    u8 present; if 1: 32-byte Ed25519 public key, 64-byte signature
 //! checksum  32 bytes BLAKE3 over all preceding bytes
 //! ```
 //!
-//! Format 1 (FNV-1a checksum, u64 ledger hashes) is still read: it is verified
-//! with its original algorithm, then upgraded in memory to a BLAKE3 chain, so
-//! the next save writes format 2. The `.mosaic` name and `MOSAIC1` magic stay
-//! for compatibility.
+//! The signature covers a domain-separated message: the BLAKE3 digest of the
+//! content before the signature field, plus the ledger head hash. Formats 1
+//! and 2 are still read (unsigned); format 1 is verified with its original
+//! FNV chain and upgraded in memory. The `.mosaic` name and `MOSAIC1` magic
+//! stay for compatibility.
 //!
 //! Every length is bounded on read. The image is a model file: it is
-//! checksummed, versioned and reloadable.
+//! checksummed, versioned, signed when configured, and reloadable.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -29,12 +31,17 @@ use std::io::{self, Write};
 use std::path::Path;
 
 const MAGIC: &[u8; 8] = b"MOSAIC1\0";
-const FORMAT_VERSION: u32 = 2;
+const FORMAT_VERSION: u32 = 3;
+const UNSIGNED_FORMAT_VERSION: u32 = 2;
 const LEGACY_FORMAT_VERSION: u32 = 1;
 const HASH_BYTES: usize = 32;
 const LEGACY_CHECKSUM_BYTES: usize = 8;
 const MAX_STRING: u32 = 64 * 1024 * 1024;
 const MAX_ENTRIES: u32 = 1_000_000;
+/// Ed25519 public key and signature lengths.
+pub const PUBLIC_KEY_BYTES: usize = 32;
+pub const SIGNATURE_BYTES: usize = 64;
+const SIGN_DOMAIN: &[u8] = b"XENARCHY-IMAGE-SIGNATURE-v1";
 
 /// FNV-1a 64. Kept for the journal and KV spill's torn-write detection, which
 /// are transient layers. The Mind Image itself uses BLAKE3. Not cryptographic.
@@ -55,6 +62,19 @@ pub fn hex(hash: &Hash) -> String {
     hash.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Parse a 32-byte hash or public key from hex (either case).
+pub fn hash_from_hex(text: &str) -> Option<Hash> {
+    let text = text.trim();
+    if text.len() != HASH_BYTES * 2 {
+        return None;
+    }
+    let mut out = [0u8; HASH_BYTES];
+    for (i, byte) in out.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).ok()?;
+    }
+    Some(out)
+}
+
 /// One link of the ledger chain.
 fn hash_ledger(prev: &Hash, seq: u64, op: &str, detail: &str) -> Hash {
     let mut h = blake3::Hasher::new();
@@ -65,6 +85,28 @@ fn hash_ledger(prev: &Hash, seq: u64, op: &str, detail: &str) -> Hash {
     h.update(&(detail.len() as u32).to_le_bytes());
     h.update(detail.as_bytes());
     *h.finalize().as_bytes()
+}
+
+/// An Ed25519 signature over the image content and its ledger head.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImageSignature {
+    pub public_key: [u8; PUBLIC_KEY_BYTES],
+    pub signature: [u8; SIGNATURE_BYTES],
+}
+
+/// What a signature check established.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignatureStatus {
+    /// No signature is stored.
+    Unsigned,
+    /// Signed, and no trusted key was supplied.
+    Signed { public_key: [u8; 32] },
+    /// Signed by the trusted key, with a valid signature.
+    Trusted { public_key: [u8; 32] },
+    /// Validly signed, but by a different key than the trusted one.
+    Untrusted { public_key: [u8; 32], trusted: [u8; 32] },
+    /// The signature does not match the content or the embedded key.
+    Invalid { public_key: [u8; 32] },
 }
 
 /// Path of the i-th most recent backup image (0 is `.mosaic.old`).
@@ -146,6 +188,8 @@ pub struct MindImage {
     pub policy: Policy,
     pub compartments: BTreeMap<String, Vec<Facet>>,
     pub ledger: Vec<LedgerRecord>,
+    /// Present when the image was signed; any mutation drops it.
+    pub signature: Option<ImageSignature>,
 }
 
 #[derive(Debug)]
@@ -162,6 +206,12 @@ pub enum ImageError {
     ChecksumMismatch { expected: String, actual: String },
     LedgerBroken { seq: u64 },
     TrailingBytes,
+    /// The stored signature does not match the content.
+    BadSignature,
+    /// A trusted key is configured and the image is not validly signed by it.
+    UntrustedSignature { public_key: [u8; 32] },
+    /// A trusted key is configured and the image is unsigned.
+    UnsignedImage,
 }
 
 impl fmt::Display for ImageError {
@@ -181,6 +231,13 @@ impl fmt::Display for ImageError {
             }
             ImageError::LedgerBroken { seq } => write!(f, "ledger chain broken at seq {seq}"),
             ImageError::TrailingBytes => write!(f, "trailing bytes after image"),
+            ImageError::BadSignature => write!(f, "image signature does not match its content"),
+            ImageError::UntrustedSignature { public_key } => write!(
+                f,
+                "image is signed by {}, not by the trusted key",
+                hex(public_key)
+            ),
+            ImageError::UnsignedImage => write!(f, "image is unsigned but a trusted key is configured"),
         }
     }
 }
@@ -293,11 +350,14 @@ impl MindImage {
             policy: Policy::default(),
             compartments: BTreeMap::new(),
             ledger: Vec::new(),
+            signature: None,
         }
     }
 
     /// Add a facet under a compartment path such as `skills/math`.
     pub fn add_facet(&mut self, compartment: impl Into<String>, facet: Facet) {
+        // A signature covers an exact state; any mutation drops it.
+        self.signature = None;
         self.compartments
             .entry(compartment.into())
             .or_default()
@@ -306,6 +366,8 @@ impl MindImage {
 
     /// Append a ledger record chained to the previous one.
     pub fn append_ledger(&mut self, op: impl Into<String>, detail: impl Into<String>) {
+        // A signature covers an exact state; any mutation drops it.
+        self.signature = None;
         let seq = self.ledger.len() as u64;
         let prev_hash = self.ledger.last().map(|r| r.hash).unwrap_or([0u8; HASH_BYTES]);
         let op = op.into();
@@ -335,8 +397,14 @@ impl MindImage {
         Ok(())
     }
 
-    pub fn encode(&self) -> Result<Vec<u8>, ImageError> {
-        let mut w = Writer(Vec::new());
+    /// The last ledger hash, or zero for an empty ledger: the head a
+    /// signature binds.
+    pub fn ledger_head(&self) -> Hash {
+        self.ledger.last().map(|r| r.hash).unwrap_or([0u8; HASH_BYTES])
+    }
+
+    /// The bytes a signature covers: everything before the signature field.
+    fn write_content(&self, w: &mut Writer) -> Result<(), ImageError> {
         w.0.extend_from_slice(MAGIC);
         w.u32(FORMAT_VERSION);
         w.str(&self.identity.mind_id)?;
@@ -362,6 +430,105 @@ impl MindImage {
             w.hash(&rec.prev_hash);
             w.hash(&rec.hash);
         }
+        Ok(())
+    }
+
+    fn signature_message(content_digest: &Hash, ledger_head: &Hash) -> Vec<u8> {
+        let mut message = SIGN_DOMAIN.to_vec();
+        message.extend_from_slice(content_digest);
+        message.extend_from_slice(ledger_head);
+        message
+    }
+
+    /// Sign the current content with a 32-byte Ed25519 seed. The public key is
+    /// stored beside the signature.
+    pub fn sign(&mut self, secret: &[u8; 32]) -> Result<(), ImageError> {
+        use ed25519_dalek::Signer;
+        let signing = ed25519_dalek::SigningKey::from_bytes(secret);
+        let mut w = Writer(Vec::new());
+        self.write_content(&mut w)?;
+        let digest = *blake3::hash(&w.0).as_bytes();
+        let message = Self::signature_message(&digest, &self.ledger_head());
+        let signature = signing.sign(&message);
+        self.signature = Some(ImageSignature {
+            public_key: signing.verifying_key().to_bytes(),
+            signature: signature.to_bytes(),
+        });
+        Ok(())
+    }
+
+    /// The public key for a 32-byte secret seed.
+    pub fn verifying_key(secret: &[u8; 32]) -> [u8; PUBLIC_KEY_BYTES] {
+        ed25519_dalek::SigningKey::from_bytes(secret)
+            .verifying_key()
+            .to_bytes()
+    }
+
+    /// Check the stored signature against its own key, and against a trusted
+    /// key when one is supplied.
+    pub fn verify_signature(
+        &self,
+        trusted: Option<&[u8; PUBLIC_KEY_BYTES]>,
+    ) -> SignatureStatus {
+        let Some(sig) = &self.signature else {
+            return SignatureStatus::Unsigned;
+        };
+        let mut w = Writer(Vec::new());
+        if self.write_content(&mut w).is_err() {
+            return SignatureStatus::Invalid { public_key: sig.public_key };
+        }
+        let digest = *blake3::hash(&w.0).as_bytes();
+        let message = Self::signature_message(&digest, &self.ledger_head());
+        let Ok(key) = ed25519_dalek::VerifyingKey::from_bytes(&sig.public_key) else {
+            return SignatureStatus::Invalid { public_key: sig.public_key };
+        };
+        let signature = ed25519_dalek::Signature::from_bytes(&sig.signature);
+        if key.verify_strict(&message, &signature).is_err() {
+            return SignatureStatus::Invalid { public_key: sig.public_key };
+        }
+        match trusted {
+            Some(t) if *t == sig.public_key => SignatureStatus::Trusted {
+                public_key: sig.public_key,
+            },
+            Some(t) => SignatureStatus::Untrusted {
+                public_key: sig.public_key,
+                trusted: *t,
+            },
+            None => SignatureStatus::Signed {
+                public_key: sig.public_key,
+            },
+        }
+    }
+
+    /// Load-time policy: a configured trusted key requires a valid signature
+    /// from that key. Unsigned or differently signed images are refused.
+    pub fn require_trusted(
+        &self,
+        trusted: &[u8; PUBLIC_KEY_BYTES],
+    ) -> Result<(), ImageError> {
+        match self.verify_signature(Some(trusted)) {
+            SignatureStatus::Trusted { .. } => Ok(()),
+            SignatureStatus::Untrusted { public_key, .. }
+            | SignatureStatus::Invalid { public_key } => {
+                Err(ImageError::UntrustedSignature { public_key })
+            }
+            SignatureStatus::Unsigned | SignatureStatus::Signed { .. } => {
+                Err(ImageError::UnsignedImage)
+            }
+        }
+    }
+
+    pub fn encode(&self) -> Result<Vec<u8>, ImageError> {
+        let mut w = Writer(Vec::new());
+        self.write_content(&mut w)?;
+        match &self.signature {
+            Some(sig) => {
+                w.u8(1);
+                w.0.extend_from_slice(&sig.public_key);
+                w.0.extend_from_slice(&sig.signature);
+            }
+            None => w.u8(0),
+        }
         let checksum = blake3::hash(&w.0);
         w.0.extend_from_slice(checksum.as_bytes());
         Ok(w.0)
@@ -377,13 +544,13 @@ impl MindImage {
         let version = u32::from_le_bytes(bytes[MAGIC.len()..MAGIC.len() + 4].try_into().unwrap());
         match version {
             LEGACY_FORMAT_VERSION => Self::decode_legacy(bytes),
-            FORMAT_VERSION => Self::decode_current(bytes),
+            UNSIGNED_FORMAT_VERSION | FORMAT_VERSION => Self::decode_current(bytes, version),
             other => Err(ImageError::UnsupportedVersion(other)),
         }
     }
 
-    /// Current format: BLAKE3 checksum and a BLAKE3 ledger chain.
-    fn decode_current(bytes: &[u8]) -> Result<Self, ImageError> {
+    /// Formats 2 (unsigned) and 3 (signed): BLAKE3 checksum and ledger chain.
+    fn decode_current(bytes: &[u8], version: u32) -> Result<Self, ImageError> {
         if bytes.len() < MAGIC.len() + 4 + HASH_BYTES {
             return Err(ImageError::Truncated);
         }
@@ -400,9 +567,9 @@ impl MindImage {
         if r.take(MAGIC.len())? != MAGIC {
             return Err(ImageError::BadMagic);
         }
-        let version = r.u32()?;
-        if version != FORMAT_VERSION {
-            return Err(ImageError::UnsupportedVersion(version));
+        let version_read = r.u32()?;
+        if version_read != version {
+            return Err(ImageError::UnsupportedVersion(version_read));
         }
         let mind_id = r.str()?;
         let identity_version = r.u64()?;
@@ -448,6 +615,23 @@ impl MindImage {
                 hash,
             });
         }
+        let signature = if version >= FORMAT_VERSION {
+            match r.u8()? {
+                0 => None,
+                1 => {
+                    let public_key = r.hash()?;
+                    let signature: [u8; SIGNATURE_BYTES] =
+                        r.take(SIGNATURE_BYTES)?.try_into().unwrap();
+                    Some(ImageSignature {
+                        public_key,
+                        signature,
+                    })
+                }
+                _ => return Err(ImageError::BadSignature),
+            }
+        } else {
+            None
+        };
         if r.remaining() != 0 {
             return Err(ImageError::TrailingBytes);
         }
@@ -459,10 +643,20 @@ impl MindImage {
             policy: Policy { keep_old_images },
             compartments,
             ledger,
+            signature,
         };
         image
             .verify_ledger()
             .map_err(|seq| ImageError::LedgerBroken { seq })?;
+        // A stored signature must at least match its own key and content.
+        if image.signature.is_some()
+            && matches!(
+                image.verify_signature(None),
+                SignatureStatus::Invalid { .. }
+            )
+        {
+            return Err(ImageError::BadSignature);
+        }
         Ok(image)
     }
 
@@ -565,6 +759,7 @@ impl MindImage {
             policy: Policy { keep_old_images },
             compartments,
             ledger,
+            signature: None,
         })
     }
 
@@ -785,6 +980,7 @@ mod tests {
         w.u64(1);
         w.u32(1);
         body(&mut w);
+        w.u8(0); // unsigned
         let sum = blake3::hash(&w.0);
         w.0.extend_from_slice(sum.as_bytes());
         w.0
@@ -947,5 +1143,124 @@ mod fuzz_lite {
             bytes[i] ^= (next() as u8) | 1;
             let _ = MindImage::decode(&bytes);
         }
+    }
+}
+
+#[cfg(test)]
+mod signature_tests {
+    use super::*;
+
+    fn signed() -> (MindImage, [u8; 32]) {
+        let seed = [7u8; 32];
+        let public = MindImage::verifying_key(&seed);
+        let mut image = MindImage::new("compact-mosaic", 1);
+        image.add_facet(
+            "skills/x",
+            Facet {
+                id: 1,
+                kind: FacetKind::Skill,
+                name: "n".into(),
+                content: "c".into(),
+                verified: true,
+            },
+        );
+        image.append_ledger("init", "signed");
+        image.sign(&seed).unwrap();
+        (image, public)
+    }
+
+    #[test]
+    fn signed_image_roundtrips_and_checks_trust() {
+        let (image, public) = signed();
+        assert!(matches!(image.verify_signature(None), SignatureStatus::Signed { .. }));
+        assert!(matches!(
+            image.verify_signature(Some(&public)),
+            SignatureStatus::Trusted { .. }
+        ));
+        let other = MindImage::verifying_key(&[9u8; 32]);
+        assert!(matches!(
+            image.verify_signature(Some(&other)),
+            SignatureStatus::Untrusted { .. }
+        ));
+        assert!(image.require_trusted(&public).is_ok());
+        assert!(image.require_trusted(&other).is_err());
+        let reloaded = MindImage::decode(&image.encode().unwrap()).unwrap();
+        assert_eq!(reloaded, image);
+        assert!(matches!(
+            reloaded.verify_signature(Some(&public)),
+            SignatureStatus::Trusted { .. }
+        ));
+        // The signature binds the ledger head as well as the content.
+        assert_eq!(reloaded.ledger_head(), image.ledger_head());
+    }
+
+    #[test]
+    fn unsigned_image_is_refused_under_a_trusted_key() {
+        let image = MindImage::new("compact-mosaic", 1);
+        let key = MindImage::verifying_key(&[1u8; 32]);
+        assert_eq!(image.verify_signature(Some(&key)), SignatureStatus::Unsigned);
+        assert!(matches!(
+            image.require_trusted(&key),
+            Err(ImageError::UnsignedImage)
+        ));
+    }
+
+    #[test]
+    fn mutation_drops_the_signature() {
+        let (mut image, _) = signed();
+        image.add_facet(
+            "skills/y",
+            Facet {
+                id: 2,
+                kind: FacetKind::Skill,
+                name: "m".into(),
+                content: "d".into(),
+                verified: false,
+            },
+        );
+        assert_eq!(image.signature, None);
+        let (mut image, _) = signed();
+        image.append_ledger("more", "detail");
+        assert_eq!(image.signature, None);
+    }
+
+    #[test]
+    fn tampered_content_fails_the_signature_check() {
+        let (image, public) = signed();
+        let mut tampered = image.clone();
+        tampered.compartments.get_mut("skills/x").unwrap()[0].content = "evil".into();
+        assert!(matches!(
+            tampered.verify_signature(Some(&public)),
+            SignatureStatus::Invalid { .. }
+        ));
+        // Encoding keeps the stale signature; decoding fails closed.
+        assert!(matches!(
+            MindImage::decode(&tampered.encode().unwrap()),
+            Err(ImageError::BadSignature)
+        ));
+    }
+
+    #[test]
+    fn format_2_images_load_unsigned() {
+        let mut w = Writer(Vec::new());
+        w.0.extend_from_slice(MAGIC);
+        w.u32(UNSIGNED_FORMAT_VERSION);
+        w.str("compact-mosaic").unwrap();
+        w.u64(3);
+        w.u32(1);
+        w.u32(0);
+        let head = hash_ledger(&[0u8; HASH_BYTES], 0, "init", "v2");
+        w.u32(1);
+        w.u64(0);
+        w.str("init").unwrap();
+        w.str("v2").unwrap();
+        w.hash(&[0u8; HASH_BYTES]);
+        w.hash(&head);
+        let sum = blake3::hash(&w.0);
+        w.0.extend_from_slice(sum.as_bytes());
+        let image = MindImage::decode(&w.0).unwrap();
+        assert_eq!(image.signature, None);
+        assert_eq!(image.verify_ledger(), Ok(()));
+        assert_eq!(image.identity.version, 3);
     }
 }

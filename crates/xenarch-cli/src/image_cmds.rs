@@ -36,6 +36,7 @@ pub(crate) fn image(args: &[String]) {
                 img.identity.mind_id, img.identity.version
             );
             println!("policy keep_old_images={}", img.policy.keep_old_images);
+            print_signature(&img, trusted_key(args).as_ref());
             for (name, facets) in &img.compartments {
                 println!("compartment {name} facets={}", facets.len());
                 for f in facets {
@@ -90,6 +91,9 @@ pub(crate) fn image(args: &[String]) {
                 println!("routing: {}", ra.join("; "));
             } else {
                 println!("FAIL identity, content or routing differs after reload");
+                std::process::exit(1);
+            }
+            if !print_signature(&a, trusted_key(args).as_ref()) {
                 std::process::exit(1);
             }
         }
@@ -463,5 +467,148 @@ pub(crate) fn experience_cmd(args: &[String]) {
         "groups={} image={image_path} v{}",
         reports.len(),
         image.identity.version
+    );
+}
+
+fn read_key(path: &std::path::Path) -> [u8; 32] {
+    let text = std::fs::read_to_string(path).unwrap_or_else(|e| {
+        eprintln!("read {}: {e}", path.display());
+        std::process::exit(1)
+    });
+    xenarch_core::image::hash_from_hex(&text).unwrap_or_else(|| {
+        eprintln!("{} is not 64 hex characters", path.display());
+        std::process::exit(1)
+    })
+}
+
+/// The trusted key for this invocation: `--pubkey HEX|FILE`, else the config.
+fn trusted_key(args: &[String]) -> Option<[u8; 32]> {
+    use xenarch_core::image::hash_from_hex;
+    if let Some(raw) = flag(args, "--pubkey") {
+        let path = Path::new(raw);
+        let parsed = if path.exists() {
+            std::fs::read_to_string(path).ok().and_then(|t| hash_from_hex(&t))
+        } else {
+            hash_from_hex(raw)
+        };
+        return Some(parsed.unwrap_or_else(|| {
+            eprintln!("--pubkey must be 64 hex characters or a file containing them");
+            std::process::exit(2)
+        }));
+    }
+    let config = crate::config::Config::load();
+    if config.trusted_pubkey.trim().is_empty() {
+        None
+    } else {
+        Some(hash_from_hex(&config.trusted_pubkey).unwrap_or_else(|| {
+            eprintln!("config trusted_pubkey is not 64 hex characters");
+            std::process::exit(2)
+        }))
+    }
+}
+
+/// Print the signature state. False when it is untrusted or invalid.
+fn print_signature(image: &MindImage, trusted: Option<&[u8; 32]>) -> bool {
+    use xenarch_core::image::{SignatureStatus, hex};
+    match image.verify_signature(trusted) {
+        SignatureStatus::Unsigned => {
+            println!("signature: unsigned");
+            true
+        }
+        SignatureStatus::Signed { public_key } => {
+            println!(
+                "signature: signed by {} (no trusted key configured)",
+                hex(&public_key)
+            );
+            true
+        }
+        SignatureStatus::Trusted { public_key } => {
+            println!("signature: TRUSTED {}", hex(&public_key));
+            true
+        }
+        SignatureStatus::Untrusted { public_key, trusted } => {
+            println!(
+                "signature: UNTRUSTED {} (trusted {})",
+                hex(&public_key),
+                hex(&trusted)
+            );
+            false
+        }
+        SignatureStatus::Invalid { public_key } => {
+            println!("signature: INVALID ({})", hex(&public_key));
+            false
+        }
+    }
+}
+
+/// Generate an Ed25519 key pair: `mind.key` (hex seed, mode 0600) and `mind.pub`.
+pub(crate) fn keygen(out: Option<&std::path::Path>, force: bool) {
+    use std::io::Read;
+    use xenarch_core::image::{MindImage, hex};
+
+    let dir = out
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| crate::config::config_dir().join("keys"));
+    let key_path = dir.join("mind.key");
+    let pub_path = dir.join("mind.pub");
+    if key_path.exists() && !force {
+        eprintln!("{} exists (use --force to replace it)", key_path.display());
+        std::process::exit(1);
+    }
+    let mut seed = [0u8; 32];
+    let mut random = std::fs::File::open("/dev/urandom").unwrap_or_else(|e| {
+        eprintln!("open /dev/urandom: {e}");
+        std::process::exit(1)
+    });
+    random.read_exact(&mut seed).unwrap_or_else(|e| {
+        eprintln!("read /dev/urandom: {e}");
+        std::process::exit(1)
+    });
+    let public = MindImage::verifying_key(&seed);
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| {
+        eprintln!("create {}: {e}", dir.display());
+        std::process::exit(1)
+    });
+    std::fs::write(&key_path, format!("{}\n", hex(&seed))).unwrap_or_else(|e| {
+        eprintln!("write {}: {e}", key_path.display());
+        std::process::exit(1)
+    });
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::write(&pub_path, format!("{}\n", hex(&public))).unwrap_or_else(|e| {
+        eprintln!("write {}: {e}", pub_path.display());
+        std::process::exit(1)
+    });
+    println!("secret {}", key_path.display());
+    println!("public {} {}", pub_path.display(), hex(&public));
+}
+
+/// Sign an image in place. The key defaults to `<config>/keys/mind.key`.
+pub(crate) fn sign_cmd(path: &str, key: Option<&std::path::Path>) {
+    use xenarch_core::image::{MindImage, hex};
+
+    let key_path = key
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| crate::config::config_dir().join("keys").join("mind.key"));
+    let seed = read_key(&key_path);
+    let mut image = MindImage::load(Path::new(path)).unwrap_or_else(|e| {
+        eprintln!("load {path}: {e}");
+        std::process::exit(1)
+    });
+    image.sign(&seed).unwrap_or_else(|e| {
+        eprintln!("sign: {e}");
+        std::process::exit(1)
+    });
+    image.save_atomic(Path::new(path)).unwrap_or_else(|e| {
+        eprintln!("save {path}: {e}");
+        std::process::exit(1)
+    });
+    println!(
+        "signed {path} with {} ({})",
+        hex(&MindImage::verifying_key(&seed)),
+        key_path.display()
     );
 }

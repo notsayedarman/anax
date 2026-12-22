@@ -7,3 +7,4 @@ edition = "2024"
 # cryptographic hash. See docs/DECISIONS.md D19.
 [dependencies]
 blake3 = "1"
+ed25519-dalek = "2"
