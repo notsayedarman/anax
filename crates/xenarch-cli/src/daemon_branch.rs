@@ -155,6 +155,10 @@ pub fn admit(app: &App, body: &Json) -> Result<Json, ApiError> {
     if mib == 0 {
         return Err(ApiError::bad_request("mib must be positive"));
     }
+    let device_free = app
+        .state()
+        .device_free_override
+        .or_else(crate::daemon_state::probe_device_free_mib);
     let mut state = app.state();
     let handle = state
         .residency
@@ -164,7 +168,11 @@ pub fn admit(app: &App, body: &Json) -> Result<Json, ApiError> {
         .residency
         .load_to_host(&handle)
         .map_err(|e| ApiError::conflict(format!("{e:?}")))?;
-    if let Err(e) = state.residency.begin_transfer_to_device(&handle) {
+    let transfer = match device_free {
+        Some(free) => state.residency.begin_transfer_to_device_with_free(&handle, free),
+        None => state.residency.begin_transfer_to_device(&handle),
+    };
+    if let Err(e) = transfer {
         state.residency.evict(&name);
         let available = state.residency.available_vram_mib();
         drop(state);
@@ -202,6 +210,9 @@ pub fn admit(app: &App, body: &Json) -> Result<Json, ApiError> {
     };
     map.insert("admitted".into(), Json::Bool(true));
     map.insert("availableAfter".into(), Json::Num(available as f64));
+    if let Some(free) = device_free {
+        map.insert("deviceFreeMib".into(), Json::Num(free as f64));
+    }
     Ok(Json::Obj(map))
 }
 
@@ -246,7 +257,9 @@ mod tests {
     }
 
     fn app_in(workspace: &std::path::Path) -> App {
-        App::new(EngineConfig::for_test(workspace.to_path_buf()))
+        let app = App::new(EngineConfig::for_test(workspace.to_path_buf()));
+        app.state().device_free_override = Some(2048);
+        app
     }
 
     fn open_new(app: &App) {
@@ -374,6 +387,19 @@ mod tests {
         assert_eq!(resource.get("objects").and_then(Json::as_array).map(<[Json]>::len), Some(1));
         release(&app, &body(vec![("name", Json::Str("big".into()))])).unwrap();
         admit(&app, &body(vec![("name", Json::Str("more".into())), ("mib", Json::Num(700.0))])).unwrap();
+        std::fs::remove_dir_all(&ws).unwrap();
+    }
+
+    #[test]
+    fn device_free_memory_refuses_admission() {
+        let ws = temp_workspace("devmem");
+        let app = app_in(&ws);
+        app.state().device_free_override = Some(100);
+        let refused = admit(&app, &body(vec![("name", Json::Str("big".into())), ("mib", Json::Num(700.0))]));
+        assert_eq!(refused.unwrap_err().status, 409);
+        let resource = resource_json(&app).unwrap();
+        assert_eq!(resource.get("usedMib").and_then(Json::as_f64), Some(0.0));
+        assert_eq!(resource.get("objects").and_then(Json::as_array).map(<[Json]>::len), Some(0));
         std::fs::remove_dir_all(&ws).unwrap();
     }
 

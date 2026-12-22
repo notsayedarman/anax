@@ -94,16 +94,19 @@ pub fn sense(app: &App, body: &Json) -> Result<Json, ApiError> {
     let cmd = pool
         .command(kind, input, output_text)
         .map_err(|e| ApiError::bad_request(format!("command: {e:?}")))?;
-    let result = Command::new(&cmd[0])
-        .args(&cmd[1..])
-        .output()
+    let mut command = Command::new(&cmd[0]);
+    command.args(&cmd[1..]);
+    let measured = crate::procstat::run_measured(command, true)
         .map_err(|e| ApiError::internal(format!("spawn {}: {e}", cmd[0])))?;
     pool.release();
     Ok(obj(vec![
         ("kind", Json::Str(format!("{kind:?}"))),
-        ("exitCode", Json::Num(result.status.code().unwrap_or(-1) as f64)),
-        ("stdout", Json::Str(clip(&result.stdout))),
-        ("stderr", Json::Str(clip(&result.stderr))),
+        ("exitCode", Json::Num(measured.status.code().unwrap_or(-1) as f64)),
+        ("stdout", Json::Str(clip(&measured.stdout))),
+        ("stderr", Json::Str(clip(&measured.stderr))),
+        ("wallMs", Json::Num(measured.wall.as_millis() as f64)),
+        ("peakRssKib", Json::Num(measured.peak_rss_kib as f64)),
+        ("peakVramMib", Json::Num(measured.peak_vram_mib as f64)),
     ]))
 }
 

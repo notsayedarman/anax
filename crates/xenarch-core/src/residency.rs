@@ -175,6 +175,24 @@ impl ResidencyTable {
     /// Host -> InTransfer to device. The VRAM budget is checked first; on
     /// refusal the state is unchanged.
     pub fn begin_transfer_to_device(&mut self, handle: &Handle) -> Result<(), ResidencyError> {
+        self.begin_transfer_to_device_checked(handle, None)
+    }
+
+    /// Same transfer, also admitted against the memory the device actually
+    /// has free right now.
+    pub fn begin_transfer_to_device_with_free(
+        &mut self,
+        handle: &Handle,
+        device_free_mib: u32,
+    ) -> Result<(), ResidencyError> {
+        self.begin_transfer_to_device_checked(handle, Some(device_free_mib))
+    }
+
+    fn begin_transfer_to_device_checked(
+        &mut self,
+        handle: &Handle,
+        device_free_mib: Option<u32>,
+    ) -> Result<(), ResidencyError> {
         let mib = {
             let res = self.get_mut_checked(handle)?;
             if res.replica != Replica::Host {
@@ -186,9 +204,12 @@ impl ResidencyTable {
             }
             res.mib
         };
-        self.budget
-            .admit(self.used_vram_mib() + mib)
-            .map_err(ResidencyError::Budget)?;
+        let required = self.used_vram_mib() + mib;
+        match device_free_mib {
+            Some(free) => self.budget.admit_with_device_free(required, free),
+            None => self.budget.admit(required),
+        }
+        .map_err(ResidencyError::Budget)?;
         self.get_mut_checked(handle)?.replica = Replica::InTransfer { to_device: true };
         Ok(())
     }
@@ -418,5 +439,22 @@ mod tests {
         t.spill_to_library(&h).unwrap();
         assert_eq!(t.get("x").unwrap().replica, Replica::Library);
         assert_eq!(t.read(&h), Err(ResidencyError::NotResident("x".into())));
+    }
+
+    #[test]
+    fn device_free_memory_refuses_even_when_policy_would_admit() {
+        let mut t = table();
+        let h = t.admit("x", 900).unwrap();
+        t.load_to_host(&h).unwrap();
+        assert_eq!(
+            t.begin_transfer_to_device_with_free(&h, 500),
+            Err(ResidencyError::Budget(BudgetError::ExceedsDeviceMemory {
+                required_mib: 900,
+                device_free_mib: 500
+            }))
+        );
+        assert_eq!(t.get("x").unwrap().replica, Replica::Host, "state unchanged");
+        assert_eq!(t.used_vram_mib(), 0);
+        assert!(t.begin_transfer_to_device_with_free(&h, 1000).is_ok());
     }
 }

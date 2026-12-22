@@ -17,6 +17,12 @@ pub enum BudgetError {
         required_mib: u32,
         available_mib: u32,
     },
+    /// The policy budget would admit it, but the device does not have the
+    /// memory free right now.
+    ExceedsDeviceMemory {
+        required_mib: u32,
+        device_free_mib: u32,
+    },
 }
 
 impl VramBudget {
@@ -46,6 +52,24 @@ impl VramBudget {
         } else {
             Ok(())
         }
+    }
+
+    /// Admit against both the policy budget and the memory the device
+    /// actually has free. The policy check runs first so its numbers win when
+    /// both would refuse.
+    pub fn admit_with_device_free(
+        &self,
+        required_mib: u32,
+        device_free_mib: u32,
+    ) -> Result<(), BudgetError> {
+        self.admit(required_mib)?;
+        if required_mib > device_free_mib {
+            return Err(BudgetError::ExceedsDeviceMemory {
+                required_mib,
+                device_free_mib,
+            });
+        }
+        Ok(())
     }
 }
 
@@ -87,5 +111,29 @@ mod tests {
         };
         assert_eq!(b.available_mib(), 0);
         assert!(b.admit(1).is_err());
+    }
+
+    #[test]
+    fn device_free_memory_caps_admission() {
+        let b = VramBudget {
+            total_mib: 2048,
+            reserve_mib: 512,
+        };
+        assert_eq!(b.admit_with_device_free(1200, 1500), Ok(()));
+        assert_eq!(
+            b.admit_with_device_free(1200, 1000),
+            Err(BudgetError::ExceedsDeviceMemory {
+                required_mib: 1200,
+                device_free_mib: 1000
+            })
+        );
+        // The policy check runs first and keeps its own numbers.
+        assert_eq!(
+            b.admit_with_device_free(1600, 9999),
+            Err(BudgetError::ExceedsBudget {
+                required_mib: 1600,
+                available_mib: 1536
+            })
+        );
     }
 }

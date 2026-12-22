@@ -113,6 +113,9 @@ pub struct State {
     pub budget: xenarch_core::budget::VramBudget,
     pub residency: xenarch_core::residency::ResidencyTable,
     pub env: Option<crate::daemon_env::EnvSession>,
+    /// Override for the device's free VRAM (tests, or a deployment that knows
+    /// better). None means probe the driver at admission time.
+    pub device_free_override: Option<u32>,
 }
 
 impl std::fmt::Debug for State {
@@ -140,12 +143,31 @@ impl State {
             budget,
             residency: xenarch_core::residency::ResidencyTable::new(budget),
             env: None,
+            device_free_override: None,
         }
     }
 
     pub fn image_loaded(&self) -> bool {
         self.store.is_some()
     }
+}
+
+/// Free VRAM in MiB as the driver reports it, if a GPU answers. The
+/// residency table admits against this as well as its policy budget.
+pub fn probe_device_free_mib() -> Option<u32> {
+    let out = std::process::Command::new("nvidia-smi")
+        .args([
+            "--query-gpu=memory.total,memory.used",
+            "--format=csv,noheader,nounits",
+        ])
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let line = text.lines().next()?;
+    let (total, used) = line.split_once(',')?;
+    let total: u32 = total.trim().parse().ok()?;
+    let used: u32 = used.trim().parse().ok()?;
+    Some(total.saturating_sub(used))
 }
 
 /// The daemon: configuration, shared state and the event subscriber list.

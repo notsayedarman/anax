@@ -20,6 +20,7 @@ mod feed_cmd;
 mod image_cmds;
 mod model_cmds;
 mod plan_cmd;
+mod procstat;
 mod runtime_cmd;
 mod sense_cmd;
 

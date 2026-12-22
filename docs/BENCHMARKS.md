@@ -49,6 +49,10 @@ baseline yet.
 - ARC-AGI: exact 0.0 / 0.0 / 0.0, spread 0.00 (echo baseline 0.0).
 - GSM8K: 0.65 / 0.65 / 0.65, spread 0.00.
 
+> 2026-12-22 rerun of the envelope script: peak 1002 MiB, mean 825 MiB, 37 samples, runner
+> exit 0 (`reports/vram-envelope-20261222-113508`). The earlier 1712 MiB run stands as the
+> recorded M9 measurement; the difference is not yet explained and both are probes.
+
 ## Dev metrics (105-metric harness)
 
 Tracked now: per-item latency (ms), process RSS (via `/usr/bin/time -v` when used),

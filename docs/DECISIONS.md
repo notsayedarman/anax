@@ -209,3 +209,14 @@ journal), M3 (thresholds) and M5 (JEPA).
   carry their own integrity.
 - The image is not signed. Tamper evidence across trust boundaries still needs a signature
   or MAC.
+
+## D20 - Residency admission checks the device's real free memory (2026-12-22)
+
+- `resource admit` now admits against both the policy budget and the free VRAM the
+  driver reports (`nvidia-smi` total minus used), and returns `deviceFreeMib`. Tests and
+  constrained deployments can pin the number through `State::device_free_override`.
+- Organ processes the daemon runs report measured peaks: `wallMs`, `peakRssKib` and
+  `peakVramMib` come from the shared process-tree sampler used by `xenarch measure`.
+  A live text sense measured ~1.8 GiB peak RSS and 0 MiB VRAM on the CPU runner.
+- Still open: the daemon does not own the KV allocations of external model processes, so
+  the residency table tracks what the daemon measures or is told, not every byte on the GPU.
