@@ -12,10 +12,6 @@ fn now_epoch() -> u64 {
 /// and re-feeding recovers them (duplicates are refused on adoption).
 const FEED_SAVE_EVERY: usize = 20;
 
-fn should_save(batch_done: usize, batches: usize) -> bool {
-    batch_done.is_multiple_of(FEED_SAVE_EVERY) || batch_done == batches
-}
-
 /// Write a small file atomically: temp file next to it, then rename.
 fn write_atomic(path: &str, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = format!("{path}.tmp.{}", std::process::id());
@@ -23,14 +19,42 @@ fn write_atomic(path: &str, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
-pub(crate) fn feed_cmd(args: &[String]) {
-    use xenarch_core::text::assimilate_text;
-    use std::time::Instant;
+/// Dataset paths for one feed run: a single file or a manifest (one path per
+/// line, `#` comments allowed).
+fn dataset_list(dataset: Option<&str>, manifest: Option<&str>) -> Result<Vec<String>, String> {
+    match (dataset, manifest) {
+        (Some(_), Some(_)) => Err("use either --dataset or --manifest, not both".into()),
+        (None, None) => Err("--dataset FILE or --manifest LIST required".into()),
+        (Some(d), None) => Ok(vec![d.to_string()]),
+        (None, Some(m)) => {
+            let text = std::fs::read_to_string(m).map_err(|e| format!("read {m}: {e}"))?;
+            let list: Vec<String> = text
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                .map(str::to_string)
+                .collect();
+            if list.is_empty() {
+                return Err(format!("no dataset paths in {m}"));
+            }
+            Ok(list)
+        }
+    }
+}
 
-    let dataset = flag(args, "--dataset").unwrap_or_else(|| {
-        eprintln!("--dataset required (TSV: input<TAB>output)");
-        std::process::exit(2)
-    });
+fn save_due(batches_done: usize) -> bool {
+    batches_done.is_multiple_of(FEED_SAVE_EVERY)
+}
+
+pub(crate) fn feed_cmd(args: &[String]) {
+    use std::time::Instant;
+    use xenarch_core::text::assimilate_text;
+
+    let datasets = dataset_list(flag(args, "--dataset"), flag(args, "--manifest"))
+        .unwrap_or_else(|e| {
+            eprintln!("{e}");
+            std::process::exit(2)
+        });
     let image_path = flag(args, "--image").unwrap_or(".mosaic");
     let state_path = flag(args, "--state").unwrap_or("reports/feed-progress.json");
     let batch: usize = flag(args, "--batch").and_then(|v| v.parse().ok()).unwrap_or(25);
@@ -43,23 +67,6 @@ pub(crate) fn feed_cmd(args: &[String]) {
     let max_nodes: usize = flag(args, "--max-nodes").and_then(|v| v.parse().ok()).unwrap_or(5);
     let min_held_out: f64 = flag(args, "--min-held-out").and_then(|v| v.parse().ok()).unwrap_or(0.9);
 
-    let text = std::fs::read_to_string(dataset).unwrap_or_else(|e| {
-        eprintln!("read {dataset}: {e}");
-        std::process::exit(1)
-    });
-    // CSV rows are numeric (last column is the output); TSV rows are text pairs.
-    let is_numeric = dataset.ends_with(".csv");
-    let rows: Vec<String> = text
-        .lines()
-        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
-        .take(limit)
-        .map(|l| l.to_string())
-        .collect();
-    let total = rows.len();
-    if total == 0 {
-        eprintln!("no rows in {dataset}");
-        std::process::exit(1);
-    }
     let mut image = if Path::new(image_path).exists() {
         MindImage::load(Path::new(image_path)).unwrap_or_else(|e| {
             eprintln!("load {image_path}: {e}");
@@ -73,63 +80,96 @@ pub(crate) fn feed_cmd(args: &[String]) {
     let mut committed = 0usize;
     let mut quarantined = 0usize;
     let mut rows_done = 0usize;
+    let mut batch_no = 0usize;
     let mut unsaved = 0usize;
-    let batches = rows.chunks(batch).len();
-    for (i, chunk) in rows.chunks(batch).enumerate() {
-        if started.elapsed().as_secs_f64() > minutes * 60.0 {
-            println!("time budget reached after {} batches", i);
-            break;
-        }
-        rows_done += chunk.len();
-        let name = format!("feed/batch{i}");
-        let (c, pass) = if use_llm {
-            llm_propose_method(&mut image, &name, chunk, base_url.as_deref(), &model)
-        } else if is_numeric {
-            use xenarch_core::assimilate::{self, Example, Outcome};
-            let raw: Vec<Example> = chunk
-                .iter()
-                .filter_map(|l| {
-                    let vals: Option<Vec<f64>> = l.split(',').map(|v| v.trim().parse().ok()).collect();
-                    let vals = vals?;
-                    (vals.len() >= 2).then(|| Example { inputs: vals[..vals.len() - 1].to_vec(), output: *vals.last().unwrap() })
-                })
-                .collect();
-            let ds = assimilate::clean(&name, raw);
-            let outcomes = assimilate::assimilate_with(&ds, max_nodes, min_held_out);
-            let committed_here = outcomes.iter().any(|o| matches!(o, Outcome::Committed(_)));
-            let pass = outcomes
-                .iter()
-                .filter_map(|o| match o { Outcome::Committed(m) => Some(m.held_out_pass), _ => None })
-                .fold(0.0f64, f64::max);
-            let _ = assimilate::adopt(&mut image, &name, &outcomes);
-            (committed_here, pass)
-        } else {
-            assimilate_text(&mut image, &name, &chunk.iter().filter_map(|l| l.split_once('\t').map(|(a, b)| (a.to_string(), b.to_string()))).collect::<Vec<_>>(), max_ops)
+    let mut files_done = 0usize;
+    let files_total = datasets.len();
+    'outer: for dataset in &datasets {
+        let text = match std::fs::read_to_string(dataset) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("read {dataset}: {e}");
+                continue;
+            }
         };
-        if c { committed += 1 } else { quarantined += 1 }
-        let done = rows_done;
-        let elapsed = started.elapsed().as_secs_f64();
-        let rows_per_s = done as f64 / elapsed.max(1e-9);
-        let eta = (total - done) as f64 / rows_per_s.max(1e-9);
-        let state = format!(
-            r#"{{"done":{done},"total":{total},"batch":{},"batches":{batches},"committed":{committed},"quarantined":{quarantined},"last_pass":{pass:.2},"rows_per_s":{rows_per_s:.3},"eta_s":{eta:.1},"elapsed_s":{elapsed:.3},"updated_epoch":{}}}"#,
-            i + 1,
-            now_epoch()
-        );
-        if let Err(e) = write_atomic(state_path, state.as_bytes()) {
-            eprintln!("write {state_path}: {e}");
-            std::process::exit(1)
+        // CSV rows are numeric (last column is the output); TSV rows are text pairs.
+        let is_numeric = dataset.ends_with(".csv");
+        let rows: Vec<String> = text
+            .lines()
+            .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+            .take(limit)
+            .map(|l| l.to_string())
+            .collect();
+        if rows.is_empty() {
+            eprintln!("no rows in {dataset}");
+            files_done += 1;
+            continue;
         }
-        image.identity.version += 1;
-        image.append_ledger("feed.batch", format!("batch={} rows={} committed={c}", i + 1, chunk.len()));
-        unsaved += 1;
-        if should_save(i + 1, batches) {
-            if let Err(e) = image.save_atomic(Path::new(image_path)) {
-                eprintln!("save {image_path}: {e}");
+        let stem = Path::new(dataset)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("dataset");
+        let batches = rows.chunks(batch).len();
+        for (i, chunk) in rows.chunks(batch).enumerate() {
+            if started.elapsed().as_secs_f64() > minutes * 60.0 {
+                println!("time budget reached after {batch_no} batches");
+                break 'outer;
+            }
+            rows_done += chunk.len();
+            let name = format!("feed/{stem}/batch{i}");
+            let (c, pass) = if use_llm {
+                llm_propose_method(&mut image, &name, chunk, base_url.as_deref(), &model)
+            } else if is_numeric {
+                use xenarch_core::assimilate::{self, Example, Outcome};
+                let raw: Vec<Example> = chunk
+                    .iter()
+                    .filter_map(|l| {
+                        let vals: Option<Vec<f64>> = l.split(',').map(|v| v.trim().parse().ok()).collect();
+                        let vals = vals?;
+                        (vals.len() >= 2).then(|| Example { inputs: vals[..vals.len() - 1].to_vec(), output: *vals.last().unwrap() })
+                    })
+                    .collect();
+                let ds = assimilate::clean(&name, raw);
+                let outcomes = assimilate::assimilate_with(&ds, max_nodes, min_held_out);
+                let committed_here = outcomes.iter().any(|o| matches!(o, Outcome::Committed(_)));
+                let pass = outcomes
+                    .iter()
+                    .filter_map(|o| match o { Outcome::Committed(m) => Some(m.held_out_pass), _ => None })
+                    .fold(0.0f64, f64::max);
+                let _ = assimilate::adopt(&mut image, &name, &outcomes);
+                (committed_here, pass)
+            } else {
+                assimilate_text(&mut image, &name, &chunk.iter().filter_map(|l| l.split_once('\t').map(|(a, b)| (a.to_string(), b.to_string()))).collect::<Vec<_>>(), max_ops)
+            };
+            if c { committed += 1 } else { quarantined += 1 }
+            batch_no += 1;
+            let elapsed = started.elapsed().as_secs_f64();
+            let rows_per_s = rows_done as f64 / elapsed.max(1e-9);
+            let state = format!(
+                r#"{{"file":"{}","file_batch":{},"file_batches":{},"files_done":{},"files_total":{},"rows_done":{rows_done},"batch":{batch_no},"committed":{committed},"quarantined":{quarantined},"last_pass":{pass:.2},"rows_per_s":{rows_per_s:.3},"elapsed_s":{elapsed:.3},"updated_epoch":{}}}"#,
+                json_escape(dataset),
+                i + 1,
+                batches,
+                files_done,
+                files_total,
+                now_epoch()
+            );
+            if let Err(e) = write_atomic(state_path, state.as_bytes()) {
+                eprintln!("write {state_path}: {e}");
                 std::process::exit(1)
             }
-            unsaved = 0;
+            image.identity.version += 1;
+            image.append_ledger("feed.batch", format!("dataset={stem} batch={} rows={} committed={c}", i + 1, chunk.len()));
+            unsaved += 1;
+            if save_due(batch_no) {
+                if let Err(e) = image.save_atomic(Path::new(image_path)) {
+                    eprintln!("save {image_path}: {e}");
+                    std::process::exit(1)
+                }
+                unsaved = 0;
+            }
         }
+        files_done += 1;
     }
     // Flush when the time budget stopped the loop between two periodic saves.
     if unsaved > 0
@@ -139,7 +179,7 @@ pub(crate) fn feed_cmd(args: &[String]) {
         std::process::exit(1)
     }
     println!(
-        "fed {rows_done}/{total} rows in {:.1}s: {committed} batches with a commit, {quarantined} quarantined",
+        "fed {rows_done} rows from {files_done}/{files_total} datasets in {:.1}s: {committed} batches with a commit, {quarantined} quarantined",
         started.elapsed().as_secs_f64()
     );
 }
@@ -357,11 +397,30 @@ mod tests {
     }
 
     #[test]
-    fn feed_saves_periodically_and_at_the_end() {
-        assert!(!should_save(1, 100));
-        assert!(should_save(FEED_SAVE_EVERY, 100));
-        assert!(should_save(100, 100), "the last batch always saves");
-        assert!(should_save(1, 1));
+    fn feed_saves_periodically() {
+        assert!(!save_due(1));
+        assert!(save_due(FEED_SAVE_EVERY));
+        assert!(save_due(FEED_SAVE_EVERY * 3));
+    }
+
+    #[test]
+    fn dataset_list_takes_one_file_or_a_manifest() {
+        assert_eq!(dataset_list(Some("a.csv"), None).unwrap(), vec!["a.csv"]);
+        assert!(dataset_list(None, None).is_err());
+        assert!(dataset_list(Some("a"), Some("m")).is_err());
+        let dir = std::env::temp_dir().join(format!("xenarch-manifest-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("list.txt");
+        std::fs::write(&path, "# corpus
+ a.csv 
+
+b.tsv
+").unwrap();
+        assert_eq!(
+            dataset_list(None, path.to_str()).unwrap(),
+            vec!["a.csv", "b.tsv"]
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
