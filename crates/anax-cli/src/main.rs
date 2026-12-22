@@ -191,6 +191,8 @@ enum Command {
     Diagnostics,
     /// Interactive shell: each line runs as its own `anax` command.
     Shell,
+    /// Terminal dashboard over the engine (q quits, tab switches views).
+    Tui(EngineFlags),
 }
 
 #[derive(Subcommand, Debug)]
@@ -671,6 +673,13 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         Command::Logs { follow, lines } => commands::engine::logs(follow, lines),
         Command::Diagnostics => diagnostics(json),
         Command::Shell => shell(json, quiet, verbose),
+        Command::Tui(flags) => {
+            let engine = engine_flags(&flags)?;
+            if flags.start {
+                commands::engine::start(engine.clone())?;
+            }
+            commands::tui::run(engine)
+        }
     }
 }
 

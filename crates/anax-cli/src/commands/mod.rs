@@ -9,3 +9,4 @@ pub mod model;
 pub mod plan;
 pub mod runtime;
 pub mod sense;
+pub mod tui;
