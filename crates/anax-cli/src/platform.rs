@@ -23,8 +23,10 @@ pub fn terminate(pid: u32) -> std::io::Result<()> {
     }
     #[cfg(windows)]
     {
+        // There is no SIGTERM for console processes: taskkill without /F only
+        // posts WM_CLOSE to windows, so a daemon needs the forceful form.
         Command::new("taskkill")
-            .args(["/PID", &pid.to_string()])
+            .args(["/PID", &pid.to_string(), "/F"])
             .status()
             .map(|_| ())
     }
