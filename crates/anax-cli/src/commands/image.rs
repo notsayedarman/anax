@@ -611,7 +611,6 @@ fn print_signature(image: &MindImage, trusted: Option<&[u8; 32]>) -> bool {
 /// Generate an Ed25519 key pair: `mind.key` (hex seed, mode 0600) and `mind.pub`.
 pub(crate) fn keygen(out: Option<&std::path::Path>, force: bool) {
     use anax_core::image::{MindImage, hex};
-    use std::io::Read;
 
     let dir = out
         .map(std::path::PathBuf::from)
@@ -623,12 +622,8 @@ pub(crate) fn keygen(out: Option<&std::path::Path>, force: bool) {
         std::process::exit(1);
     }
     let mut seed = [0u8; 32];
-    let mut random = std::fs::File::open("/dev/urandom").unwrap_or_else(|e| {
-        eprintln!("open /dev/urandom: {e}");
-        std::process::exit(1)
-    });
-    random.read_exact(&mut seed).unwrap_or_else(|e| {
-        eprintln!("read /dev/urandom: {e}");
+    crate::platform::random_bytes(&mut seed).unwrap_or_else(|e| {
+        eprintln!("no OS randomness available: {e}");
         std::process::exit(1)
     });
     let public = MindImage::verifying_key(&seed);

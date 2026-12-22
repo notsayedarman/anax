@@ -17,3 +17,15 @@ jobs:
         run: cargo test --workspace --exclude anax-kv
       - name: clippy
         run: cargo clippy --workspace --exclude anax-kv --all-targets -- -D warnings
+
+  portability:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # Compile-only off Linux: the test suite assumes shell tools, /proc and
+      # Unix sockets (see docs/PORTABILITY.md).
+      - run: cargo check -p anax-cli -p anax-core -p anax-env

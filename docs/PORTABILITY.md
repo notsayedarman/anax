@@ -1,0 +1,81 @@
+# Portability and compatibility
+
+Build once, adapt at the edges, degrade explicitly. Anax is portable Rust with a small
+number of OS-specific adapters; nothing claims support that has not been checked.
+
+## Support matrix
+
+"Check" means `cargo check` for that target, not a running system.
+
+| Platform | Architecture | Build | Run | Evidence |
+|---|---|---|---|---|
+| Linux (Omarchy) | x86_64 | supported | supported, tested | The development machine: full suite, 338 tests |
+| Linux | aarch64 | check ok | untested | `cargo check --target aarch64-unknown-linux-gnu` |
+| macOS | x86_64 | check ok | untested | `cargo check --target x86_64-apple-darwin` |
+| macOS | arm64 | expected (same source) | untested | Not checked here; add `aarch64-apple-darwin` to verify |
+| Windows | x86_64 | check ok (CLI) | untested; no engine daemon | `cargo check --target x86_64-pc-windows-gnu` |
+| Other Rust targets | any | expected where Rust and llama.cpp build | untested | - |
+
+The engine crates (`anax-core`, `anax-env`) are pure Rust and were checked on all targets
+above. `anax-kv` links a local llama.cpp build and is not cross-checked.
+
+## What is platform-independent
+
+- The Mind Image format, journal, branches, assimilation, routing, retrieval, residency
+  table and budget arithmetic (`anax-core`).
+- Spatial memory, world models and learners (`anax-env`); the MiniGrid bridge spawns a
+  Python child process, which every supported OS can do.
+- The CLI command tree, the TUI (crossterm), the shell (rustyline) and completions.
+
+## Platform-specific inventory
+
+Every OS branch lives in `crates/anax-cli/src/platform.rs` or behind a `cfg` in the module
+named here.
+
+| Area | OS-specific thing | Adapter | Behaviour elsewhere |
+|---|---|---|---|
+| Engine transport | Unix domain socket (`engine/mod.rs`) | `#[cfg(unix)]` | Windows: daemon commands explain that they need a Unix socket; stateless CLI commands work |
+| Process measurement | `/proc` (`procstat.rs`) | Linux reads | Other OSes report 0 RSS/VRAM instead of failing |
+| GPU memory | `nvidia-smi` (`platform::gpu`, `vram_free_mib`) | Optional probe | No GPU or no driver: `None`, budget falls back to 2048 MiB |
+| System RAM | `/proc/meminfo`, `sysctl` (`platform::ram_gib`) | Per-OS probe | Windows: `None`, reported as unknown |
+| OS/CPU name | `/etc/os-release`, `/proc/cpuinfo` (`platform::host`) | Per-OS probe | Falls back to `std::env::consts` |
+| Random bytes | `getrandom` (`platform::random_bytes`) | Portable crate | - |
+| Process termination | `kill`, `taskkill` (`platform::terminate`) | Per-OS command | - |
+| Shell tool | `timeout`/`bash`, `cmd /C` (`platform::shell_command`) | Per-OS command | Irreversible calls are still gated |
+| SIGPIPE | `libc::signal` (`main.rs`) | `#[cfg(unix)]` | Windows has no SIGPIPE |
+| Code-exec sandbox | `bwrap` (`scripts/eval_humaneval.py`) | Linux tool | The probe is Linux-only by nature |
+| llama.cpp build | local `g++` build (`anax-kv/build.rs`) | Upstream supports Windows/macOS/Linux | Set `MOSAIC_LLAMA_DIR` to a build made for the host |
+
+## Installation and deployment
+
+| Method | Platforms |
+|---|---|
+| Released binary (`gh release download`) | Linux x86-64 asset published; other platforms build from source |
+| `scripts/install.sh` | Linux and macOS shells (bash); Windows: use `cargo build --release` and copy `anax.exe` |
+| Manual `cargo build --release -p anax-cli` | Any platform with Rust 1.88+ |
+| Completions | bash, zsh, fish, PowerShell, elvish (`anax completions`) |
+| Package managers | None yet (no Homebrew, winget, AUR or deb package) - listed as future work |
+
+## CI
+
+`.github/workflows/ci.yml` has two jobs:
+
+- `engine` on Ubuntu: `cargo test --workspace --exclude anax-kv` and clippy with
+  `-D warnings`.
+- `portability` on a matrix of Ubuntu, macOS and Windows: `cargo check` for the CLI and
+  the two pure-Rust engine crates. Test execution stays on Linux, where the suite's
+  assumptions (shell tools, `/proc`, Unix sockets) hold.
+
+## Minimum requirements
+
+- Linux x86-64 tested; 8 GiB RAM; 2 GiB VRAM target (GPU optional - CPU is the measured fast
+  path for the 1B model here).
+- Rust 1.88+ to build.
+- Full inference needs a llama.cpp build and GGUF models; MiniGrid commands need `uv`.
+
+## Adding a platform
+
+1. Put the OS branch in `platform.rs` (or a `cfg` in the owning module), never scattered.
+2. Return `Option`/an explicit error when the capability is absent; do not guess.
+3. Add the target to the CI matrix when it can at least compile.
+4. Record the real behaviour in the matrix above - "check ok" is not "supported".

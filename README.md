@@ -216,8 +216,9 @@ anax measure -- cargo test
 
 ### Supported platforms
 
-Linux only, and only the development machine has been tested. The engine daemon uses a Unix
-domain socket. Windows and macOS are not claimed ([`docs/LIMITATIONS.md`](docs/LIMITATIONS.md)).
+Linux is supported and tested. The CLI also compiles for Windows and macOS, and the engine
+for ARM64; the engine daemon needs a Unix socket. The full matrix, adapters and evidence are
+in [`docs/PORTABILITY.md`](docs/PORTABILITY.md).
 
 ---
 

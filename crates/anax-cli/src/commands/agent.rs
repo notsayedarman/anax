@@ -407,10 +407,8 @@ fn run_tool(name: &str, args: &Json, ctx: &ToolCtx) -> Result<String> {
         }
         "run_shell" => {
             let command = args.get("command").and_then(Json::as_str).unwrap_or("");
-            let out = Command::new("timeout")
-                .args(["30", "bash", "-lc", command])
-                .current_dir(&ctx.workspace)
-                .output()?;
+            let mut cmd = crate::platform::shell_command(command);
+            let out = cmd.current_dir(&ctx.workspace).output()?;
             Ok(format!(
                 "exit={} stdout={} stderr={}",
                 out.status.code().unwrap_or(-1),

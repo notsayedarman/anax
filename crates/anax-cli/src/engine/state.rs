@@ -170,22 +170,9 @@ impl RuntimeState {
     }
 }
 
-/// Free VRAM in MiB as the driver reports it, if a GPU answers. The
-/// residency table admits against this as well as its policy budget.
+/// Free VRAM in MiB as the driver reports it, through the platform adapter.
 pub fn probe_device_free_mib() -> Option<u32> {
-    let out = std::process::Command::new("nvidia-smi")
-        .args([
-            "--query-gpu=memory.total,memory.used",
-            "--format=csv,noheader,nounits",
-        ])
-        .output()
-        .ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let line = text.lines().next()?;
-    let (total, used) = line.split_once(',')?;
-    let total: u32 = total.trim().parse().ok()?;
-    let used: u32 = used.trim().parse().ok()?;
-    Some(total.saturating_sub(used))
+    crate::platform::vram_free_mib()
 }
 
 /// The daemon: configuration, shared state and the event subscriber list.

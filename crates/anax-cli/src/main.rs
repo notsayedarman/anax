@@ -9,6 +9,7 @@ mod complete;
 mod config;
 mod doctor;
 mod engine;
+mod platform;
 mod procstat;
 
 use anax_core::json::Json;

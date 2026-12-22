@@ -24,6 +24,7 @@ dependencies = [
  "comfy-table",
  "crossterm",
  "dialoguer",
+ "getrandom 0.2.17",
  "indicatif",
  "libc",
  "owo-colors",

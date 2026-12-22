@@ -5,7 +5,6 @@ edition = "2024"
 description = "Rust adapter over llama.cpp sequence state save/restore for Anax"
 license = "Apache-2.0"
 repository = "https://github.com/notsayedarman/anax"
-homepage = "https://github.com/notsayedarman/anax"
 rust-version = "1.88"
 build = "build.rs"
 

@@ -133,22 +133,6 @@ pub fn start(engine: EngineConfig) -> Result<()> {
     )
 }
 
-#[cfg(unix)]
-fn terminate(pid: u32) -> std::io::Result<()> {
-    Command::new("kill")
-        .arg("-TERM")
-        .arg(pid.to_string())
-        .status()
-        .map(|_| ())
-}
-
-#[cfg(windows)]
-fn terminate(pid: u32) -> std::io::Result<()> {
-    Command::new("taskkill")
-        .args(["/PID", &pid.to_string()])
-        .status()
-        .map(|_| ())
-}
 
 /// Stop the daemon named by the socket's pid file.
 pub fn stop(engine: &EngineConfig) -> Result<()> {
@@ -165,9 +149,9 @@ pub fn stop(engine: &EngineConfig) -> Result<()> {
         }
         return Ok(());
     };
-    terminate(pid)?;
+    crate::platform::terminate(pid)?;
     for _ in 0..50 {
-        if std::os::unix::net::UnixStream::connect(socket).is_err() {
+        if ping(socket).is_none() {
             let _ = std::fs::remove_file(engine::pid_path(socket));
             let _ = std::fs::remove_file(socket);
             if !crate::is_quiet() {
@@ -304,13 +288,10 @@ pub fn logs(follow: bool, lines: Option<usize>) -> Result<()> {
 
 /// Follow the engine's event stream, one JSON object per line, until Ctrl-C.
 pub fn events(engine: &EngineConfig) -> Result<()> {
-    use std::io::{BufRead, BufReader, Write};
-    use std::os::unix::net::UnixStream;
-    let mut stream = UnixStream::connect(&engine.socket)
-        .map_err(|e| anyhow::anyhow!("engine not reachable on {}: {e}", engine.socket.display()))?;
-    stream.write_all(b"{\"method\":\"GET\",\"path\":\"/api/events\"}\n")?;
-    stream.flush()?;
-    let reader = BufReader::new(stream);
+    use std::io::BufRead;
+    let reader = crate::engine::subscribe_events(&engine.socket).map_err(|e| {
+        anyhow::anyhow!("engine not reachable on {}: {e}", engine.socket.display())
+    })?;
     for line in reader.lines() {
         let line = line?;
         if line.trim().is_empty() {

@@ -231,19 +231,11 @@ fn log_lines(n: usize) -> Vec<String> {
 fn spawn_event_reader(socket: PathBuf) -> mpsc::Receiver<String> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        use std::io::{BufRead, BufReader, Write};
-        use std::os::unix::net::UnixStream;
-        let Ok(mut stream) = UnixStream::connect(&socket) else {
+        use std::io::BufRead;
+        let Ok(reader) = crate::engine::subscribe_events(&socket) else {
             let _ = tx.send("event stream: engine unreachable".to_string());
             return;
         };
-        if stream
-            .write_all(b"{\"method\":\"GET\",\"path\":\"/api/events\"}\n")
-            .is_err()
-        {
-            return;
-        }
-        let reader = BufReader::new(stream);
         for line in reader.lines() {
             match line {
                 Ok(line) if !line.trim().is_empty() => {

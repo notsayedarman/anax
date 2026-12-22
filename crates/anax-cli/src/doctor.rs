@@ -1,59 +1,4 @@
 use anax_core::budget::VramBudget;
-use std::process::Command;
-
-fn read_trim(path: &str) -> Option<String> {
-    std::fs::read_to_string(path)
-        .ok()
-        .map(|s| s.trim().to_string())
-}
-
-fn os_name() -> String {
-    read_trim("/etc/os-release")
-        .and_then(|s| {
-            s.lines().find_map(|l| {
-                l.strip_prefix("PRETTY_NAME=")
-                    .map(|v| v.trim_matches('"').to_string())
-            })
-        })
-        .unwrap_or_else(|| "unknown".into())
-}
-
-fn cpu_name() -> String {
-    read_trim("/proc/cpuinfo")
-        .and_then(|s| {
-            s.lines().find_map(|l| {
-                l.strip_prefix("model name")
-                    .map(|v| v.trim_start_matches([' ', ':', '\t']).to_string())
-            })
-        })
-        .unwrap_or_else(|| "unknown".into())
-}
-
-fn ram_gib() -> Option<f64> {
-    read_trim("/proc/meminfo").and_then(|s| {
-        s.lines()
-            .find_map(|l| l.strip_prefix("MemTotal:"))
-            .and_then(|v| v.split_whitespace().next())
-            .and_then(|kib| kib.parse::<f64>().ok())
-            .map(|kib| kib / 1024.0 / 1024.0)
-    })
-}
-
-fn gpu() -> Option<(String, u32)> {
-    let out = Command::new("nvidia-smi")
-        .args([
-            "--query-gpu=name,memory.total",
-            "--format=csv,noheader,nounits",
-        ])
-        .output()
-        .ok()?;
-    let line = String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .next()?
-        .to_string();
-    let (name, mib) = line.rsplit_once(',')?;
-    Some((name.trim().to_string(), mib.trim().parse().ok()?))
-}
 
 /// Everything `doctor` reports, in a form other commands can reuse.
 pub(crate) struct Readiness {
@@ -66,6 +11,7 @@ pub(crate) struct Readiness {
 }
 
 pub(crate) fn readiness() -> Readiness {
+    let (os, cpu, _arch) = crate::platform::host();
     let models = std::fs::read_dir("models")
         .map(|d| {
             d.filter_map(|e| e.ok())
@@ -74,10 +20,10 @@ pub(crate) fn readiness() -> Readiness {
         })
         .unwrap_or(0);
     Readiness {
-        os: os_name(),
-        cpu: cpu_name(),
-        ram_gib: ram_gib(),
-        gpu: gpu(),
+        os,
+        cpu,
+        ram_gib: crate::platform::ram_gib(),
+        gpu: crate::platform::gpu(),
         models,
         runner: std::path::Path::new("tools/llama.cpp/build/bin/llama-cli").exists(),
     }
@@ -134,7 +80,7 @@ pub(crate) fn budget(args: &[String]) {
             }
         }
     }
-    let total = gpu().map(|(_, mib)| mib).unwrap_or(0);
+    let total = crate::platform::gpu().map(|(_, mib)| mib).unwrap_or(0);
     let b = VramBudget {
         total_mib: total,
         reserve_mib: reserve,

@@ -25,11 +25,16 @@ pub mod state;
 use crate::engine::state::{ApiError, Daemon, EngineConfig};
 use anax_core::json::Json;
 use std::collections::BTreeMap;
+#[cfg(unix)]
 use std::io::{BufRead, BufReader, Write};
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
+#[cfg(unix)]
 use std::sync::Arc;
+#[cfg(unix)]
 use std::time::Duration;
 
 fn obj(pairs: Vec<(&str, Json)>) -> Json {
@@ -113,6 +118,7 @@ pub fn dispatch(app: &Daemon, method: &str, path: &str, body: &Json) -> Result<J
 }
 
 /// Serve one client connection: read request lines until EOF, answer each.
+#[cfg(unix)]
 pub fn handle_conn(app: &Daemon, mut stream: UnixStream) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let read_stream = match stream.try_clone() {
@@ -168,6 +174,7 @@ pub fn handle_conn(app: &Daemon, mut stream: UnixStream) {
 }
 
 /// Stream engine events as JSON lines until the client goes away.
+#[cfg(unix)]
 fn stream_events(app: &Daemon, mut stream: UnixStream) {
     let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
     let events = app.subscribe();
@@ -200,6 +207,19 @@ fn stream_events(app: &Daemon, mut stream: UnixStream) {
 }
 
 /// Run the engine daemon in the foreground until killed.
+/// The engine daemon needs a Unix domain socket. Elsewhere the CLI still runs
+/// every stateless command; daemon-backed ones report this instead.
+#[cfg(not(unix))]
+pub fn run_daemon(_config: EngineConfig) -> Result<(), String> {
+    Err("the engine daemon needs a Unix socket; this platform runs the stateless CLI only".into())
+}
+
+#[cfg(not(unix))]
+pub fn request(_socket: &Path, _method: &str, _path: &str, _body: &Json) -> Result<Json, String> {
+    Err("the engine daemon needs a Unix socket; this platform runs the stateless CLI only".into())
+}
+
+#[cfg(unix)]
 pub fn run_daemon(config: EngineConfig) -> Result<(), String> {
     let socket = config.socket.clone();
     if let Some(parent) = socket.parent() {
@@ -238,6 +258,22 @@ pub fn run_daemon(config: EngineConfig) -> Result<(), String> {
     Ok(())
 }
 
+/// Subscribe to the engine's event stream and return its line reader.
+/// On platforms without a Unix socket there is nothing to subscribe to.
+#[cfg(unix)]
+pub fn subscribe_events(socket: &Path) -> std::io::Result<impl BufRead> {
+    use std::io::Write as _;
+    let mut stream = UnixStream::connect(socket)?;
+    stream.write_all(b"{\"method\":\"GET\",\"path\":\"/api/events\"}\n")?;
+    stream.flush()?;
+    Ok(BufReader::new(stream))
+}
+
+#[cfg(not(unix))]
+pub fn subscribe_events(_socket: &Path) -> std::io::Result<std::io::Cursor<Vec<u8>>> {
+    Ok(std::io::Cursor::new(Vec::new()))
+}
+
 /// Pid file next to the socket.
 pub fn pid_path(socket: &Path) -> std::path::PathBuf {
     socket.with_file_name("engine.pid")
@@ -245,6 +281,7 @@ pub fn pid_path(socket: &Path) -> std::path::PathBuf {
 
 /// One request to a running daemon. Returns the response body, or the
 /// engine's error message.
+#[cfg(unix)]
 pub fn request(socket: &Path, method: &str, path: &str, body: &Json) -> Result<Json, String> {
     let mut stream = UnixStream::connect(socket)
         .map_err(|e| format!("engine not reachable on {}: {e}", socket.display()))?;

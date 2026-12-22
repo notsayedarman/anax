@@ -5,11 +5,10 @@ edition = "2024"
 description = "Engine library for the Anax local AI runtime: Mind Image, branches, assimilation, residency"
 license = "Apache-2.0"
 repository = "https://github.com/notsayedarman/anax"
-homepage = "https://github.com/notsayedarman/anax"
 rust-version = "1.88"
 
 # The zero-dependency convention has one recorded exception: a vetted
 # cryptographic hash. See docs/DECISIONS.md D19.
 [dependencies]
-blake3 = "1"
+blake3 = { version = "1", features = ["pure"] }
 ed25519-dalek = "2"
