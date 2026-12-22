@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>XenArchy - a local, memory-centric AI runtime</title>
+<style>
+  :root {
+    --paper: #f4f1e8;
+    --paper-2: #ece8dc;
+    --ink: #191813;
+    --ink-2: #56534a;
+    --faint: #7c776a;
+    --rule: #d4cec0;
+    --rule-strong: #a8a294;
+    --accent: #2d5a4c;
+    --accent-2: #22463b;
+    --accent-soft: #e1eae3;
+    --negative: #8a3b32;
+    --negative-soft: #f0e2de;
+    --warn: #7a5318;
+    --warn-soft: #efe6d2;
+    --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --font-body: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-mono: "SFMono-Regular", "JetBrains Mono", Consolas, monospace;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    background: #111;
+    color: var(--ink);
+    font-family: var(--font-body);
+    overflow: hidden;
+  }
+  .deck {
+    position: absolute; inset: 0; margin: auto;
+    width: 100vw; height: 100vh;
+    max-width: calc(100vh * 16 / 9);
+    max-height: calc(100vw * 9 / 16);
+    background: var(--paper);
+    overflow: hidden;
+  }
+  .slide {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; justify-content: center;
+    padding: clamp(22px, 4.4vw, 64px);
+    opacity: 0; visibility: hidden;
+    transition: opacity .28s ease;
+    background: var(--paper);
+    overflow: hidden;
+  }
+  .slide.active { opacity: 1; visibility: visible; }
+  .slide::after {
+    content: attr(data-label);
+    position: absolute; right: clamp(22px, 4.4vw, 64px); bottom: 16px;
+    font-family: var(--font-mono); font-size: 10px; letter-spacing: .12em;
+    color: var(--faint); text-transform: uppercase;
+  }
+  .content { width: 100%; display: flex; flex-direction: column; gap: clamp(10px, 1.6vh, 20px); }
+
+  .kicker {
+    font-family: var(--font-mono); font-size: clamp(10px, .95vw, 12px);
+    letter-spacing: .16em; text-transform: uppercase; color: var(--faint);
+  }
+  h1, h2, h3 { font-family: var(--font-display); font-weight: 500; line-height: 1.08; letter-spacing: -.015em; }
+  h1 { font-size: clamp(40px, 6.4vw, 96px); }
+  h2 { font-size: clamp(26px, 3.3vw, 46px); }
+  h3 { font-size: clamp(16px, 1.5vw, 21px); line-height: 1.2; }
+  p, li { font-size: clamp(13px, 1.18vw, 17px); line-height: 1.5; color: var(--ink-2); }
+  strong { color: var(--ink); font-weight: 600; }
+  em { font-style: normal; color: var(--accent); }
+  .lead { font-family: var(--font-display); font-size: clamp(17px, 1.75vw, 24px); color: var(--ink); line-height: 1.4; }
+  .small { font-size: clamp(10px, .9vw, 12px); color: var(--faint); }
+  .rule { height: 1px; background: var(--rule); }
+  code, .mono { font-family: var(--font-mono); font-size: .92em; }
+
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(12px, 1.6vw, 24px); }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: clamp(10px, 1.4vw, 20px); }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: clamp(8px, 1.1vw, 16px); }
+
+  .card {
+    border-top: 1px solid var(--rule-strong);
+    padding-top: 12px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .card .tag {
+    font-family: var(--font-mono); font-size: 10px; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--faint);
+  }
+  .card p { font-size: clamp(11px, 1.02vw, 14px); }
+
+  .stat { display: flex; flex-direction: column; gap: 2px; }
+  .stat .n { font-family: var(--font-display); font-size: clamp(24px, 3vw, 40px); color: var(--ink); line-height: 1; }
+  .stat .l { font-family: var(--font-mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+  .stat .c { font-size: clamp(10px, .85vw, 12px); color: var(--ink-2); }
+
+  .pill {
+    display: inline-block; font-family: var(--font-mono); font-size: 10px;
+    letter-spacing: .08em; text-transform: uppercase;
+    padding: 3px 8px; border: 1px solid var(--rule-strong); color: var(--ink-2); white-space: nowrap;
+  }
+  .pill--ok { border-color: var(--accent); color: var(--accent-2); background: var(--accent-soft); }
+  .pill--neg { border-color: var(--negative); color: var(--negative); background: var(--negative-soft); }
+  .pill--warn { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); }
+
+  .mono-block {
+    font-family: var(--font-mono); font-size: clamp(10px, .98vw, 13px); line-height: 1.55;
+    background: var(--paper-2); border-left: 3px solid var(--accent);
+    padding: 14px 18px; color: var(--ink-2); white-space: pre-wrap;
+  }
+  .mono-block .cmd { color: var(--accent-2); }
+  .mono-block .hi { color: var(--ink); font-weight: 600; }
+  .mono-block .neg { color: var(--negative); }
+
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--rule); font-size: clamp(10px, .98vw, 13.5px); vertical-align: top; }
+  th { font-family: var(--font-mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); font-weight: 400; }
+  td.num { font-family: var(--font-mono); white-space: nowrap; }
+
+  .bars { display: flex; align-items: flex-end; gap: clamp(10px, 2vw, 34px); height: clamp(120px, 22vh, 210px); padding-top: 8px; }
+  .bar { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; justify-content: flex-end; }
+  .bar .fill { width: 100%; background: var(--accent); opacity: .85; }
+  .bar .v { font-family: var(--font-mono); font-size: 11px; color: var(--ink); }
+  .bar .k { font-family: var(--font-mono); font-size: 10px; color: var(--faint); text-transform: uppercase; }
+
+  .quote { font-family: var(--font-display); font-size: clamp(20px, 2.6vw, 36px); line-height: 1.25; color: var(--ink); max-width: 26ch; }
+  .note { font-size: clamp(10px, .9vw, 12px); color: var(--faint); }
+
+  .progress { position: fixed; top: 0; left: 0; height: 2px; background: var(--accent); width: 0; z-index: 10; transition: width .25s; }
+  .controls {
+    position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 14px; z-index: 10;
+    font-family: var(--font-mono); font-size: 11px; color: #56534a;
+    background: rgba(244, 241, 232, .88);
+    padding: 5px 10px; border-radius: 999px;
+  }
+  .controls button {
+    background: transparent; border: 1px solid #8a8578; color: #3a3833;
+    width: 26px; height: 26px; border-radius: 50%; cursor: pointer; font-size: 12px;
+  }
+  .controls button:hover { border-color: var(--accent); color: var(--accent); }
+  .notes { display: none; }
+
+  @media (max-width: 700px) {
+    .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+    .slide { padding: 18px; }
+  }
+  @media print {
+    @page { size: 16in 9in; margin: 0; }
+    body { overflow: visible; background: #fff; }
+    .deck { position: static; width: auto; height: auto; max-width: none; max-height: none; }
+    .slide {
+      position: relative; inset: auto; opacity: 1 !important; visibility: visible !important;
+      width: 16in; height: 9in; page-break-after: always; break-after: page;
+      transform: none !important; transition: none !important;
+    }
+    .progress, .controls { display: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="progress" id="progress"></div>
+
+<main class="deck" id="deck">
+
+  <!-- 1 title -->
+  <section class="slide active" data-label="XenArchy · 2026-12-22">
+    <div class="content">
+      <p class="kicker">Independent AI systems research · private draft</p>
+      <h1>XenArchy</h1>
+      <p class="lead">A local, memory-centric AI runtime.<br />Verified executable methods in a versioned Mind Image.</p>
+      <div class="rule" style="max-width: 520px"></div>
+      <p class="small">Sayed Arman · 2026-12-22 · Apache-2.0 · one user, one machine, no cloud</p>
+    </div>
+    <aside class="notes">Formerly Compact Mosaic. The Mind Image keeps the .mosaic format name for data compatibility.</aside>
+  </section>
+
+  <!-- 2 problem -->
+  <section class="slide" data-label="The problem">
+    <div class="content">
+      <p class="kicker">01 · The problem</p>
+      <h2>Most capability lives in weights, and memory is treated as context.</h2>
+      <div class="grid-3" style="margin-top: 6px">
+        <div class="card"><span class="tag">Weights</span><h3>Costly and opaque</h3><p>Updating a model per task is expensive, slow to inspect, and impossible on a 2 GiB laptop GPU.</p></div>
+        <div class="card"><span class="tag">Context</span><h3>Temporary and fragile</h3><p>What is in the window disappears at the next restart. It is not identity, not provenance.</p></div>
+        <div class="card"><span class="tag">Retrieval</span><h3>Text, not procedures</h3><p>RAG returns passages. A passage is not a checked, executable method, and its correctness is delegated to answer time.</p></div>
+      </div>
+    </div>
+    <aside class="notes">Sources: README problem framing; portfolio content (problem.ts); GOAL.md A1/A17.</aside>
+  </section>
+
+  <!-- 3 thesis -->
+  <section class="slide" data-label="The thesis">
+    <div class="content">
+      <p class="kicker">02 · The thesis under test</p>
+      <p class="quote">"Memory is the architecture; the model is one component."</p>
+      <div class="grid-4" style="margin-top: 6px">
+        <div class="card"><span class="tag">induce</span><p>Enumerate candidate methods from cleaned example rows, smallest first.</p></div>
+        <div class="card"><span class="tag">verify</span><p>Check on held-out rows; commit only what passes, quarantine the rest.</p></div>
+        <div class="card"><span class="tag">persist</span><p>Write to a checksummed, signed, branchable image with a ledger.</p></div>
+        <div class="card"><span class="tag">route</span><p>Answer queries from the image alone, after the source is deleted.</p></div>
+      </div>
+      <p class="note">The claim is not "a new learning algorithm". It is that this loop is useful, measurable and honest about its limits.</p>
+    </div>
+    <aside class="notes">GOAL.md A1, A17. The paper states explicitly that no ingredient is new on its own.</aside>
+  </section>
+
+  <!-- 4 architecture -->
+  <section class="slide" data-label="Architecture">
+    <div class="content">
+      <p class="kicker">03 · Architecture</p>
+      <h2>One canonical mind, explicit layers.</h2>
+      <svg viewBox="0 0 980 330" style="width:100%; height:auto; max-height: 46vh" role="img" aria-label="Architecture diagram">
+        <defs>
+          <marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#56534a"/></marker>
+        </defs>
+        <g font-family="Inter, sans-serif" font-size="13" fill="#191813">
+          <rect x="0" y="10" width="150" height="48" fill="#e1eae3" stroke="#2d5a4c"/><text x="75" y="32" text-anchor="middle">xenarch CLI</text><text x="75" y="48" text-anchor="middle" font-size="10" fill="#56534a">Rust · Clap</text>
+          <rect x="200" y="10" width="150" height="48" fill="#ece8dc" stroke="#a8a294"/><text x="275" y="32" text-anchor="middle">engine daemon</text><text x="275" y="48" text-anchor="middle" font-size="10" fill="#56534a">Unix socket · JSON lines</text>
+          <rect x="400" y="10" width="150" height="48" fill="#ece8dc" stroke="#a8a294"/><text x="475" y="32" text-anchor="middle">Mind Image store</text><text x="475" y="48" text-anchor="middle" font-size="10" fill="#56534a">BLAKE3 · Ed25519 · branches</text>
+          <rect x="600" y="10" width="150" height="48" fill="#ece8dc" stroke="#a8a294"/><text x="675" y="32" text-anchor="middle">synthesis</text><text x="675" y="48" text-anchor="middle" font-size="10" fill="#56534a">enumeration + probes</text>
+          <rect x="800" y="10" width="170" height="48" fill="#ece8dc" stroke="#a8a294"/><text x="885" y="32" text-anchor="middle">organ scheduler</text><text x="885" y="48" text-anchor="middle" font-size="10" fill="#56534a">residency · budget</text>
+
+          <rect x="200" y="130" width="150" height="48" fill="#f4f1e8" stroke="#a8a294"/><text x="275" y="152" text-anchor="middle">llama.cpp / ggml</text><text x="275" y="168" text-anchor="middle" font-size="10" fill="#56534a">C++ · CPU / CUDA / Vulkan</text>
+          <rect x="400" y="130" width="150" height="48" fill="#f4f1e8" stroke="#a8a294"/><text x="475" y="152" text-anchor="middle">GCD / KV cache</text><text x="475" y="168" text-anchor="middle" font-size="10" fill="#56534a">sequence state · bit-exact</text>
+          <rect x="600" y="130" width="150" height="48" fill="#f4f1e8" stroke="#a8a294"/><text x="675" y="152" text-anchor="middle">MiniGrid bridge</text><text x="675" y="168" text-anchor="middle" font-size="10" fill="#56534a">Python child process</text>
+          <rect x="800" y="130" width="170" height="48" fill="#f4f1e8" stroke="#a8a294"/><text x="885" y="152" text-anchor="middle">GGUF organs</text><text x="885" y="168" text-anchor="middle" font-size="10" fill="#56534a">granite · SmolVLM · whisper · Kokoro</text>
+
+          <rect x="200" y="250" width="770" height="52" fill="#ece8dc" stroke="#a8a294"/>
+          <text x="585" y="272" text-anchor="middle">SSD · mind.mosaic · objects · refs · index</text>
+          <text x="585" y="290" text-anchor="middle" font-size="10" fill="#56534a">immutable objects, atomic ref swap, retention policy, rebuildable index</text>
+
+          <g stroke="#56534a" fill="none" marker-end="url(#a)">
+            <line x1="150" y1="34" x2="196" y2="34"/>
+            <line x1="350" y1="34" x2="396" y2="34"/>
+            <line x1="550" y1="34" x2="596" y2="34"/>
+            <line x1="750" y1="34" x2="796" y2="34"/>
+            <line x1="275" y1="58" x2="275" y2="126"/>
+            <line x1="885" y1="58" x2="885" y2="126"/>
+            <line x1="275" y1="178" x2="275" y2="246"/>
+          </g>
+        </g>
+      </svg>
+      <p class="note">Four Rust crates with no engine dependencies; llama.cpp and MiniGrid stay behind explicit boundaries.</p>
+    </div>
+    <aside class="notes">Crates: xenarch-core, xenarch-env, xenarch-kv, xenarch-cli. The daemon is optional; stateless commands run in-process.</aside>
+  </section>
+
+  <!-- 5 image -->
+  <section class="slide" data-label="Mind Image">
+    <div class="content">
+      <p class="kicker">04 · The substrate</p>
+      <h2>The Mind Image is treated like a model file.</h2>
+      <div class="grid-4">
+        <div class="stat"><span class="n">v3</span><span class="l">format</span><span class="c">v1 and v2 still load</span></div>
+        <div class="stat"><span class="n">32 B</span><span class="l">BLAKE3</span><span class="c">checksum + ledger chain</span></div>
+        <div class="stat"><span class="n">Ed25519</span><span class="l">signature</span><span class="c">optional, explicit trust</span></div>
+        <div class="stat"><span class="n">1 id</span><span class="l">branches</span><span class="c">memory states, never a second self</span></div>
+      </div>
+      <div class="grid-2" style="margin-top: 4px">
+        <div class="card"><span class="tag">Durability</span><p>Journal append and fsync, atomic image swap, read-only backup, retention policy. Torn tails are ignored on replay.</p></div>
+        <div class="card"><span class="tag">Reload</span><p>A routing fingerprint (compartment, method, exact value bits) must match after reload: identity and behavior, not just bytes.</p></div>
+      </div>
+    </div>
+    <aside class="notes">image.rs, journal.rs, branch.rs, routing.rs. D19/D22 in DECISIONS.md cover the cryptographic choices.</aside>
+  </section>
+
+  <!-- 6 evidence -->
+  <section class="slide" data-label="What is proven">
+    <div class="content">
+      <p class="kicker">05 · Evidence</p>
+      <h2>What is actually demonstrated.</h2>
+      <table>
+        <tr><th>Claim</th><th>How</th><th>Status</th></tr>
+        <tr><td>Answers after the source is deleted</td><td>Recorded PTY demo: assimilate, ask 12, remove CSV, ask 15</td><td class="num">demonstrated</td></tr>
+        <tr><td>Reload keeps identity and routing</td><td><code>image verify</code>, fingerprint compared</td><td class="num">demonstrated</td></tr>
+        <tr><td>KV sequence state is bit-exact</td><td>Restore, fresh context, file reload; forks diverge</td><td class="num">tested on real GGUF</td></tr>
+        <tr><td>Eight-organ pool under 2048 MiB</td><td>nvidia-smi sampling, 1967 MiB peak</td><td class="num">measured probe</td></tr>
+        <tr><td>Signed image with trust-on-open</td><td>BLAKE3 + Ed25519, daemon refuses wrong key</td><td class="num">demonstrated</td></tr>
+        <tr><td>CLI is the controller</td><td>Clap tree, Unix-socket daemon, runtime groups</td><td class="num">implemented</td></tr>
+        <tr><td>Engine test suite</td><td>311 tests, clippy clean</td><td class="num">green</td></tr>
+      </table>
+      <p class="note">Probes are labeled probes. "Demonstrated" means an artifact exists, not that it is a final claim.</p>
+    </div>
+    <aside class="notes">Test counts: 59 CLI, 150 core, 97 env, 1 KV unit, 4 KV integration.</aside>
+  </section>
+
+  <!-- 7 official scale -->
+  <section class="slide" data-label="Official-scale measurements">
+    <div class="content">
+      <p class="kicker">06 · Measurements at official scale</p>
+      <h2>Full-set numbers, including the unflattering ones.</h2>
+      <div class="grid-4">
+        <div class="stat"><span class="n">0.396</span><span class="l">HumanEval pass@1</span><span class="c">65 / 164 · baseline 0.0</span></div>
+        <div class="stat"><span class="n">13.23</span><span class="l">perplexity</span><span class="c">±0.57 · reproduced exactly</span></div>
+        <div class="stat"><span class="n">66.3 / 19.3</span><span class="l">tokens/s</span><span class="c">pp512 / tg128 · CPU 4 threads</span></div>
+        <div class="stat"><span class="n">1002 MiB</span><span class="l">VRAM envelope</span><span class="c">37 samples · exit 0</span></div>
+      </div>
+      <p class="lead" style="margin-top: 6px">The 164-problem run is the whole benchmark, not a subset. A 10-problem probe had said 0.60; the full set says 0.396. Small samples move a lot.</p>
+      <p class="note">These numbers describe the frozen 1.46B organ, not the method-memory invention. Protocol files sit next to every run.</p>
+    </div>
+    <aside class="notes">Artifacts: reports/eval-humaneval-20261222-115301, reports/ppl-wikitext103-20261222-114537, reports/llama-bench-20261222-114959, reports/vram-envelope-20261222-113508.</aside>
+  </section>
+
+  <!-- 8 demo -->
+  <section class="slide" data-label="Recorded demonstration">
+    <div class="content">
+      <p class="kicker">07 · Recorded demonstration</p>
+      <h2>Source removed, answer unchanged.</h2>
+      <pre class="mono-block"><span class="cmd">$ xenarch assimilate --dataset arith.csv --image demo.mosaic</span>
+Committed(Method { expr: Add(Var(0), Var(1)), arity: 2, support: 30, fit_pass: 1.0, held_out_pass: 1.0 })
+<span class="cmd">$ xenarch ask --image demo.mosaic --inputs 3,9</span>
+<span class="hi">12</span>
+<span class="cmd">$ mv arith.csv arith.csv.gone</span>
+arith.csv: absent
+<span class="cmd">$ xenarch ask --image demo.mosaic --inputs 7,8</span>
+<span class="hi">15</span>
+<span class="cmd">$ xenarch image verify demo.mosaic</span>
+PASS identity and routing identical after reload: compact-mosaic v2
+<span class="cmd">$ xenarch image verify demo.mosaic --pubkey keys/mind.pub</span>
+signature: TRUSTED 03b816d8...</pre>
+      <p class="note">Reproducible: scripts/demo_e2e.sh writes protocol, raw PTY capture and transcript, and fails if a moment is missing.</p>
+    </div>
+    <aside class="notes">The demo does not prove source independence by syscall tracing; that remains a roadmap item. Path absence is the current evidence.</aside>
+  </section>
+
+  <!-- 9 negatives -->
+  <section class="slide" data-label="Negative results">
+    <div class="content">
+      <p class="kicker">08 · Negative results</p>
+      <h2>The most credible part: what did not work.</h2>
+      <div class="grid-2">
+        <div class="card"><span class="tag">Hierarchy</span><p><strong>2.53x fewer evaluations than flat</strong> - but a plain arity index matches it exactly (6000 vs 6000). The gain is the partition, not hierarchy.</p></div>
+        <div class="card"><span class="tag">Method memory</span><p>Four schemes never beat the exact transition table on held-out DoorKey episodes: methods 0.832-0.860 vs exact 0.874.</p></div>
+        <div class="card"><span class="tag">Learners</span><p>Tabular Q, linear Q, REINFORCE, options and R-max: <strong>zero successes on DoorKey</strong> at their budgets. Curiosity: 4 in 2000 episodes.</p></div>
+        <div class="card"><span class="tag">Descriptors</span><p>Four allocentric descriptor designs, no consistent prediction gain over the equal-length view descriptor. One descriptor also had a geometry bug, now fixed.</p></div>
+      </div>
+      <p class="note" style="margin-top: 4px">Each line was closed by its own kill criterion and kept in the record, not tuned into a story.</p>
+    </div>
+    <aside class="notes">Sources: docs/STATUS.md, docs/LEARNER-DESIGN.md, paper §4.4-4.5, reports/ablate-fair-*.</aside>
+  </section>
+
+  <!-- 10 contribution -->
+  <section class="slide" data-label="What would make it a contribution">
+    <div class="content">
+      <p class="kicker">09 · The one research-shaped result</p>
+      <h2>At equal bytes, a method can beat raw examples.</h2>
+      <div class="grid-2" style="align-items: end">
+        <div>
+          <p class="lead">A <strong>72-byte</strong> induced method reached held-out accuracy <strong>1.000</strong>; the best raw-example arm at the same byte budget reached <strong>0.006-0.024</strong> on four arithmetic families.</p>
+          <p style="margin-top: 8px">This is the only comparison so far that could become a real empirical statement about compression-as-generalization in this setting.</p>
+        </div>
+        <div class="bars">
+          <div class="bar"><span class="v">1.000</span><div class="fill" style="height: 92%"></div><span class="k">method</span></div>
+          <div class="bar"><span class="v">0.024</span><div class="fill" style="height: 4%; background: #8a3b32"></div><span class="k">chunk max</span></div>
+        </div>
+      </div>
+      <p class="note">Honest caveat: four in-language arithmetic datasets, one probe, method language designed for the data. The next test is out-of-language families with seeds and a pre-registered kill criterion.</p>
+    </div>
+    <aside class="notes">reports/ablate-chunks-20261219-174413/protocol.txt; dossier H3.</aside>
+  </section>
+
+  <!-- 11 prior art -->
+  <section class="slide" data-label="Prior art">
+    <div class="content">
+      <p class="kicker">10 · Prior art and novelty</p>
+      <h2>Every ingredient has ancestors. The combination is the artifact.</h2>
+      <table>
+        <tr><th>Component</th><th>Closest prior art</th><th>What differs here</th></tr>
+        <tr><td>Method induction</td><td>DreamCoder, FlashFill / PROSE, SyGuS, Albarghouthi et al.</td><td>Durable personal memory with commit / quarantine and a ledger</td></tr>
+        <tr><td>Branchable KV</td><td>PagedAttention, SGLang / RadixAttention, Prompt Cache</td><td>A Rust adapter over llama.cpp state, exactness tested</td></tr>
+        <tr><td>Memory without weights</td><td>MemGPT, Larimar, Voyager, CLS</td><td>A symbolic, inspectable, signed image rather than vectors or context</td></tr>
+        <tr><td>Spatial memory</td><td>Active Neural SLAM, Spatial Semantic Hierarchy, frontier exploration</td><td>The map persisted as an inspectable facet inside the image</td></tr>
+        <tr><td>Epistemic ledger</td><td>Truth maintenance systems, AGM belief revision, argumentation</td><td>A record only: stored claims and two-sided evidence, no solver</td></tr>
+      </table>
+      <p class="note">Novelty verdict from the internal audit: category 3 at best ("new combination of established mechanisms"). No contribution reaches "new mechanism" on current evidence.</p>
+    </div>
+    <aside class="notes">research-dossier/06_NOVELTY_ASSESSMENT.md, 07_LITERATURE_REVIEW.md.</aside>
+  </section>
+
+  <!-- 12 2 GiB -->
+  <section class="slide" data-label="The 2 GiB question">
+    <div class="content">
+      <p class="kicker">11 · The 2 GiB question</p>
+      <h2>Measured, but not the same as enforced.</h2>
+      <div class="grid-3">
+        <div class="stat"><span class="n">1967</span><span class="l">MiB eight-organ pool</span><span class="c">of 2048 · 81 MiB headroom</span></div>
+        <div class="stat"><span class="n">1002</span><span class="l">MiB envelope rerun</span><span class="c">generator only · 37 samples</span></div>
+        <div class="stat"><span class="n">64</span><span class="l">MiB reserve policy</span><span class="c">512 was measured infeasible</span></div>
+      </div>
+      <div class="grid-2" style="margin-top: 4px">
+        <div class="card"><span class="tag">What holds</span><p>VRAM admission is a real state machine; it now checks both the policy budget and the device's actually free memory, and refuses with numbers without changing state.</p></div>
+        <div class="card"><span class="tag">What does not hold yet</span><p>The daemon does not own the KV allocations of external model processes. "2 GiB enforced" is not yet a memory guarantee for every organ.</p></div>
+      </div>
+    </div>
+    <aside class="notes">docs/BENCHMARKS.md, DECISIONS D11/D18/D20, residency.rs, budget.rs.</aside>
+  </section>
+
+  <!-- 13 roadmap -->
+  <section class="slide" data-label="Roadmap">
+    <div class="content">
+      <p class="kicker">12 · Roadmap, ordered by information value</p>
+      <h2>What would change the claim.</h2>
+      <div class="grid-2">
+        <div class="card"><span class="tag">P0 · equal-bytes, extended</span><p>Out-of-language families (modulo, piecewise, trig, noisy), 5 seeds, raw / linear / tree / index arms, bytes from serialized artifacts. Pre-register the kill criterion. <span class="pill pill--warn">next</span></p></div>
+        <div class="card"><span class="tag">P1 · traced source removal</span><p>Answer under strace or a namespace where the source cannot exist. <span class="pill pill--warn">next</span></p></div>
+        <div class="card"><span class="tag">P2 · verification reliability</span><p>Noise injection, false accept / false reject, a third untouched test set. <span class="pill">open</span></p></div>
+        <div class="card"><span class="tag">P3 · crash consistency</span><p>Fault injection at every save byte offset: zero invalid states. <span class="pill">open</span></p></div>
+        <div class="card"><span class="tag">P4 · official-scale benchmarks</span><p>HumanEval done (164). Next MMLU at n≥500 and GSM8K at n≥200. <span class="pill pill--ok">1 of 15</span></p></div>
+        <div class="card"><span class="tag">P5 · external reproduction</span><p>A second machine or a clean-clone runbook. The missing piece for any final claim. <span class="pill pill--neg">external</span></p></div>
+      </div>
+    </div>
+    <aside class="notes">research-dossier/09_EXPERIMENTAL_DESIGN.md and 17_DEVELOPMENT_ROADMAP.md.</aside>
+  </section>
+
+  <!-- 14 close -->
+  <section class="slide" data-label="What I claim">
+    <div class="content">
+      <p class="kicker">13 · Close</p>
+      <h2>What I claim, and what I do not.</h2>
+      <div class="grid-2">
+        <div class="card"><span class="tag" style="color: var(--accent)">Claimed</span>
+          <p>A working Rust runtime with a versioned, signed, branchable method image; answers after source removal; reload-identical routing; bit-exact KV state restore; a CLI that controls it all; documented negatives.</p></div>
+        <div class="card"><span class="tag" style="color: var(--negative)">Not claimed</span>
+          <p>A new neural architecture, a trained model, a validated cognitive architecture, a solved learner, or frontier capability from 1B-organ benchmarks.</p></div>
+      </div>
+      <p class="lead" style="margin-top: 6px">The useful outcome is a measured answer - positive or negative - to one narrow question: does verified method memory beat raw memory at equal bytes?</p>
+      <p class="small">xenarch · 311 tests · clippy clean · Apache-2.0 · private repository · sayedarman9064@gmail.com</p>
+    </div>
+    <aside class="notes">If the equal-bytes result fails out of language, present the work as a negative-results and systems-engineering study. That is still a legitimate research narrative.</aside>
+  </section>
+
+</main>
+
+<nav class="controls" aria-label="Slide controls">
+  <button id="prev" aria-label="Previous slide">←</button>
+  <span><span id="current">1</span> / <span id="total">14</span></span>
+  <button id="next" aria-label="Next slide">→</button>
+</nav>
+
+<script>
+  const slides = [...document.querySelectorAll('.slide')];
+  let current = 1;
+  document.getElementById('total').textContent = slides.length;
+  const progress = document.getElementById('progress');
+
+  function show(n) {
+    current = Math.max(1, Math.min(slides.length, n));
+    slides.forEach((s, i) => s.classList.toggle('active', i === current - 1));
+    document.getElementById('current').textContent = current;
+    progress.style.width = (current / slides.length) * 100 + '%';
+    if (location.hash !== '#' + current) history.replaceState(null, '', '#' + current);
+  }
+  const next = () => show(current + 1);
+  const prev = () => show(current - 1);
+  document.getElementById('next').addEventListener('click', next);
+  document.getElementById('prev').addEventListener('click', prev);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') { e.preventDefault(); next(); }
+    if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); prev(); }
+    if (e.key === 'Home') show(1);
+    if (e.key === 'End') show(slides.length);
+  });
+  document.getElementById('deck').addEventListener('click', (e) => {
+    if (e.target.closest('a, button, pre, table')) return;
+    next();
+  });
+  show(Math.min(slides.length, parseInt(location.hash.slice(1) || '1', 10) || 1));
+</script>
+</body>
+</html>

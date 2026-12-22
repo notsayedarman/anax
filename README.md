@@ -108,6 +108,12 @@ The agent uses an OpenAI-compatible endpoint (`agent_base_url`, `agent_model`,
 `agent_api_key_env`; `xenarch config set ...`). Irreversible tools always ask; `--yes` only
 covers reversible ones; `--dry-run` executes nothing.
 
+## Presentation
+
+`presentation/xenarchy.html` is a self-contained slide deck: no CDN, no build step, arrow
+keys navigate, and the print stylesheet exports one slide per page.
+`presentation/xenarchy.pdf` is the 14-page render.
+
 ## Senses (local tooling, gitignored)
 
 - Generator: llama.cpp + a GGUF model in `models/`.
