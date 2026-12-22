@@ -4,31 +4,17 @@
 //! Stateful operations (memory branches, environment sessions, VRAM
 //! residency) go to the engine daemon over its local Unix socket.
 
-mod agent_cmds;
+mod commands;
 mod complete;
 mod config;
-mod daemon;
-mod daemon_branch;
-mod daemon_env;
-mod daemon_image;
-mod daemon_methods;
-mod daemon_sense;
-mod daemon_state;
 mod doctor;
-mod engine_cmd;
-mod env_cmds;
-mod feed_cmd;
-mod image_cmds;
-mod model_cmds;
-mod plan_cmd;
+mod engine;
 mod procstat;
-mod runtime_cmd;
-mod sense_cmd;
 
+use anax_core::json::Json;
 use clap::{Args, Parser, Subcommand};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use anax_core::json::Json;
 
 static QUIET: AtomicBool = AtomicBool::new(false);
 
@@ -465,8 +451,8 @@ enum ImageCmd {
     },
 }
 
-fn engine_flags(flags: &EngineFlags) -> anyhow::Result<daemon_state::EngineConfig> {
-    engine_cmd::resolve(
+fn engine_flags(flags: &EngineFlags) -> anyhow::Result<engine::state::EngineConfig> {
+    commands::engine::resolve(
         flags.workspace.clone(),
         flags.socket.clone(),
         flags.vram_mib,
@@ -474,7 +460,7 @@ fn engine_flags(flags: &EngineFlags) -> anyhow::Result<daemon_state::EngineConfi
     )
 }
 
-fn socket_only(flags: &EngineFlags) -> daemon_state::EngineConfig {
+fn socket_only(flags: &EngineFlags) -> engine::state::EngineConfig {
     let mut engine = config::Config::load().engine();
     if let Some(socket) = &flags.socket {
         engine.socket = socket.clone();
@@ -506,10 +492,10 @@ fn run(cli: Cli) -> anyhow::Result<()> {
 
     match cli.command {
         Command::Init(args) => init(args),
-        Command::Start(flags) => engine_cmd::start(engine_flags(&flags)?),
-        Command::Stop(flags) => engine_cmd::stop(&socket_only(&flags)),
-        Command::Restart(flags) => engine_cmd::restart(engine_flags(&flags)?),
-        Command::Status(flags) => engine_cmd::status(&engine_flags(&flags)?, json),
+        Command::Start(flags) => commands::engine::start(engine_flags(&flags)?),
+        Command::Stop(flags) => commands::engine::stop(&socket_only(&flags)),
+        Command::Restart(flags) => commands::engine::restart(engine_flags(&flags)?),
+        Command::Status(flags) => commands::engine::status(&engine_flags(&flags)?, json),
         Command::Doctor => {
             doctor::doctor();
             Ok(())
@@ -520,12 +506,12 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         }
         Command::Config { cmd } => config_cmd(cmd, json),
         Command::Engine { cmd } => match cmd {
-            EngineCmd::Start(flags) => engine_cmd::start(engine_flags(&flags)?),
-            EngineCmd::Stop(flags) => engine_cmd::stop(&socket_only(&flags)),
-            EngineCmd::Restart(flags) => engine_cmd::restart(engine_flags(&flags)?),
-            EngineCmd::Status(flags) => engine_cmd::status(&engine_flags(&flags)?, json),
-            EngineCmd::Health(flags) => engine_cmd::health(&engine_flags(&flags)?, json),
-            EngineCmd::Run(flags) => engine_cmd::run(engine_flags(&flags)?),
+            EngineCmd::Start(flags) => commands::engine::start(engine_flags(&flags)?),
+            EngineCmd::Stop(flags) => commands::engine::stop(&socket_only(&flags)),
+            EngineCmd::Restart(flags) => commands::engine::restart(engine_flags(&flags)?),
+            EngineCmd::Status(flags) => commands::engine::status(&engine_flags(&flags)?, json),
+            EngineCmd::Health(flags) => commands::engine::health(&engine_flags(&flags)?, json),
+            EngineCmd::Run(flags) => commands::engine::run(engine_flags(&flags)?),
         },
         Command::Runtime { flags, cmd } => runtime_cmd(&flags, cmd),
         Command::Agent { cmd } => match cmd {
@@ -534,28 +520,28 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                 Ok(())
             }
             AgentCmd::Plan(args) => {
-                plan_cmd::plan_cmd(&args.args);
+                commands::plan::plan_cmd(&args.args);
                 Ok(())
             }
-            AgentCmd::Chat(args) => agent_cmds::chat(&args.args),
-            AgentCmd::Sessions(args) => agent_cmds::sessions(&args.args),
+            AgentCmd::Chat(args) => commands::agent::chat(&args.args),
+            AgentCmd::Sessions(args) => commands::agent::sessions(&args.args),
         },
         Command::Model { cmd } => match cmd {
             ModelCmd::List { dir } => {
                 let dir = dir.unwrap_or_else(|| config::Config::load().model_dir);
-                model_cmds::list_models(&dir, json);
+                commands::model::list_models(&dir, json);
                 Ok(())
             }
             ModelCmd::Inspect { path } => {
-                model_cmds::inspect(&path, json);
+                commands::model::inspect(&path, json);
                 Ok(())
             }
             ModelCmd::Test { path } => {
-                model_cmds::test_model(&path);
+                commands::model::test_model(&path);
                 Ok(())
             }
             ModelCmd::Jepa(args) => {
-                model_cmds::jepa_cmd(&args.args);
+                commands::model::jepa_cmd(&args.args);
                 Ok(())
             }
         },
@@ -582,107 +568,107 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                     }
                 }
                 ImageCmd::Keygen { out, force } => {
-                    image_cmds::keygen(out.as_deref(), force);
+                    commands::image::keygen(out.as_deref(), force);
                     return Ok(());
                 }
                 ImageCmd::Sign { path, key } => {
-                    image_cmds::sign_cmd(&path, key.as_deref());
+                    commands::image::sign_cmd(&path, key.as_deref());
                     return Ok(());
                 }
             }
-            image_cmds::image(&args);
+            commands::image::image(&args);
             Ok(())
         }
         Command::Assimilate(args) => {
-            image_cmds::assimilate_cmd(&args.args);
+            commands::image::assimilate_cmd(&args.args);
             Ok(())
         }
         Command::AssimilateText(args) => {
-            image_cmds::assimilate_text_cmd(&args.args);
+            commands::image::assimilate_text_cmd(&args.args);
             Ok(())
         }
         Command::ApplyText(args) => {
-            image_cmds::apply_text_cmd(&args.args);
+            commands::image::apply_text_cmd(&args.args);
             Ok(())
         }
         Command::Ask(args) => {
-            image_cmds::ask(&args.args);
+            commands::image::ask(&args.args);
             Ok(())
         }
         Command::Draw(args) => {
-            image_cmds::draw_cmd(&args.args);
+            commands::image::draw_cmd(&args.args);
             Ok(())
         }
         Command::Ablate(args) => {
-            image_cmds::ablate(&args.args);
+            commands::image::ablate(&args.args);
             Ok(())
         }
         Command::AblateImage(args) => {
-            image_cmds::ablate_image_cmd(&args.args);
+            commands::image::ablate_image_cmd(&args.args);
             Ok(())
         }
         Command::Sense(args) => {
-            sense_cmd::sense_cmd(&args.args);
+            commands::sense::sense_cmd(&args.args);
             Ok(())
         }
         Command::Plan(args) => {
-            plan_cmd::plan_cmd(&args.args);
+            commands::plan::plan_cmd(&args.args);
             Ok(())
         }
         Command::Gguf(args) => {
-            model_cmds::gguf_cmd(&args.args);
+            commands::model::gguf_cmd(&args.args);
             Ok(())
         }
         Command::Jepa(args) => {
-            model_cmds::jepa_cmd(&args.args);
+            commands::model::jepa_cmd(&args.args);
             Ok(())
         }
         Command::Measure(args) => {
-            model_cmds::measure_cmd(&args.args);
+            commands::model::measure_cmd(&args.args);
             Ok(())
         }
         Command::Env(args) => {
-            env_cmds::env_cmd(&args.args);
+            commands::env::env_cmd(&args.args);
             Ok(())
         }
         Command::Discover(args) => {
-            env_cmds::discover_cmd(&args.args);
+            commands::env::discover_cmd(&args.args);
             Ok(())
         }
         Command::Methods(args) => {
-            env_cmds::methods_cmd(&args.args);
+            commands::env::methods_cmd(&args.args);
             Ok(())
         }
         Command::Learn(args) => {
-            env_cmds::learn_cmd(&args.args);
+            commands::env::learn_cmd(&args.args);
             Ok(())
         }
         Command::LearnOptions(args) => {
-            env_cmds::learn_options_cmd(&args.args);
+            commands::env::learn_options_cmd(&args.args);
             Ok(())
         }
         Command::LearnMulti(args) => {
-            env_cmds::learn_multi_cmd(&args.args);
+            commands::env::learn_multi_cmd(&args.args);
             Ok(())
         }
         Command::Map(args) => {
-            env_cmds::map_cmd(&args.args);
+            commands::env::map_cmd(&args.args);
             Ok(())
         }
         Command::MapImage(args) => {
-            env_cmds::map_image_cmd(&args.args);
+            commands::env::map_image_cmd(&args.args);
             Ok(())
         }
         Command::Feed(args) => {
-            feed_cmd::feed_cmd(&args.args);
+            commands::feed::feed_cmd(&args.args);
             Ok(())
         }
         Command::Experience(args) => {
-            image_cmds::experience_cmd(&args.args);
+            commands::image::experience_cmd(&args.args);
             Ok(())
         }
-        Command::Events(flags) => engine_cmd::events(&socket_only(&flags)),
-        Command::Logs { follow, lines } => engine_cmd::logs(follow, lines),
+        Command::Events(flags) => commands::engine::events(&socket_only(&flags)),
+        Command::Logs { follow, lines } => commands::engine::logs(follow, lines),
         Command::Diagnostics => diagnostics(json),
         Command::Shell => shell(json, quiet, verbose),
     }
@@ -764,29 +750,29 @@ fn config_cmd(cmd: ConfigCmd, json: bool) -> anyhow::Result<()> {
 fn runtime_cmd(flags: &EngineFlags, cmd: RuntimeCmd) -> anyhow::Result<()> {
     let engine = engine_flags(flags)?;
     if flags.start {
-        engine_cmd::start(engine.clone())?;
+        commands::engine::start(engine.clone())?;
     }
     match cmd {
         RuntimeCmd::Call { method, path, body } => {
-            runtime_cmd::call(&engine, &method, &path, body.as_deref())
+            commands::runtime::call(&engine, &method, &path, body.as_deref())
         }
         RuntimeCmd::Image { cmd } => match cmd {
-            RuntimeImageCmd::Create { path } => runtime_cmd::post(
+            RuntimeImageCmd::Create { path } => commands::runtime::post(
                 &engine,
                 "/api/image/create",
                 j_obj(vec![("path", Json::Str(path))]),
             ),
-            RuntimeImageCmd::Open { path } => runtime_cmd::post(
+            RuntimeImageCmd::Open { path } => commands::runtime::post(
                 &engine,
                 "/api/image/open",
                 j_obj(vec![("path", Json::Str(path))]),
             ),
-            RuntimeImageCmd::Save => runtime_cmd::post(&engine, "/api/image/save", Json::Null),
-            RuntimeImageCmd::Verify => runtime_cmd::post(&engine, "/api/image/verify", Json::Null),
-            RuntimeImageCmd::Show => runtime_cmd::get(&engine, "/api/image"),
-            RuntimeImageCmd::Methods => runtime_cmd::get(&engine, "/api/methods"),
-            RuntimeImageCmd::Ledger => runtime_cmd::get(&engine, "/api/ledger"),
-            RuntimeImageCmd::State => runtime_cmd::get(&engine, "/api/state"),
+            RuntimeImageCmd::Save => commands::runtime::post(&engine, "/api/image/save", Json::Null),
+            RuntimeImageCmd::Verify => commands::runtime::post(&engine, "/api/image/verify", Json::Null),
+            RuntimeImageCmd::Show => commands::runtime::get(&engine, "/api/image"),
+            RuntimeImageCmd::Methods => commands::runtime::get(&engine, "/api/methods"),
+            RuntimeImageCmd::Ledger => commands::runtime::get(&engine, "/api/ledger"),
+            RuntimeImageCmd::State => commands::runtime::get(&engine, "/api/state"),
         },
         RuntimeCmd::Method { cmd } => match cmd {
             RuntimeMethodCmd::Assimilate { dataset, max_nodes, min_held_out } => {
@@ -797,14 +783,14 @@ fn runtime_cmd(flags: &EngineFlags, cmd: RuntimeCmd) -> anyhow::Result<()> {
                 if let Some(t) = min_held_out {
                     pairs.push(("minHeldOut", j_num(t)));
                 }
-                runtime_cmd::post(&engine, "/api/assimilate", j_obj(pairs))
+                commands::runtime::post(&engine, "/api/assimilate", j_obj(pairs))
             }
             RuntimeMethodCmd::AssimilateText { dataset, max_ops } => {
                 let mut pairs = vec![("dataset", Json::Str(dataset))];
                 if let Some(n) = max_ops {
                     pairs.push(("maxOps", j_num(n as f64)));
                 }
-                runtime_cmd::post(&engine, "/api/assimilate-text", j_obj(pairs))
+                commands::runtime::post(&engine, "/api/assimilate-text", j_obj(pairs))
             }
             RuntimeMethodCmd::Ask { inputs } => {
                 let values: Result<Vec<f64>, _> = inputs
@@ -814,7 +800,7 @@ fn runtime_cmd(flags: &EngineFlags, cmd: RuntimeCmd) -> anyhow::Result<()> {
                     .collect();
                 let values = values
                     .map_err(|_| anyhow::anyhow!("inputs must be comma-separated numbers"))?;
-                runtime_cmd::post(
+                commands::runtime::post(
                     &engine,
                     "/api/ask",
                     j_obj(vec![(
@@ -823,7 +809,7 @@ fn runtime_cmd(flags: &EngineFlags, cmd: RuntimeCmd) -> anyhow::Result<()> {
                     )]),
                 )
             }
-            RuntimeMethodCmd::ApplyText { input } => runtime_cmd::post(
+            RuntimeMethodCmd::ApplyText { input } => commands::runtime::post(
                 &engine,
                 "/api/apply-text",
                 j_obj(vec![("input", Json::Str(input))]),
@@ -842,9 +828,9 @@ fn runtime_cmd(flags: &EngineFlags, cmd: RuntimeCmd) -> anyhow::Result<()> {
                 if let Some(v) = arities {
                     pairs.push(("arities", j_num(v as f64)));
                 }
-                runtime_cmd::post(&engine, "/api/ablate", j_obj(pairs))
+                commands::runtime::post(&engine, "/api/ablate", j_obj(pairs))
             }
-            RuntimeMethodCmd::Draw { out } => runtime_cmd::post(
+            RuntimeMethodCmd::Draw { out } => commands::runtime::post(
                 &engine,
                 "/api/draw",
                 j_obj(vec![("out", Json::Str(out))]),
@@ -855,47 +841,47 @@ fn runtime_cmd(flags: &EngineFlags, cmd: RuntimeCmd) -> anyhow::Result<()> {
             if let Some(out) = output {
                 pairs.push(("output", Json::Str(out)));
             }
-            runtime_cmd::post(&engine, "/api/sense", j_obj(pairs))
+            commands::runtime::post(&engine, "/api/sense", j_obj(pairs))
         }
         RuntimeCmd::Branch { cmd } => match cmd {
-            BranchCmd::List => runtime_cmd::branch(&engine, "list", None, None),
-            BranchCmd::Fork { id, parent } => runtime_cmd::branch(&engine, "fork", Some(id), parent),
-            BranchCmd::Snapshot { id } => runtime_cmd::branch(&engine, "snapshot", Some(id), None),
-            BranchCmd::Rollback { id } => runtime_cmd::branch(&engine, "rollback", Some(id), None),
-            BranchCmd::Evict { id } => runtime_cmd::branch(&engine, "evict", Some(id), None),
-            BranchCmd::Switch { id } => runtime_cmd::branch(&engine, "switch", Some(id), None),
+            BranchCmd::List => commands::runtime::branch(&engine, "list", None, None),
+            BranchCmd::Fork { id, parent } => commands::runtime::branch(&engine, "fork", Some(id), parent),
+            BranchCmd::Snapshot { id } => commands::runtime::branch(&engine, "snapshot", Some(id), None),
+            BranchCmd::Rollback { id } => commands::runtime::branch(&engine, "rollback", Some(id), None),
+            BranchCmd::Evict { id } => commands::runtime::branch(&engine, "evict", Some(id), None),
+            BranchCmd::Switch { id } => commands::runtime::branch(&engine, "switch", Some(id), None),
         },
         RuntimeCmd::Resource { cmd } => match cmd {
-            ResourceCmd::Show => runtime_cmd::resource(&engine, "show", None, None),
+            ResourceCmd::Show => commands::runtime::resource(&engine, "show", None, None),
             ResourceCmd::Admit { name, mib } => {
-                runtime_cmd::resource(&engine, "admit", Some(name), Some(mib))
+                commands::runtime::resource(&engine, "admit", Some(name), Some(mib))
             }
             ResourceCmd::Release { name } => {
-                runtime_cmd::resource(&engine, "release", Some(name), None)
+                commands::runtime::resource(&engine, "release", Some(name), None)
             }
         },
         RuntimeCmd::Env { cmd } => match cmd {
             EnvCmd::Open { env_id, map_size, seed } => {
-                runtime_cmd::env(&engine, "open", Some(env_id), map_size, seed, None)
+                commands::runtime::env(&engine, "open", Some(env_id), map_size, seed, None)
             }
             EnvCmd::Step { action } => {
-                runtime_cmd::env(&engine, "step", None, None, None, Some(action))
+                commands::runtime::env(&engine, "step", None, None, None, Some(action))
             }
-            EnvCmd::Close => runtime_cmd::env(&engine, "close", None, None, None, None),
+            EnvCmd::Close => commands::runtime::env(&engine, "close", None, None, None, None),
         },
         RuntimeCmd::MapImage {
             op,
             image,
             compartment,
             max_steps,
-        } => runtime_cmd::map_image(&engine, &op, image, compartment, max_steps),
+        } => commands::runtime::map_image(&engine, &op, image, compartment, max_steps),
     }
 }
 
 fn agent_tools() {
     let mut table = comfy_table::Table::new();
     table.set_header(vec!["tool", "reversibility"]);
-    for (name, class) in plan_cmd::tools() {
+    for (name, class) in commands::plan::tools() {
         table.add_row(vec![name, class]);
     }
     println!("{table}");
@@ -904,7 +890,7 @@ fn agent_tools() {
 fn diagnostics(json: bool) -> anyhow::Result<()> {
     let readiness = doctor::readiness();
     let cfg = config::Config::load();
-    let running = daemon::request(&cfg.socket, "GET", "/api/health", &Json::Null).ok();
+    let running = engine::request(&cfg.socket, "GET", "/api/health", &Json::Null).ok();
     if json {
         let body = Json::Obj(
             [

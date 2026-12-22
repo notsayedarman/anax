@@ -1,0 +1,11 @@
+//! CLI command groups: one file per command family.
+
+pub mod agent;
+pub mod engine;
+pub mod env;
+pub mod feed;
+pub mod image;
+pub mod model;
+pub mod plan;
+pub mod runtime;
+pub mod sense;

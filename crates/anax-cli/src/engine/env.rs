@@ -1,8 +1,8 @@
 //! Environment session endpoints: open a MiniGrid process, step it, close it,
 //! and persist or resume the allocentric map through a Mind Image.
 
-use crate::daemon_image::{body_str, body_usize, obj, workspace_path};
-use crate::daemon_state::{ApiError, Daemon, Event};
+use crate::engine::image::{body_str, body_usize, obj, workspace_path};
+use crate::engine::state::{ApiError, Daemon, Event};
 use anax_core::image::{Facet, FacetKind, MindImage};
 use anax_core::journal;
 use anax_core::json::Json;
@@ -188,7 +188,7 @@ pub fn map_image(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
             journal::save_durable(&image, &image_path)
                 .map_err(|e| ApiError::internal(format!("save {}: {e}", image_path.display())))?;
             if state.image_path.as_deref() == Some(image_path.as_path()) {
-                if !matches!(state.active, crate::daemon_state::Active::Base) {
+                if !matches!(state.active, crate::engine::state::Active::Base) {
                     return Err(ApiError::conflict(
                         "cannot save the map into the base image while a branch is active",
                     ));
@@ -293,7 +293,7 @@ fn next_resume_action(mem: &SpatialMemory) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::daemon_state::EngineConfig;
+    use crate::engine::state::EngineConfig;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 

@@ -5,7 +5,7 @@ use std::process::Command;
 /// Resolve a tool path under the sandbox base with the same rule as the
 /// runtime API: no absolute path, no `..`, no symlink escape.
 fn sandbox_path(base: &Path, rel: &str) -> Result<std::path::PathBuf, String> {
-    crate::daemon_image::workspace_path(base, rel.trim()).map_err(|e| e.message)
+    crate::engine::image::workspace_path(base, rel.trim()).map_err(|e| e.message)
 }
 
 pub(crate) fn plan_cmd(args: &[String]) {

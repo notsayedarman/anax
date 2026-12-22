@@ -1,7 +1,7 @@
 //! Sense endpoint: run one pooled sense process and return its bounded output.
 
-use crate::daemon_image::{body_str, obj, workspace_path};
-use crate::daemon_state::{ApiError, Daemon};
+use crate::engine::image::{body_str, obj, workspace_path};
+use crate::engine::state::{ApiError, Daemon};
 use anax_core::json::Json;
 use anax_core::senses::{SenseKind, SensePool, SenseSpec};
 use std::process::Command;
@@ -111,7 +111,7 @@ pub fn sense(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
         let device_free = app
             .state()
             .device_free_override
-            .or_else(crate::daemon_state::probe_device_free_mib);
+            .or_else(crate::engine::state::probe_device_free_mib);
         let mut state = app.state();
         let handle = state
             .residency
@@ -173,7 +173,7 @@ pub fn sense(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::daemon_state::EngineConfig;
+    use crate::engine::state::EngineConfig;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -264,7 +264,7 @@ mod accounting_tests {
     fn known_organ_peak_over_budget_refuses_before_running() {
         let dir = std::env::temp_dir().join(format!("anax-sense-acc-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let app = Daemon::new(crate::daemon_state::EngineConfig::for_test(dir.clone()));
+        let app = Daemon::new(crate::engine::state::EngineConfig::for_test(dir.clone()));
         app.state().device_free_override = Some(2048);
         app.state().organ_peaks.insert("text".into(), (5000, 0));
         let err = sense(

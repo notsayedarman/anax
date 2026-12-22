@@ -1,8 +1,8 @@
 //! Engine process lifecycle and the client side of the daemon protocol.
 
 use crate::config;
-use crate::daemon;
-use crate::daemon_state::EngineConfig;
+use crate::engine;
+use crate::engine::state::EngineConfig;
 use anyhow::{bail, Result};
 use owo_colors::OwoColorize;
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
@@ -48,17 +48,17 @@ pub fn resolve(
 
 /// Foreground daemon.
 pub fn run(engine: EngineConfig) -> Result<()> {
-    daemon::run_daemon(engine).map_err(anyhow::Error::msg)
+    engine::run_daemon(engine).map_err(anyhow::Error::msg)
 }
 
 fn pid_of(socket: &Path) -> Option<u32> {
-    std::fs::read_to_string(daemon::pid_path(socket))
+    std::fs::read_to_string(engine::pid_path(socket))
         .ok()
         .and_then(|s| s.trim().parse().ok())
 }
 
 fn ping(socket: &Path) -> Option<Json> {
-    daemon::request(socket, "GET", "/api/health", &Json::Null).ok()
+    engine::request(socket, "GET", "/api/health", &Json::Null).ok()
 }
 
 /// Spawn the daemon detached, then wait until it answers.
@@ -166,7 +166,7 @@ pub fn stop(engine: &EngineConfig) -> Result<()> {
     terminate(pid)?;
     for _ in 0..50 {
         if std::os::unix::net::UnixStream::connect(socket).is_err() {
-            let _ = std::fs::remove_file(daemon::pid_path(socket));
+            let _ = std::fs::remove_file(engine::pid_path(socket));
             let _ = std::fs::remove_file(socket);
             if !crate::is_quiet() {
                 println!("{} engine stopped (pid {pid})", "ok".green().bold());
@@ -219,7 +219,7 @@ pub fn status(engine: &EngineConfig, json: bool) -> Result<()> {
 }
 
 pub fn health(engine: &EngineConfig, json: bool) -> Result<()> {
-    let health = daemon::request(&engine.socket, "GET", "/api/health", &Json::Null)
+    let health = engine::request(&engine.socket, "GET", "/api/health", &Json::Null)
         .map_err(anyhow::Error::msg)?;
     if json {
         println!("{health}");

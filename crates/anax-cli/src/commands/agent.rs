@@ -8,8 +8,8 @@
 //! irreversible calls always ask, and a dry run executes nothing.
 
 use crate::config::{self, Config};
-use crate::daemon;
-use crate::daemon_state::EngineConfig;
+use crate::engine;
+use crate::engine::state::EngineConfig;
 use anyhow::{anyhow, bail, Result};
 use std::collections::BTreeMap;
 use std::io::{IsTerminal, Write};
@@ -313,7 +313,7 @@ fn run_tool(name: &str, args: &Json, ctx: &ToolCtx) -> Result<String> {
             let method = args.get("method").and_then(Json::as_str).unwrap_or("GET");
             let path = args.get("path").and_then(Json::as_str).unwrap_or("/api/health");
             let body = args.get("body").cloned().unwrap_or(Json::Null);
-            daemon::request(&ctx.engine.socket, method, path, &body)
+            engine::request(&ctx.engine.socket, method, path, &body)
                 .map(|v| v.to_string())
                 .map_err(anyhow::Error::msg)
         }
@@ -381,7 +381,7 @@ fn run_tool(name: &str, args: &Json, ctx: &ToolCtx) -> Result<String> {
 }
 
 fn workspace_path(workspace: &Path, raw: &str) -> Result<PathBuf> {
-    crate::daemon_image::workspace_path(workspace, raw).map_err(|e| anyhow!("{}", e.message))
+    crate::engine::image::workspace_path(workspace, raw).map_err(|e| anyhow!("{}", e.message))
 }
 
 fn walk(
@@ -470,7 +470,7 @@ fn complete_streaming(
     if let Some(mut stdin) = child.stdin.take() {
         let key = std::env::var(&config.agent_api_key_env).unwrap_or_default();
         if !key.is_empty() {
-            let _ = stdin.write_all(crate::feed_cmd::curl_config_header(&key).as_bytes());
+            let _ = stdin.write_all(crate::commands::feed::curl_config_header(&key).as_bytes());
         }
     }
     let stdout = child

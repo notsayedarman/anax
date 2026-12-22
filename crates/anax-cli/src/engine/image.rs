@@ -1,7 +1,7 @@
 //! Image lifecycle endpoints of the runtime API: open, create, save, verify,
 //! inspect. Every mutation is durable (journal + atomic save) and ledgered.
 
-use crate::daemon_state::{ApiError, Daemon, Event, RuntimeState};
+use crate::engine::state::{ApiError, Daemon, Event, RuntimeState};
 use anax_core::image::{Facet, FacetKind, MindImage};
 use anax_core::journal;
 use anax_core::json::Json;
@@ -90,8 +90,8 @@ pub fn workspace_path(workspace: &Path, raw: &str) -> Result<PathBuf, ApiError> 
 pub fn view(state: &RuntimeState) -> Option<MindImage> {
     let store = state.store.as_ref()?;
     match &state.active {
-        crate::daemon_state::Active::Base => Some(store.base().clone()),
-        crate::daemon_state::Active::Branch(id) => {
+        crate::engine::state::Active::Base => Some(store.base().clone()),
+        crate::engine::state::Active::Branch(id) => {
             let compartments = store.view(id).ok()?;
             let mut image = store.base().clone();
             image.compartments = compartments;
@@ -109,7 +109,7 @@ pub fn mutate(
     app: &Daemon,
     f: impl FnOnce(&mut MindImage) -> Result<u64, ApiError>,
 ) -> Result<u64, ApiError> {
-    use crate::daemon_state::Active;
+    use crate::engine::state::Active;
     let mut state = app.state();
     let path = state
         .image_path
@@ -304,7 +304,7 @@ pub fn open(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
         let mut state = app.state();
         state.image_path = Some(path.clone());
         state.store = Some(anax_core::branch::BranchStore::new(image.clone()));
-        state.active = crate::daemon_state::Active::Base;
+        state.active = crate::engine::state::Active::Base;
         state.branch_seq.clear();
     }
     app.emit(Event::new(
@@ -341,7 +341,7 @@ pub fn create(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
         let mut state = app.state();
         state.image_path = Some(path.clone());
         state.store = Some(anax_core::branch::BranchStore::new(image.clone()));
-        state.active = crate::daemon_state::Active::Base;
+        state.active = crate::engine::state::Active::Base;
         state.branch_seq.clear();
     }
     app.emit(Event::new(
@@ -358,7 +358,7 @@ pub fn create(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
 pub fn save(app: &Daemon) -> Result<Json, ApiError> {
     let (path, image) = {
         let state = app.state();
-        if !matches!(state.active, crate::daemon_state::Active::Base) {
+        if !matches!(state.active, crate::engine::state::Active::Base) {
             return Err(ApiError::conflict(
                 "cannot save while a memory branch is active",
             ));
@@ -474,8 +474,8 @@ pub fn state_json(app: &Daemon) -> Json {
         (
             "active",
             match &state.active {
-                crate::daemon_state::Active::Base => Json::Str("base".into()),
-                crate::daemon_state::Active::Branch(id) => Json::Str(id.clone()),
+                crate::engine::state::Active::Base => Json::Str("base".into()),
+                crate::engine::state::Active::Branch(id) => Json::Str(id.clone()),
             },
         ),
         ("branches", Json::Num(state.store.as_ref().map(|s| s.ids().len()).unwrap_or(0) as f64)),
@@ -497,7 +497,7 @@ pub fn state_json(app: &Daemon) -> Json {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::daemon_state::EngineConfig;
+    use crate::engine::state::EngineConfig;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static NEXT: AtomicU64 = AtomicU64::new(0);

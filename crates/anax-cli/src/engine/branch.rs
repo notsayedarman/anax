@@ -1,8 +1,8 @@
 //! Branch and resource endpoints: memory branches over one identity, and
 //! explicit VRAM admission.
 
-use crate::daemon_image::{body_str, body_usize, obj};
-use crate::daemon_state::{Active, ApiError, Daemon, Event};
+use crate::engine::image::{body_str, body_usize, obj};
+use crate::engine::state::{Active, ApiError, Daemon, Event};
 use anax_core::branch::BranchError;
 use anax_core::json::Json;
 
@@ -120,7 +120,7 @@ pub fn branch_op(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
     branch_json(app)
 }
 
-fn resource_json_of(state: &crate::daemon_state::RuntimeState) -> Json {
+fn resource_json_of(state: &crate::engine::state::RuntimeState) -> Json {
     let objects: Vec<Json> = state
         .residency
         .objects()
@@ -157,7 +157,7 @@ fn resource_json_of(state: &crate::daemon_state::RuntimeState) -> Json {
     ];
     if let Some(free) = state
         .device_free_override
-        .or_else(crate::daemon_state::probe_device_free_mib)
+        .or_else(crate::engine::state::probe_device_free_mib)
     {
         pairs.push(("deviceFreeMib", Json::Num(free as f64)));
     }
@@ -181,7 +181,7 @@ pub fn admit(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
     let device_free = app
         .state()
         .device_free_override
-        .or_else(crate::daemon_state::probe_device_free_mib);
+        .or_else(crate::engine::state::probe_device_free_mib);
     let mut state = app.state();
     let handle = state
         .residency
@@ -262,7 +262,7 @@ pub fn release(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::daemon_state::EngineConfig;
+    use crate::engine::state::EngineConfig;
     use anax_core::image::Facet;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -286,7 +286,7 @@ mod tests {
     }
 
     fn open_new(app: &Daemon) {
-        crate::daemon_image::create(app, &obj(vec![("path", Json::Str("mind.mosaic".into()))])).unwrap();
+        crate::engine::image::create(app, &obj(vec![("path", Json::Str("mind.mosaic".into()))])).unwrap();
     }
 
     fn body(pairs: Vec<(&str, Json)>) -> Json {
@@ -294,7 +294,7 @@ mod tests {
     }
 
     fn add_note(app: &Daemon, text: &str) -> Result<u64, ApiError> {
-        crate::daemon_image::mutate(app, |image| {
+        crate::engine::image::mutate(app, |image| {
             let id = image.ledger.len() as u64 + 1;
             image.add_facet(
                 "scratch/notes",
@@ -390,7 +390,7 @@ mod tests {
         );
         branch_op(&app, &body(vec![("op", Json::Str("fork".into())), ("id", Json::Str("a".into()))])).unwrap();
         branch_op(&app, &body(vec![("op", Json::Str("switch".into())), ("id", Json::Str("a".into()))])).unwrap();
-        assert_eq!(crate::daemon_image::save(&app).unwrap_err().status, 409);
+        assert_eq!(crate::engine::image::save(&app).unwrap_err().status, 409);
         std::fs::remove_dir_all(&ws).unwrap();
     }
 
@@ -448,7 +448,7 @@ mod accounting_tests {
     fn resource_view_reports_peaks_and_engine_rss() {
         let dir = std::env::temp_dir().join(format!("anax-res-acc-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let app = Daemon::new(crate::daemon_state::EngineConfig::for_test(dir.clone()));
+        let app = Daemon::new(crate::engine::state::EngineConfig::for_test(dir.clone()));
         app.state().device_free_override = Some(1500);
         app.state().organ_peaks.insert("vision".into(), (640, 2048));
         let reply = resource_json(&app).unwrap();

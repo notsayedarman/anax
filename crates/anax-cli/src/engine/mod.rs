@@ -13,12 +13,14 @@
 //! The socket is created with mode 0600, so filesystem permissions replace
 //! the host/origin checks a loopback web server needed.
 
-use crate::daemon_branch;
-use crate::daemon_env;
-use crate::daemon_image;
-use crate::daemon_methods;
-use crate::daemon_sense;
-use crate::daemon_state::{ApiError, Daemon, EngineConfig};
+pub mod branch;
+pub mod env;
+pub mod image;
+pub mod methods;
+pub mod sense;
+pub mod state;
+
+use crate::engine::state::{ApiError, Daemon, EngineConfig};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -61,32 +63,32 @@ fn health(app: &Daemon) -> Json {
 pub fn dispatch(app: &Daemon, method: &str, path: &str, body: &Json) -> Result<Json, ApiError> {
     match (method, path) {
         ("GET", "/api/health") => Ok(ok_json(health(app))),
-        ("GET", "/api/state") => Ok(ok_json(daemon_image::state_json(app))),
-        ("GET", "/api/image") => daemon_image::image_json(app).map(ok_json),
-        ("GET", "/api/methods") => daemon_image::methods_json(app).map(ok_json),
-        ("GET", "/api/ledger") => daemon_image::ledger(app).map(ok_json),
-        ("POST", "/api/image/open") => daemon_image::open(app, body).map(ok_json),
-        ("POST", "/api/image/create") => daemon_image::create(app, body).map(ok_json),
-        ("POST", "/api/image/save") => daemon_image::save(app).map(ok_json),
-        ("POST", "/api/image/verify") => daemon_image::verify(app).map(ok_json),
-        ("POST", "/api/assimilate") => daemon_methods::assimilate(app, body).map(ok_json),
+        ("GET", "/api/state") => Ok(ok_json(image::state_json(app))),
+        ("GET", "/api/image") => image::image_json(app).map(ok_json),
+        ("GET", "/api/methods") => image::methods_json(app).map(ok_json),
+        ("GET", "/api/ledger") => image::ledger(app).map(ok_json),
+        ("POST", "/api/image/open") => image::open(app, body).map(ok_json),
+        ("POST", "/api/image/create") => image::create(app, body).map(ok_json),
+        ("POST", "/api/image/save") => image::save(app).map(ok_json),
+        ("POST", "/api/image/verify") => image::verify(app).map(ok_json),
+        ("POST", "/api/assimilate") => methods::assimilate(app, body).map(ok_json),
         ("POST", "/api/assimilate-text") => {
-            daemon_methods::assimilate_text_cmd(app, body).map(ok_json)
+            methods::assimilate_text_cmd(app, body).map(ok_json)
         }
-        ("POST", "/api/ask") => daemon_methods::ask(app, body).map(ok_json),
-        ("POST", "/api/apply-text") => daemon_methods::apply_text(app, body).map(ok_json),
-        ("POST", "/api/ablate") => daemon_methods::ablate(app, body).map(ok_json),
-        ("POST", "/api/draw") => daemon_methods::draw(app, body).map(ok_json),
-        ("POST", "/api/env/open") => daemon_env::open(app, body).map(ok_json),
-        ("POST", "/api/env/step") => daemon_env::step(app, body).map(ok_json),
-        ("POST", "/api/env/close") => daemon_env::close(app).map(ok_json),
-        ("POST", "/api/env/map-image") => daemon_env::map_image(app, body).map(ok_json),
-        ("GET", "/api/branch") => daemon_branch::branch_json(app).map(ok_json),
-        ("POST", "/api/branch") => daemon_branch::branch_op(app, body).map(ok_json),
-        ("GET", "/api/resource") => daemon_branch::resource_json(app).map(ok_json),
-        ("POST", "/api/resource/admit") => daemon_branch::admit(app, body).map(ok_json),
-        ("POST", "/api/resource/release") => daemon_branch::release(app, body).map(ok_json),
-        ("POST", "/api/sense") => daemon_sense::sense(app, body).map(ok_json),
+        ("POST", "/api/ask") => methods::ask(app, body).map(ok_json),
+        ("POST", "/api/apply-text") => methods::apply_text(app, body).map(ok_json),
+        ("POST", "/api/ablate") => methods::ablate(app, body).map(ok_json),
+        ("POST", "/api/draw") => methods::draw(app, body).map(ok_json),
+        ("POST", "/api/env/open") => env::open(app, body).map(ok_json),
+        ("POST", "/api/env/step") => env::step(app, body).map(ok_json),
+        ("POST", "/api/env/close") => env::close(app).map(ok_json),
+        ("POST", "/api/env/map-image") => env::map_image(app, body).map(ok_json),
+        ("GET", "/api/branch") => branch::branch_json(app).map(ok_json),
+        ("POST", "/api/branch") => branch::branch_op(app, body).map(ok_json),
+        ("GET", "/api/resource") => branch::resource_json(app).map(ok_json),
+        ("POST", "/api/resource/admit") => branch::admit(app, body).map(ok_json),
+        ("POST", "/api/resource/release") => branch::release(app, body).map(ok_json),
+        ("POST", "/api/sense") => sense::sense(app, body).map(ok_json),
         (_, path) if path.starts_with("/api/") => Err(ApiError::not_found(format!(
             "unknown endpoint {path}"
         ))),

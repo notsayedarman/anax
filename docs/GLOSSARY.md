@@ -99,9 +99,19 @@ Canonical names now in the code: `TransitionRule` / `TransitionRuleMemory` (env)
 `RuntimeState` (daemon context), `ProcessMeasurement`, `keep_previous_images`,
 `ConfirmationRequired`.
 
-Remaining: N-06 and N-07 are layout-only (module prefixes and suffixes). They are
-deliberately deferred: moving files changes no name that callers of the engine see, and the
-skill's own rule is to defer paths until the semantic pass is settled.
+N-06 and N-07 (layout) were executed 2026-12-22 as a second behavior-free change:
+
+```
+crates/anax-cli/src/
+  engine/     mod.rs (socket server + dispatch), state.rs, image.rs,
+              methods.rs, branch.rs, env.rs, sense.rs
+  commands/   agent.rs, engine.rs, env.rs, feed.rs, image.rs, model.rs,
+              plan.rs, runtime.rs, sense.rs
+  config.rs  complete.rs  doctor.rs  procstat.rs  main.rs
+```
+
+The layer now lives in the path (`engine/`, `commands/`), and each file carries its job.
+No register item remains open.
 
 ## Automated check
 

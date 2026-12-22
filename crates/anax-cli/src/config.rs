@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use anax_core::json::Json;
-use crate::daemon_state::EngineConfig;
+use crate::engine::state::EngineConfig;
 
 /// User home, from the environment (no platform database).
 pub fn home() -> PathBuf {
@@ -210,7 +210,7 @@ impl Config {
             vram_mib: self.vram_mib,
             reserve_mib: self.reserve_mib,
             socket: self.socket.clone(),
-            // Lenient here; `engine_cmd::resolve` rejects a malformed key.
+            // Lenient here; `commands::engine::resolve` rejects a malformed key.
             trusted_pubkey: anax_core::image::hash_from_hex(&self.trusted_pubkey),
         }
     }

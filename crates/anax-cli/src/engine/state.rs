@@ -115,7 +115,7 @@ pub struct RuntimeState {
     pub branch_seq: std::collections::BTreeMap<String, u64>,
     pub budget: anax_core::budget::VramBudget,
     pub residency: anax_core::residency::ResidencyTable,
-    pub env: Option<crate::daemon_env::EnvSession>,
+    pub env: Option<crate::engine::env::EnvSession>,
     /// Override for the device's free VRAM (tests, or a deployment that knows
     /// better). None means probe the driver at admission time.
     pub device_free_override: Option<u32>,

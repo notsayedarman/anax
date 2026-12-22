@@ -4,8 +4,8 @@
 //! overlays, a live environment session, VRAM residency), so they go through
 //! the engine's local socket instead of opening the image in-process.
 
-use crate::daemon;
-use crate::daemon_state::EngineConfig;
+use crate::engine;
+use crate::engine::state::EngineConfig;
 use anyhow::Result;
 use std::collections::BTreeMap;
 use anax_core::json::Json;
@@ -24,7 +24,7 @@ fn opt_str(v: &Option<String>) -> Option<Json> {
 
 /// Send one request to the running engine and return its body.
 pub fn request(engine: &EngineConfig, method: &str, path: &str, body: &Json) -> Result<Json> {
-    daemon::request(&engine.socket, method, path, body).map_err(anyhow::Error::msg)
+    engine::request(&engine.socket, method, path, body).map_err(anyhow::Error::msg)
 }
 
 /// Raw escape hatch: `runtime call --method GET --path /api/health`.

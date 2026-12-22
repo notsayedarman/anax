@@ -1,9 +1,9 @@
 //! Method endpoints of the runtime API: assimilation (numeric and text),
-//! answering, ablation and drawing. Mutations go through `daemon_image::mutate`.
+//! answering, ablation and drawing. Mutations go through `engine::image::mutate`.
 
-use crate::image_cmds::parse_rows;
-use crate::daemon_image::{body_f64, body_str, body_usize, mutate, obj, view};
-use crate::daemon_state::{ApiError, Daemon};
+use crate::commands::image::parse_rows;
+use crate::engine::image::{body_f64, body_str, body_usize, mutate, obj, view};
+use crate::engine::state::{ApiError, Daemon};
 use anax_core::assimilate::{self, AdoptionOutcome};
 use anax_core::image::FacetKind;
 use anax_core::json::Json;
@@ -32,7 +32,7 @@ fn dataset_text(path: &Path) -> Result<String, ApiError> {
 
 /// `POST /api/assimilate {dataset,maxNodes?,minHeldOut?}`
 pub fn assimilate(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
-    let path = crate::daemon_image::workspace_path(&app.config.workspace, body_str(body, "dataset")?)?;
+    let path = crate::engine::image::workspace_path(&app.config.workspace, body_str(body, "dataset")?)?;
     let name = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -82,7 +82,7 @@ pub fn assimilate(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
 
 /// `POST /api/assimilate-text {dataset,maxOps?}`
 pub fn assimilate_text_cmd(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
-    let path = crate::daemon_image::workspace_path(&app.config.workspace, body_str(body, "dataset")?)?;
+    let path = crate::engine::image::workspace_path(&app.config.workspace, body_str(body, "dataset")?)?;
     let text = dataset_text(&path)?;
     let rows: Vec<(String, String)> = text
         .lines()
@@ -215,7 +215,7 @@ pub fn ablate(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
 
 /// `POST /api/draw {out}`
 pub fn draw(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
-    let out = crate::daemon_image::workspace_path(&app.config.workspace, body_str(body, "out")?)?;
+    let out = crate::engine::image::workspace_path(&app.config.workspace, body_str(body, "out")?)?;
     let image = view(&app.state()).ok_or_else(|| ApiError::conflict("no image is open"))?;
     let drawn = anax_core::draw::methods(&image);
     let svg = anax_core::draw::render_svg(&drawn, 240, 140);
@@ -230,7 +230,7 @@ pub fn draw(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::daemon_state::EngineConfig;
+    use crate::engine::state::EngineConfig;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -251,7 +251,7 @@ mod tests {
     }
 
     fn open_new(app: &Daemon) {
-        crate::daemon_image::create(app, &obj(vec![("path", Json::Str("mind.mosaic".into()))])).unwrap();
+        crate::engine::image::create(app, &obj(vec![("path", Json::Str("mind.mosaic".into()))])).unwrap();
     }
 
     fn write_arith(ws: &Path) -> &'static str {
