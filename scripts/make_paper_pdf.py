@@ -93,7 +93,7 @@ def main():
             flow.append(Paragraph(inline(line), body))
             i += 1
 
-    doc = SimpleDocTemplate(DST, pagesize=LETTER, leftMargin=0.9 * inch, rightMargin=0.9 * inch, topMargin=0.9 * inch, bottomMargin=0.9 * inch, title="Compact Mosaic")
+    doc = SimpleDocTemplate(DST, pagesize=LETTER, leftMargin=0.9 * inch, rightMargin=0.9 * inch, topMargin=0.9 * inch, bottomMargin=0.9 * inch, title="Anax")
     doc.build(flow)
     print("wrote", DST)
 

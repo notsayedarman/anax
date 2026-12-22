@@ -6,7 +6,7 @@ Date: 2026-12-17. Taken from the user for the open-ended learning direction.
 
 | Topic | Answer |
 |---|---|
-| Project home | Extend Compact Mosaic (reuse Mind Image, ledger, sandbox, planner) |
+| Project home | Extend Anax (reuse Mind Image, ledger, sandbox, planner) |
 | Compute | This laptop only: i7-8550U, MX150 2 GiB, 15 GiB RAM, no cloud |
 | Plasticity | Memory + programs; base weights frozen |
 | First environment | User delegated the choice: "pick best harness, make it possible to learn everything" |

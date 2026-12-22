@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Readable Python demo of the learner used in Compact Mosaic.
+"""Readable Python demo of the learner used in Anax.
 
 Mirrors the Rust implementations so they can be studied side by side:
 

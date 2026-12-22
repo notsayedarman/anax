@@ -2,11 +2,11 @@
 
 Direction: an agent that enters an environment with minimal prior knowledge, observes,
 experiments, forms concepts and compounds verified knowledge. This is the research track
-on top of Compact Mosaic, not a replacement for it.
+on top of Anax, not a replacement for it.
 
 ## Constraints (from docs/NEEDS-ASSESSMENT.md)
 
-- Home: Compact Mosaic repository. Compute: this laptop only (2 GiB VRAM, 15 GiB RAM).
+- Home: Anax repository. Compute: this laptop only (2 GiB VRAM, 15 GiB RAM).
 - Plasticity: memory + programs; base weights frozen. "Training" means updating memory,
   tables, Q-values and methods - never gradients into the base model.
 - Autonomy: full inside the sandbox; external or irreversible actions gated.

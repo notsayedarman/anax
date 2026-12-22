@@ -62,7 +62,7 @@ step "RQ2 ablation (quick)"
 "$CLI" ablate --methods 60 --queries 100 --repeats 10
 
 step "speech out, then hearing it back"
-"$CLI" sense --kind speech --input "Compact Mosaic can speak and hear." --output "$WORK/speech.wav"
+"$CLI" sense --kind speech --input "Anax can speak and hear." --output "$WORK/speech.wav"
 "$CLI" sense --kind hearing --input "$WORK/speech.wav"
 
 step "agent planner (dry run: nothing executes)"

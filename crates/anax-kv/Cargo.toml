@@ -3,7 +3,7 @@ name = "anax-kv"
 version = "0.3.0"
 edition = "2024"
 rust-version = "1.88"
-description = "Rust adapter over llama.cpp sequence state save/restore for Compact Mosaic"
+description = "Rust adapter over llama.cpp sequence state save/restore for Anax"
 build = "build.rs"
 
 [dev-dependencies]

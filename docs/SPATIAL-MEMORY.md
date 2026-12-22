@@ -1,6 +1,6 @@
 # 2D Spatial Memory
 
-Feature note for the Compact Mosaic mind: what the spatial memory does, what is
+Feature note for the Anax mind: what the spatial memory does, what is
 measured, and what is not.
 
 ## What it does
