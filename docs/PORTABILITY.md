@@ -67,9 +67,10 @@ installs it with `dpkg -i` and runs the installed `anax`; the Windows runner's
 removed); the Homebrew formula passes `brew style` (run on a Linux runner, where Homebrew also
 runs; the macOS runner stayed queued for capacity).
 
-**Proven deployment path: the Debian package only** (built, `dpkg -i`, executed). AUR,
-Homebrew and winget are validated manifests, not published or installed packages; installing
-through those package managers has never been demonstrated.
+**Proven deployment paths:** the Debian package (built, `dpkg -i`, executed) and the AUR
+package (`makepkg` built `anax-git-0.3.0.r289.282c533-1-x86_64`, and the packaged binary
+runs). Installing through `pacman -U` needs root and was not performed. Homebrew and winget
+remain validated manifests; nothing is published to a registry.
 
 The released x86_64 binary is glibc-linked. musl distributions (Alpine) and other
 architectures build from source; both were verified for the engine crates (Alpine in a
