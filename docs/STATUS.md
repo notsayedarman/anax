@@ -22,7 +22,7 @@ Date: 2026-12-22. Repository: private GitHub (Anax). Numbers live in
 | AC4 | Runs at 2 GiB VRAM, budget enforced, no OOM | Partially met: eight-organ pool measured at 1967/2048 MiB; admission checks the device's free memory and measured organ peaks; it does not own every external allocation | `docs/BENCHMARKS.md`, `docs/LIMITATIONS.md` |
 | AC5 | Experience changes methods and improves a metric | Mechanism met, evidence unit-level | `experience` CLI and unit test 0.00 -> 1.00; no benchmark-scale artifact |
 | AC6 | Creative output from adopted knowledge | Partial | Drawing organ from stored methods; the vision check is weak |
-| AC7 | All 15 benchmarks reported with status | Met: all 15 reported; HumanEval and MMLU at official scale | `docs/BENCHMARKS.md` |
+| AC7 | All 15 benchmarks reported with status | Met as a reporting criterion: all 15 reported; HumanEval is the whole set, MMLU/ARC are 500-item head subsets. No capability claim | `docs/BENCHMARKS.md` |
 | AC8 | No superpower regression | Met: the suite above | - |
 | AC9 | Paper has claim, ablation, limits | Met at draft level | `paper/PAPER.md`, `PAPER.pdf` |
 | AC10 | Apache-2.0, documented, working demo | Met | LICENSE, NOTICE, docs, `scripts/demo_e2e.sh` |

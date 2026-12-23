@@ -32,7 +32,7 @@ Not done, by principle:
 - no calling a 3-instance SWE-bench sample a benchmark score;
 - self-consistency or pass@k is reported with `k`, never silently.
 
-## The 15 contract benchmarks
+## The 15 contract benchmarks (generator organ - not Anax's mechanism)
 
 | # | Benchmark | Status | Result | Artifact |
 |---|---|---|---|---|
@@ -41,24 +41,25 @@ Not done, by principle:
 | 3 | WikiText-103 | measured probe | same run: test split, 20 of ~500 chunks, ctx 512 | same |
 | 4 | HellaSwag | probe, 3 runs | 0.50 (40 items, chance 0.25); runs identical | `reports/eval-hellaswag-*` |
 | 5 | PIQA | probe, 3 runs | 0.475 (19/40, chance 0.5 for two choices; an early note said 0.25) | `reports/eval-piqa-*` |
-| 6 | ARC-Challenge | probe, then official-scale | 0.725 (29/40) probe; **0.68 at n=500** twice - with and without grammar-constrained decoding, identical (340/500, chance 0.25; 0.6925 excluding 9 malformed numeric answer keys) | `reports/eval-arc-20261223-151411`, `reports/eval-arc-20261223-182205` |
+| 6 | ARC-Challenge | probe, then 500-item head subset | 0.725 (29/40) probe; **0.68 at n=500** twice - with and without grammar-constrained decoding, identical (340/500, chance 0.25; 0.6925 excluding 9 malformed numeric answer keys) | `reports/eval-arc-20261223-151411`, `reports/eval-arc-20261223-182205` |
 | 7 | GSM8K | probe, 3 runs | 0.65 (13/20) | `reports/eval-gsm8k-*` |
-| 8 | MMLU | probe, then official-scale | **0.526 (263/500)** twice - with and without grammar-constrained decoding; the n=40 probe was 0.40. Predictions skew to "C" | `reports/eval-mmlu-20261222-162534`, `reports/eval-mmlu-20261223-185737` |
-| 9 | BIG-Bench Hard | probe, 1 of 27 subtasks | 0.55 (22/40, `boolean_expressions`, chance 0.25) | `reports/eval-bbh-*` |
+| 8 | MMLU | probe, then 500-item head subset | **0.526 (263/500)** twice - with and without grammar-constrained decoding; the n=40 probe was 0.40. Predictions skew to "C" | `reports/eval-mmlu-20261222-162534`, `reports/eval-mmlu-20261223-185737` |
+| 9 | BIG-Bench Hard | probe, 1 of 27 subtasks | 0.55 (22/40, `boolean_expressions`, chance 0.5) | `reports/eval-bbh-*` |
 | 10 | IFEval | probe, check subset | strict 0.167 on 12 supported prompts, coverage 0.6 | `reports/eval-ifeval-*` |
-| 11 | HumanEval | probe, then official-scale | **0.3963 (65/164)** on the full set, bwrap-sandboxed, baseline 0.0; a re-run with noise-stripped extraction gave **0.3659 (60/164)** - CIs overlap, so no measurable gain (syntax failures 65 -> 56, wrong answers 32 -> 42). Earlier: 0.60 at n=10, 0.80 at n=5 | `reports/eval-humaneval-20261222-115301`, `reports/eval-humaneval-20261223-175406` |
+| 11 | HumanEval | probe, then the whole official set | **0.3963 (65/164)** on the full set, bwrap-sandboxed, baseline 0.0; a re-run with noise-stripped extraction gave **0.3659 (60/164)** - CIs overlap, so no measurable gain (syntax failures 65 -> 56, wrong answers 32 -> 42). Earlier: 0.60 at n=10, 0.80 at n=5 | `reports/eval-humaneval-20261222-115301`, `reports/eval-humaneval-20261223-175406` |
 | 12 | LongBench | probe, 3 runs | mean F1 0.004878 (10 items, triviaqa, context truncated to 12000 chars), runs identical | `reports/eval-longbench-triviaqa-*` |
 | 13 | LoCoMo | probe, 3 runs | F1 0.0, EM 0.0, evidence recall@10 0.425 (20 items, categories 1-4) | `reports/eval-locomo-*` |
 | 14 | ARC-AGI | probe, 3 runs | exact 0.0 (0/20), output shape 14/20, echo baseline 0.0 | `reports/eval-arc-agi-*` |
-| 15 | SWE-bench Verified | harness validated; model patch evaluated | gold 1/1 resolved, then 3/3 on a second sample (`gold.anax-gold3.json`); model patch 0/1 resolved, 0 errors | `reports/gold.mosaic-*.json`, `reports/compact-mosaic__granite-*.json` |
+| 15 | SWE-bench Verified | harness validated; model patch evaluated | gold 1/1 resolved, then 3/3 on a second sample (`gold.anax-gold3.json`); the model patch is a single instance: 0/1 resolved, 0 errors | `reports/gold.mosaic-*.json`, `reports/compact-mosaic__granite-*.json` |
 
-All repeated rows are deterministic at temperature 0 (spread 0.00), which does not estimate
-run-to-run variance.
+All repeated rows are deterministic at temperature 0 (spread 0.00). They are repeats, not
+seeds: they do not estimate run-to-run variance.
 
 > 2026-12-23 option-permutation study (MMLU, 100 items, all four rotations): **0.42 in the
 > original order, 0.35 averaged across orders** (per-order 0.42 / 0.34 / 0.31 / 0.33). The
 > position effect is about 11 points, and the single-order number was the luckiest order.
-> The ARC half was stopped before completing. HumanEval and MMLU are now at official scale; the rest are small probes.
+> The ARC half was stopped before completing. The two HumanEval runs overlap in CI and
+> were not paired-tested; the extraction changed between them, so neither is a clean delta. HumanEval and MMLU are now at official scale; the rest are small probes.
 
 ## Supplementary benchmarks
 
