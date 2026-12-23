@@ -279,6 +279,25 @@ pub fn induce_text(rows: &[TextRow], max_ops: usize) -> Option<TextMethod> {
     None
 }
 
+/// Seeded 70/30 split. Seed 0 is the historical interleaved split; other
+/// seeds shuffle deterministically (SplitMix64) and cut 70/30.
+pub fn split_text_seeded(rows: &[TextRow], seed: u64) -> TextSplit {
+    if seed == 0 {
+        return split_text(rows);
+    }
+    let mut order: Vec<usize> = (0..rows.len()).collect();
+    let mut state = seed;
+    for i in (1..order.len()).rev() {
+        let j = (crate::assimilate::splitmix(&mut state) % (i as u64 + 1)) as usize;
+        order.swap(i, j);
+    }
+    let cut = order.len() * 7 / 10;
+    (
+        order[..cut].iter().map(|&i| rows[i].clone()).collect(),
+        order[cut..].iter().map(|&i| rows[i].clone()).collect(),
+    )
+}
+
 /// Deterministic 70/30 split.
 pub fn split_text(rows: &[TextRow]) -> TextSplit {
     let mut fit = Vec::new();
@@ -338,7 +357,16 @@ fn edit_distance(a: &str, b: &str) -> usize {
 /// every prefix of the fit rows; the reported baseline is the best prefix whose
 /// bytes do not exceed the method's stored text form.
 pub fn compare_text_method_vs_chunks(rows: &[TextRow], max_ops: usize) -> TextChunkComparison {
-    let (fit, held) = split_text(rows);
+    compare_text_method_vs_chunks_seeded(rows, max_ops, 0)
+}
+
+/// The same comparison on a seeded split.
+pub fn compare_text_method_vs_chunks_seeded(
+    rows: &[TextRow],
+    max_ops: usize,
+    seed: u64,
+) -> TextChunkComparison {
+    let (fit, held) = split_text_seeded(rows, seed);
     let method = induce_text(&fit, max_ops);
     let method_text = method.as_ref().map(TextMethod::to_text);
     let method_bytes = method_text.as_ref().map(String::len).unwrap_or(0);
@@ -621,6 +649,32 @@ mod chunk_tests {
         assert_eq!(c.method_bytes, 0);
         assert_eq!(c.method_held_out, 0.0);
         assert_eq!(c.best_chunk, None);
+    }
+
+    #[test]
+    fn seeded_text_splits_are_deterministic_and_disjoint() {
+        let data = rows(&[
+            ("a", "A"),
+            ("b", "B"),
+            ("c", "C"),
+            ("d", "D"),
+            ("e", "E"),
+            ("f", "F"),
+            ("g", "G"),
+            ("h", "H"),
+            ("i", "I"),
+            ("j", "J"),
+        ]);
+        let a = split_text_seeded(&data, 7);
+        assert_eq!(a, split_text_seeded(&data, 7));
+        assert_eq!((a.0.len(), a.1.len()), (7, 3));
+        assert_ne!(a, split_text_seeded(&data, 8));
+        assert_eq!(split_text_seeded(&data, 0), split_text(&data));
+        let mut all: Vec<TextRow> = a.0.into_iter().chain(a.1).collect();
+        all.sort();
+        let mut expected = data.clone();
+        expected.sort();
+        assert_eq!(all, expected, "the split only permutes rows");
     }
 
     #[test]

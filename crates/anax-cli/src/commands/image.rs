@@ -383,11 +383,36 @@ pub(crate) fn assimilate_text_cmd(args: &[String]) {
         image.identity.version
     );
     if args.iter().any(|a| a == "--chunks") {
-        let c = anax_core::text::compare_text_method_vs_chunks(&rows, max_ops);
-        println!(
-            "text-chunks: method_bytes={} method_held_out={:.3} best_chunk={:?} fit={} held={}",
-            c.method_bytes, c.method_held_out, c.best_chunk, c.fit_rows, c.held_rows
-        );
+        let seeds: u64 = flag(args, "--seeds")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1)
+            .max(1);
+        let mut method = Vec::new();
+        let mut chunk = Vec::new();
+        for seed in 0..seeds {
+            let c = anax_core::text::compare_text_method_vs_chunks_seeded(&rows, max_ops, seed);
+            let chunk_acc = c.best_chunk.map(|(_, _, acc)| acc).unwrap_or(0.0);
+            println!(
+                "seed {seed}: method_bytes={} method_held_out={:.3} best_chunk={:?} fit={} held={}",
+                c.method_bytes, c.method_held_out, c.best_chunk, c.fit_rows, c.held_rows
+            );
+            method.push(c.method_held_out);
+            chunk.push(chunk_acc);
+        }
+        if seeds > 1 {
+            let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+            let spread = |v: &[f64]| {
+                let m = mean(v);
+                v.iter().map(|x| (x - m).abs()).fold(0.0f64, f64::max)
+            };
+            println!(
+                "summary seeds={seeds}: method mean={:.3} spread={:.3}; chunk mean={:.3} spread={:.3}",
+                mean(&method),
+                spread(&method),
+                mean(&chunk),
+                spread(&chunk)
+            );
+        }
     }
 }
 

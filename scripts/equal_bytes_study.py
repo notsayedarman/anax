@@ -30,9 +30,6 @@ SUM_RE = re.compile(
     r"^summary seeds=(\d+): method mean=([\d.]+) spread=([\d.]+); chunk mean=([\d.]+) spread=([\d.]+)$"
 )
 CHUNK_RE = re.compile(r"Some\(\((\d+), (\d+), ([-\d.e]+)\)\)")
-TEXT_RE = re.compile(
-    r"^text-chunks: method_bytes=(\d+) method_held_out=([\d.]+) best_chunk=(.*?) fit=(\d+) held=(\d+)$"
-)
 
 
 def run_one(binary, dataset, image, seeds):
@@ -46,6 +43,8 @@ def run_one(binary, dataset, image, seeds):
             "--image",
             str(image),
             "--chunks",
+            "--seeds",
+            str(seeds),
         ]
     else:
         cmd = [
@@ -79,17 +78,6 @@ def run_one(binary, dataset, image, seeds):
                     "held_rows": int(match[6]),
                 }
             )
-            continue
-        match = TEXT_RE.match(line)
-        if match:
-            chunk = CHUNK_RE.search(match[3])
-            summary = {
-                "seeds": 1,
-                "method_mean": float(match[2]),
-                "method_spread": 0.0,
-                "chunk_mean": float(chunk[3]) if chunk else 0.0,
-                "chunk_spread": 0.0,
-            }
             continue
         match = SUM_RE.match(line)
         if match:
@@ -187,9 +175,9 @@ byte accounting: chunk row = 8*(inputs+1) B, method = size_of::<Expr>() per node
 families: filename prefix (num = arithmetic CSV, txt = text-transform TSV)
 hardware: {platform.machine()}, {cpu()}
 date: {datetime.datetime.now().isoformat()}
-caveat: numeric datasets use 5 seeded splits; text-transform datasets use the one
-        documented split (no seeded text split yet). The method language covers the numeric
-        family by construction. One machine, synthetic rows, no external datasets.
+caveat: every dataset uses the same seeded splits (seed 0 is historical, the rest
+        shuffle then cut 70/30). The method language covers the numeric family by
+        construction. One machine, synthetic rows, no external datasets.
 """
     (out / "protocol.txt").write_text(protocol)
     with (out / "rows.jsonl").open("w") as fh:

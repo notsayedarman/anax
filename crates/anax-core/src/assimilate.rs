@@ -204,7 +204,7 @@ pub(crate) fn split(rows: &[Example]) -> (Vec<Example>, Vec<Example>) {
 }
 
 /// SplitMix64 step: a reproducible shuffle without a dependency.
-fn splitmix(state: &mut u64) -> u64 {
+pub(crate) fn splitmix(state: &mut u64) -> u64 {
     *state = state.wrapping_add(0x9E3779B97F4A7C15);
     let mut z = *state;
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
@@ -288,10 +288,9 @@ pub fn compare_method_vs_chunks_seeded(
             methods.push((arity, e));
         }
     }
-    let method_bytes: usize = methods
-        .iter()
-        .map(|(_, e)| e.size() * std::mem::size_of::<Expr>())
-        .sum();
+    // Serialized artifact accounting: the stored text form of each method,
+    // the same measure the text arm and the Mind Image use.
+    let method_bytes: usize = methods.iter().map(|(_, e)| e.to_text().len()).sum();
     let method_held_out = accuracy(held.iter().map(|q| {
         let pred = methods
             .iter()
@@ -300,7 +299,15 @@ pub fn compare_method_vs_chunks_seeded(
         (pred, q.output)
     }));
 
-    let row_bytes = |r: &Example| std::mem::size_of::<f64>() * (r.inputs.len() + 1);
+    let row_bytes = |r: &Example| {
+        let inputs = r
+            .inputs
+            .iter()
+            .map(|v| v.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        inputs.len() + 1 + r.output.to_string().len()
+    };
     let l1 = |a: &[f64], b: &[f64]| -> f64 { a.iter().zip(b).map(|(x, y)| (x - y).abs()).sum() };
     let mut best_chunk: Option<(usize, usize, f64)> = None;
     let mut bytes = 0usize;

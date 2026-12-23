@@ -110,7 +110,7 @@ Equal bytes, method versus raw example memory:
 | 72-byte method vs best raw-chunk prefix on four arithmetic families | method held-out 1.000; best chunk 0.006-0.024 |
 | 500 arithmetic datasets x 5 seeds | method mean 0.768 vs chunk 0.268; 282 method wins, 8 chunk wins, 210 ties |
 | 120 out-of-language datasets x 5 seeds (modulo, piecewise, noisy) | method 0.000 vs chunk 0.000 in every family |
-| 500 text-transform datasets (one documented split) | method 0.448 vs chunk 0.000; 224 method wins, 0 chunk wins, 276 ties |
+| 500 text-transform datasets x 5 seeds | method 0.447 vs chunk 0.000; 225 method wins, 0 chunk wins, 275 ties |
 
 The in-language advantage does not transfer out of language, and at this byte budget
 neither arm generalizes there.
