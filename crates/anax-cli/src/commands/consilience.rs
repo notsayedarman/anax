@@ -163,7 +163,6 @@ mod tests {
             "clash",
             "independence",
             "score",
-            "baseline",
             "pairs",
         ] {
             assert!(json.get(key).is_some(), "missing {key}");

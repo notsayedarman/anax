@@ -43,3 +43,12 @@ unsupported ones scored 0.29-0.31.
 A larger labeled set (hundreds of claims, several annotators, features extracted rather
 than hand-assigned), where the raw baselines disagree with each other - then a fitted
 readout has something to beat.
+
+## Aftermath
+
+The readout was removed from the product. `anax consilience` now reports the pooled
+`support - clash` score (and the SVG card labels it as such). A rerun of the driver on
+2026-12-23 against the shipped metric gives AUROC 1.000 for `score`, `count`, `support` and
+`independence` (`reports/consilience-eval-20261223-123253`) - the same conclusion as before:
+the learned head added nothing, and the transparent statistics are what carry the signal on
+this set.
