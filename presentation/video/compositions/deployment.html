@@ -1,0 +1,34 @@
+<template>
+  <style>
+    #root {
+      position: absolute; inset: 0; background: #f4f1e8; color: #191813;
+      font-family: Inter, system-ui, sans-serif; padding: 100px 130px;
+      display: flex; flex-direction: column; justify-content: center; gap: 30px;
+    }
+    #root .kicker { font-family: "Space Mono", monospace; font-size: 28px; letter-spacing: .22em; text-transform: uppercase; color: #7c776a; }
+    #root h2 { font-family: "EB Garamond", Georgia, serif; font-weight: 400; font-size: 76px; line-height: 1.05; letter-spacing: -.02em; }
+    #root .row { display: grid; grid-template-columns: 300px 1fr; gap: 40px; align-items: baseline; padding: 18px 0; border-top: 1px solid #d4cec0; }
+    #root .row:last-of-type { border-bottom: 1px solid #d4cec0; }
+    #root .tag { font-family: "Space Mono", monospace; font-size: 28px; letter-spacing: .12em; text-transform: uppercase; color: #2d5a4c; }
+    #root .txt { font-family: "EB Garamond", Georgia, serif; font-size: 34px; color: #56534a; }
+    #root .note { font-size: 28px; color: #7c776a; line-height: 1.4; }
+  </style>
+  <div id="root" data-composition-id="deployment" data-width="1920" data-height="1080">
+    <p class="kicker">07 · Deployment, exercised in CI</p>
+    <h2>Four package paths, installed and run.</h2>
+    <div class="row"><span class="tag">Debian</span><span class="txt">dpkg -i · the installed binary runs</span></div>
+    <div class="row"><span class="tag">Arch</span><span class="txt">makepkg · pacman -U · runs</span></div>
+    <div class="row"><span class="tag">Homebrew</span><span class="txt">brew install from a local tap · runs</span></div>
+    <div class="row"><span class="tag">winget</span><span class="txt">winget install from local manifests · runs</span></div>
+    <p class="note">Runners: Ubuntu, macOS ARM64, Windows, Linux ARM64 (QEMU). Nothing is published yet.</p>
+    <p class="note">One branch name now spans the Mind Image overlay and the KV sequence.</p>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#root .kicker", { opacity: 0 }, { opacity: 1, duration: .5 }, .1);
+    tl.fromTo("#root h2", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: .8, ease: "power3.out" }, .2);
+    tl.fromTo("#root .row", { opacity: 0, x: -22 }, { opacity: 1, x: 0, duration: .6, stagger: 1.0, ease: "power3.out" }, 1.0);
+    tl.fromTo("#root .note", { opacity: 0 }, { opacity: 1, duration: .7, stagger: .8 }, 5.2);
+    window.__timelines["deployment"] = tl;
+  </script>
+</template>
