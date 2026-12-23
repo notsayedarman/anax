@@ -158,13 +158,7 @@ mod tests {
         let result = score(&sources);
         let labels: Vec<String> = sources.iter().map(|s| s.id.clone()).collect();
         let json = to_json(&result, &labels);
-        for key in [
-            "support",
-            "clash",
-            "independence",
-            "score",
-            "pairs",
-        ] {
+        for key in ["support", "clash", "independence", "score", "pairs"] {
             assert!(json.get(key).is_some(), "missing {key}");
         }
         assert_eq!(

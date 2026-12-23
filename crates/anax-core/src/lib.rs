@@ -14,6 +14,7 @@ pub mod chambers;
 pub mod consilience;
 pub mod draw;
 pub mod experience;
+pub mod generator;
 pub mod gguf;
 pub mod image;
 pub mod jepa;

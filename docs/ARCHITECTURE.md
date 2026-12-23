@@ -106,6 +106,31 @@ llama struct: `anax-kv/shim.cpp` keeps `llama.h` types on the C++ side. GGUF fil
 by `anax-core` for metadata and F32/F16 tensors (the JEPA encoder), while text generation
 and senses run the llama.cpp binaries as child processes.
 
+## Generator pipeline
+
+The language faculty is one organ made of several components (`anax-core::generator`), most
+of them code:
+
+```
+Generator
+├── RuleRouter        [code]      answer from stored methods (memory tier)
+├── Deliberation      [code]      effort policy + stop rule (control)
+├── Planner           [model]     typed plan over the tool registry (latent)
+├── Synthesizer       [code]      induce + verify (search) - assimilate.rs, text.rs
+├── Executor          [code]      run through the reversibility gate (action.rs, agent.rs)
+├── Judge             [ladder]    held-out -> execution -> counter-evidence -> model
+├── Explainer         [model]     the only free-form language job (latent)
+└── Trace             [data]      one ledger facet per decision
+```
+
+Reasoning is a property of the loop, not a component: latent in the model roles, search in
+the synthesizer and the environment learners, verification in the judge, memory in the
+router, control in the deliberation policy. A learned head earns its place only by beating
+the cheaper tier (the consilience readout did not, and was removed).
+
+The contracts and the code tiers are implemented and tested in core; the CLI currently
+binds the model roles through its existing `plan`/`agent`/`sense` commands.
+
 ## Environment and learning
 
 `anax-env` spawns `scripts/minigrid_bridge.py` (Python, `uv`) and speaks a tab-separated line
