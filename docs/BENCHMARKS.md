@@ -36,7 +36,7 @@ Not done, by principle:
 | 3 | WikiText-103 | measured probe | same run: test split, 20 of ~500 chunks, ctx 512 | same |
 | 4 | HellaSwag | probe, 3 runs | 0.50 (40 items, chance 0.25); runs identical | `reports/eval-hellaswag-*` |
 | 5 | PIQA | probe, 3 runs | 0.475 (19/40, chance 0.5 for two choices; an early note said 0.25) | `reports/eval-piqa-*` |
-| 6 | ARC-Challenge | probe, then official-scale | 0.725 (29/40) probe; **0.68 at n=500** (340/500, chance 0.25; 0.6925 excluding 9 malformed numeric answer keys) | `reports/eval-arc-20261223-151411` |
+| 6 | ARC-Challenge | probe, then official-scale | 0.725 (29/40) probe; **0.68 at n=500** twice - with and without grammar-constrained decoding, identical (340/500, chance 0.25; 0.6925 excluding 9 malformed numeric answer keys) | `reports/eval-arc-20261223-151411`, `reports/eval-arc-20261223-182205` |
 | 7 | GSM8K | probe, 3 runs | 0.65 (13/20) | `reports/eval-gsm8k-*` |
 | 8 | MMLU | probe, then official-scale | **0.526 (263/500)**; the n=40 probe was 0.40. Predictions skew to "C" (240/500) | `reports/eval-mmlu-20261222-162534`, `reports/eval-mmlu-*` |
 | 9 | BIG-Bench Hard | probe, 1 of 27 subtasks | 0.55 (22/40, `boolean_expressions`, chance 0.25) | `reports/eval-bbh-*` |
