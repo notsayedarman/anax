@@ -36,9 +36,6 @@ jobs:
           sed -e "s|^  url .*|  url \"http://127.0.0.1:8123/anax-0.3.0.tar.gz\"|" \
               -e "s|^  sha256 :no_check.*|  sha256 \"$SHA\"|" \
               packaging/homebrew/anax.rb > "$TAP/anax.rb"
-          if command -v cargo >/dev/null 2>&1; then
-            sed -i '' '/depends_on "rust"/d' "$TAP/anax.rb"
-          fi
           brew install --verbose --build-from-source local/anax/anax
           anax --version
           brew uninstall anax || true
