@@ -46,7 +46,9 @@ Note (2026-12-22): the region and slot descriptors sampled the view centre inste
 agent cell, and the slot descriptor used transposed indexing. Both are fixed and covered by
 regression tests, and the numbers above are retired. The world-model ablation was rerun on
 2026-12-23: exact 0.9166, method memory 0.8613, k-NN 0.847 (`docs/BENCHMARKS.md`) - method
-memory still does not beat exact. The spatial descriptor sweep is still pending.
+memory still does not beat exact. The spatial descriptor sweep was also rerun
+(`reports/spatial-memory-20261223-120950`): navigation 1.000 and memory beats the object
+descriptor in 1 of 3 environments, so the 'no consistent gain' conclusion is reproduced.
 
 ## Reproduce
 

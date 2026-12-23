@@ -22,6 +22,8 @@ not evidence: nothing here counts until a run is recorded with its protocol.
 
 ## Later (P2)
 
+- Negative-results study: first draft written (`paper/NEGATIVE-RESULTS.md`); needs review before any submission.
+
 - Learned routing or a real index that beats the explicit arity index at equal bytes.
 - Richer method languages (multi-step procedures, guard conditions) with verification.
 - Consolidation ("sleep") as a scheduled, ablatable mechanism.

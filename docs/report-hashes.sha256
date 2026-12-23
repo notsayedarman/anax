@@ -318,6 +318,9 @@ c1c0c6ecc86a2a46effe101a552b133376fdc50ec83bf7f41d3096849e52ecdb       12383  re
 5e5caab05889c81fbc068d2f20b62792f87cb2fc0b7bfcf7d6be0859a730e3c5         807  reports/spatial-memory-20261218-230706/protocol.txt
 114487150b59e27828e57f2dc03cabab48d56cf6a12dd83d1b48ece6b6bb2379        9237  reports/spatial-memory-20261218-230706/runs.jsonl
 3ea0d1a9658aaeae0c40cf58dee930f7c33d69eaef5f2f1a0f419693c03fb056        5954  reports/spatial-memory-20261218-230706/summary.json
+3b6467e5e9a9130ad1f07fef5525b4689bcd1d9236925eb510f2a61afa0efec4         704  reports/spatial-memory-20261223-120950/protocol.txt
+24442a470aae65d528d341a6a1ec5faa678bd0aa12f3f5a14115645361833ba3        3919  reports/spatial-memory-20261223-120950/runs.jsonl
+a763526fa44c107cb04bcde42fa1935110015863a6e427a076a1ae5120bd56fd        2527  reports/spatial-memory-20261223-120950/summary.json
 6c859d6a1bb8016b6220dab067f12da8d8cbc67e65409b05f9b423aff34c36f5         737  reports/spatial-reachable-focus-20261218-220849/protocol.txt
 1aa7abb503ac7a9287b165d050dc443c395790a8da1baadfd8f7eb45080e36ec         898  reports/spatial-reachable-focus-20261218-220849/runs.txt
 401b6a9d10ac31c1c75fa71da3ba622c13328f9ac4acb7bab59e6005b35cc8da         752  reports/spatial-resume-20261218-203616/protocol.txt
