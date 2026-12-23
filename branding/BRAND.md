@@ -100,8 +100,8 @@ Contact: sayedarman9064@gmail.com. GitHub: `notsayedarman`.
 
 - **Ideas, direction, problem framing, requirements, evaluation standards and the decision
   to keep negative results: Sayed Arman.**
-- **Implementation: substantially AI-assisted.** Coding and research agents (OpenCode-based
-  workflows) wrote much of the code, tests and documentation under that direction.
+- **Implementation: substantially AI-assisted.** AI coding and research agents wrote much
+  of the code, tests and documentation under that direction.
 - The creator does not claim to have independently written all of the code, and the
   repository does not invent an authorship boundary that cannot be verified. What can be
   defended is the direction and judgment: which questions were asked, which claims were

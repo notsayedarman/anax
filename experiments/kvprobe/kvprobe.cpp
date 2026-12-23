@@ -121,7 +121,7 @@ int main(int argc, char ** argv) {
     std::printf("state_written=%zu\n", written);
 
     // Persist the prompt state before any continuation mutates sequence 0.
-    const char * path = "/tmp/opencode/kvprobe_state.bin";
+    const char * path = "kvprobe_state.bin";
     const size_t saved = llama_state_seq_save_file(ctx, path, 0, toks.data(), toks.size());
     std::printf("state_file_saved=%zu\n", saved);
 
