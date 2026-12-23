@@ -17,8 +17,6 @@ from reportlab.lib.units import inch
 from reportlab.platypus import PageBreak, Paragraph, Preformatted, SimpleDocTemplate, Spacer, Table, TableStyle
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, "paper/PAPER.md")
-DST = os.path.join(ROOT, "paper/PAPER.pdf")
 
 
 def inline(text):
@@ -30,6 +28,15 @@ def inline(text):
 
 
 def main():
+    import argparse
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--src", default=os.path.join(ROOT, "paper/PAPER.md"))
+    ap.add_argument("--out", default=None, help="default: the source with .pdf")
+    args = ap.parse_args()
+    SRC = args.src
+    DST = args.out or os.path.splitext(SRC)[0] + ".pdf"
+
     styles = getSampleStyleSheet()
     body = ParagraphStyle("body", parent=styles["BodyText"], fontName="Times-Roman", fontSize=10.5, leading=14, spaceAfter=6)
     h1 = ParagraphStyle("h1", parent=styles["Title"], fontName="Times-Bold", fontSize=18, leading=22, spaceAfter=14)

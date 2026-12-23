@@ -54,7 +54,7 @@ rewritten.
 | `docs/NEEDS-ASSESSMENT.md` | Research note | maintainers | historical requirements |
 | `docs/report-hashes.sha256` | Evidence manifest | reviewers | regenerated from `reports/` |
 | `paper/PAPER.md`, `paper/PAPER.pdf` | Paper | researchers | draft with a dated addendum |
-| `paper/NEGATIVE-RESULTS.md` | Paper | researchers | draft |
+| `paper/NEGATIVE-RESULTS.md` | Paper | researchers | draft 2, submittable after review |
 | `paper/EQUAL-BYTES.md` | Paper | researchers | workshop-style draft |
 | `presentation/anax.html`, `.pdf`, `.mp4` | Presentation | decision-makers | current |
 | `presentation/video/` | Presentation source (HyperFrames) | maintainers | current |
