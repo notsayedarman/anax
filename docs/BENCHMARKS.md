@@ -150,7 +150,10 @@ Learners:
 | Potential shaping, DoorKey, 500 episodes, weight 0.5 / 2.0 | 1 success each |
 
 Spatial map: single-room environments 1.000; multi-room 0.367 / 0.422 / 0.678 (default) and
-0.422 / 0.422 / 0.722 (Monte Carlo). All sampled multi-room failures classified as
+0.422 / 0.422 / 0.722 (Monte Carlo). Descriptor sweep rerun on 2026-12-23 after the geometry fix
+(`reports/spatial-memory-20261223-120950`): map navigation 1.000 on Empty/DoorKey/MultiRoom,
+and the memory descriptor beats the object descriptor in 1 of 3 (DoorKey 0.591 vs 0.525,
+Empty 0.575 vs 0.625, MultiRoom 0.430 vs 0.478) - no consistent gain, reproduced. All sampled multi-room failures classified as
 exploration gaps (90 episodes per environment). Four descriptor designs gave no consistent
 gain over the equal-length view descriptor; one had a geometry bug (fixed 2026-12-22) so
 those comparisons are retired pending a rerun.
