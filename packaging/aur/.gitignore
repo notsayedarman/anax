@@ -1,0 +1,5 @@
+src/
+pkg/
+anax-git/
+*.pkg.tar.zst
+*.pkg.tar.zst.sig
