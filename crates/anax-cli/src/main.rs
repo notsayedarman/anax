@@ -91,6 +91,11 @@ enum Command {
     Init(InitArgs),
     /// Guided installation: hardware screen, model choice, configuration.
     Install(Legacy),
+    /// Guided setup of external pieces (the API endpoint).
+    Setup {
+        #[command(subcommand)]
+        cmd: SetupCmd,
+    },
     /// Start the engine daemon (alias of `engine start`).
     Start(EngineFlags),
     /// Stop the engine daemon (alias of `engine stop`).
@@ -202,6 +207,26 @@ enum Command {
     Tui(EngineFlags),
     /// Print a shell completion script (bash, zsh, fish, powershell, elvish).
     Completions { shell: clap_complete::Shell },
+}
+
+#[derive(Subcommand, Debug)]
+enum SetupCmd {
+    /// Bind an OpenAI-compatible endpoint to the organ roles.
+    Api {
+        #[arg(long)]
+        base_url: Option<String>,
+        #[arg(long)]
+        model: Option<String>,
+        /// Environment variable holding the key (never the key itself).
+        #[arg(long)]
+        key_env: Option<String>,
+        /// No prompts; fail if the endpoint does not answer.
+        #[arg(long)]
+        yes: bool,
+        /// Probe and print, but do not save.
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -570,6 +595,36 @@ fn run(cli: Cli) -> anyhow::Result<()> {
     match cli.command {
         Command::Init(args) => init(args),
         Command::Install(args) => commands::install::install(&args.args),
+        Command::Setup { cmd } => match cmd {
+            SetupCmd::Api {
+                base_url,
+                model,
+                key_env,
+                yes,
+                dry_run,
+            } => {
+                let mut args: Vec<String> = Vec::new();
+                if let Some(v) = base_url {
+                    args.push("--base-url".into());
+                    args.push(v);
+                }
+                if let Some(v) = model {
+                    args.push("--model".into());
+                    args.push(v);
+                }
+                if let Some(v) = key_env {
+                    args.push("--key-env".into());
+                    args.push(v);
+                }
+                if yes {
+                    args.push("--yes".into());
+                }
+                if dry_run {
+                    args.push("--dry-run".into());
+                }
+                commands::setup::api(&args)
+            }
+        },
         Command::Start(flags) => commands::engine::start(engine_flags(&flags)?),
         Command::Stop(flags) => commands::engine::stop(&socket_only(&flags)),
         Command::Restart(flags) => commands::engine::restart(engine_flags(&flags)?),

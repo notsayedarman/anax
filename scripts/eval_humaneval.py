@@ -43,11 +43,34 @@ def continuation(raw, prompt):
     return tail
 
 
+def strip_noise(text):
+    """Drop control characters, the loading spinner and log lines."""
+    text = "".join(ch for ch in text if ch in "\n\t" or 0x20 <= ord(ch) <= 0x7E)
+    lines = []
+    for line in text.splitlines():
+        if "Loading model" in line:
+            continue
+        if re.fullmatch(r"[\s|/\\\-_.]+", line or " "):
+            continue
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def extract_code(raw, prompt):
-    text = raw
-    m = re.search(r"```(?:python)?\n(.*?)```", text, re.S)
-    if m:
-        text = m.group(1)
+    text = strip_noise(raw)
+    # Models often show an example first: keep the last fenced block.
+    blocks = re.findall(r"```(?:python)?\n(.*?)```", text, re.S)
+    if blocks:
+        text = blocks[-1]
+    else:
+        lines = text.splitlines()
+        start = next(
+            (i for i, l in enumerate(lines) if re.match(r"^(def |class |import |from |@)", l)),
+            None,
+        )
+        if start is not None:
+            lines = lines[start:]
+        text = "\n".join(lines)
     for marker in ["\nif __name__", "\n# Test", "\ndef check(", "\n```"]:
         idx = text.find(marker)
         if idx != -1:
@@ -90,6 +113,7 @@ def main():
             f"protocol: completion from the official prompt, --temp 0, -c 4096, -n {args.max_new}, --no-display-prompt, threads 4, CPU only\n"
             f"sandbox: {' '.join(SANDBOX)} + bind workspace + python3 -B, timeout {TIMEOUT_S}s\n"
             f"scoring: pass@1, tests from the official `test` field with check(entry_point)\n"
+            f"extraction: last fenced block; spinner, banner and prose stripped\n"
             f"baseline: prompt echo without completion\n"
             f"hardware: i7-8550U, MX150 2048 MiB unused\n"
             f"date: {datetime.datetime.now().isoformat()}\n"

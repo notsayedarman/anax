@@ -15,4 +15,5 @@ pub mod models;
 pub mod plan;
 pub mod runtime;
 pub mod sense;
+pub mod setup;
 pub mod tui;

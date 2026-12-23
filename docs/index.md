@@ -43,6 +43,7 @@ rewritten.
 | `docs/BENCHMARKS.md` | Evidence | researchers | current, updated with dated notes |
 | `docs/INSTALL.md` | Guide | operators, newcomers | current |
 | `docs/PORTABILITY.md` | Explanation | maintainers, operators | current |
+| `docs/PUBLISHING.md` | Guide | maintainer | current |
 | `docs/USE-CASE.md` | Explanation | users, maintainers | current |
 | `docs/SETUP.md` | Guide | operators | current |
 | `docs/REPRODUCIBILITY.md` | Guide | operators, reviewers | current |

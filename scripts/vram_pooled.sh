@@ -17,7 +17,7 @@ VM="$ROOT/tools/whisper.cpp/models/for-tests-silero-v6.2.0-ggml.bin"
 WM="$ROOT/tools/whisper.cpp/models/ggml-base.bin"
 IMG="${1:-$ROOT/.config-preview.png}"
 if [ ! -f "$IMG" ]; then
-  IMG="/home/raze/.config/omarchy/plugins/io.github.murali-lns.task-manager/preview.png"
+  IMG="${IMG:-$HOME/.config/omarchy/plugins/io.github.murali-lns.task-manager/preview.png}"
 fi
 OUT="$ROOT/reports/vram-pooled-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT"
