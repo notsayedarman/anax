@@ -22,6 +22,7 @@ not evidence: nothing here counts until a run is recorded with its protocol.
 
 ## Later (P2)
 
+- Equal-bytes workshop submission: drafted (`paper/EQUAL-BYTES.md`); needs a text seed study and serialized-byte accounting before submission.
 - Negative-results study: first draft written (`paper/NEGATIVE-RESULTS.md`); needs review before any submission.
 
 - Learned routing or a real index that beats the explicit arity index at equal bytes.

@@ -55,6 +55,7 @@ rewritten.
 | `docs/report-hashes.sha256` | Evidence manifest | reviewers | regenerated from `reports/` |
 | `paper/PAPER.md`, `paper/PAPER.pdf` | Paper | researchers | draft with a dated addendum |
 | `paper/NEGATIVE-RESULTS.md` | Paper | researchers | draft |
+| `paper/EQUAL-BYTES.md` | Paper | researchers | workshop-style draft |
 | `presentation/anax.html`, `.pdf`, `.mp4` | Presentation | decision-makers | current |
 | `presentation/video/` | Presentation source (HyperFrames) | maintainers | current |
 
