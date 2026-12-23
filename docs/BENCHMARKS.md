@@ -159,6 +159,12 @@ exploration gaps (90 episodes per environment). Four descriptor designs gave no 
 gain over the equal-length view descriptor; one had a geometry bug (fixed 2026-12-22) so
 those comparisons are retired pending a rerun.
 
+Build profile (feed, 1000 datasets, 29,373 rows): debug 45.4 s vs release 18.4 s
+(2.47x), with identical results (1218 batches with a commit, 711 quarantined). The
+experiment drivers now prefer the release binary. Inference is unchanged: llama.cpp is
+already a release build, and 4 threads remains optimal (6 and 8 threads were slower:
+tg128 18.4 and 14.6 t/s versus 19.0).
+
 ## Not measured
 
 Energy, batch and context scaling curves beyond the envelope runs, a quantisation matrix,

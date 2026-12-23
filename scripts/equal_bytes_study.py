@@ -108,7 +108,14 @@ def cpu():
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--manifest", default="data/feed-corpus/manifest.txt")
-    ap.add_argument("--binary", default=str(ROOT / "target/debug/anax"))
+    ap.add_argument(
+        "--binary",
+        default=str(
+            (ROOT / "target/release/anax")
+            if (ROOT / "target/release/anax").exists()
+            else (ROOT / "target/debug/anax")
+        ),
+    )
     ap.add_argument("--seeds", type=int, default=5)
     ap.add_argument("--limit", type=int, default=1000)
     ap.add_argument("--out", default=None)

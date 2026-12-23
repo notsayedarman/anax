@@ -45,7 +45,7 @@ NN_RE = re.compile(
 
 
 def cli(args):
-    cmd = ["cargo", "run", "-q", "-p", "anax-cli", "--", *args]
+    cmd = ["cargo", "run", "-q", "--release", "-p", "anax-cli", "--", *args]
     proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
     if proc.returncode != 0:
         sys.stderr.write(proc.stderr)
