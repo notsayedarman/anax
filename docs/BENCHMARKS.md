@@ -27,7 +27,7 @@ Generator: granite-4.0-h-1b Q4_K_M, 856 MiB, 1.46B parameters (llama-bench).
 | 12 | LongBench | probe, 3 runs | mean F1 0.004878 (10 items, triviaqa, context truncated to 12000 chars), runs identical | `reports/eval-longbench-triviaqa-*` |
 | 13 | LoCoMo | probe, 3 runs | F1 0.0, EM 0.0, evidence recall@10 0.425 (20 items, categories 1-4) | `reports/eval-locomo-*` |
 | 14 | ARC-AGI | probe, 3 runs | exact 0.0 (0/20), output shape 14/20, echo baseline 0.0 | `reports/eval-arc-agi-*` |
-| 15 | SWE-bench Verified | harness validated; model patch evaluated | gold 1/1 resolved; model patch 0/1 resolved, 0 errors | `reports/gold.mosaic-*.json`, `reports/compact-mosaic__granite-*.json` |
+| 15 | SWE-bench Verified | harness validated; model patch evaluated | gold 1/1 resolved, then 3/3 on a second sample (`gold.anax-gold3.json`); model patch 0/1 resolved, 0 errors | `reports/gold.mosaic-*.json`, `reports/compact-mosaic__granite-*.json` |
 
 All repeated rows are deterministic at temperature 0 (spread 0.00), which does not estimate
 run-to-run variance. HumanEval and MMLU are now at official scale; the rest are small probes.
