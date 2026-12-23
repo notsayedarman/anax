@@ -62,6 +62,10 @@ directory, writes the configuration, and downloads the chosen files only after y
 Flags: `--yes` (no prompts), `--models` (download in `--yes` mode), `--no-models`,
 `--dry-run`, `--model-dir DIR`.
 
+`anax setup api --base-url URL --model NAME --key-env VAR` binds an OpenAI-compatible
+endpoint to the organ roles after one connectivity probe. The key is read from the named
+environment variable and is never written anywhere.
+
 ## Models from Hugging Face
 
 ```bash

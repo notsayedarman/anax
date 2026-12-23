@@ -6,6 +6,31 @@ ship in a minor version and are called out in the release notes.
 
 ## [Unreleased]
 
+### Added
+- `anax memory remember|recall` - durable notes across sessions, stored as ledgered
+  Belief facets in the Mind Image (`docs/USE-CASE.md`).
+- `anax setup api` - bind an OpenAI-compatible endpoint to the organ roles after a
+  connectivity probe; the key stays in the environment.
+- `anax consilience` - score sources for support/clash/independence and render a
+  script-free animated SVG card, checked by a structural verifier.
+- `anax-core::generator` - the generator as a component pipeline: router, deliberation
+  policy, judge ladder, model roles and a per-decision trace.
+- Unified branch names across the Mind Image overlay and the KV sequence.
+- Quarantine entries record the *cause* and the advice, not just the failure.
+- Packaging manifests (AUR, Homebrew, winget, Debian) and `docs/PUBLISHING.md`.
+
+### Changed
+- Equal-bytes accounting prices serialized artifacts for every arm; text methods have a
+  raw baseline, seeded splits and out-of-language families.
+- `anax model search|pull|recommend` (Hugging Face); `anax install` shows a hardware
+  screen with model recommendations.
+- Platform adapters, a TCP fallback for the engine off Unix, and CI that runs the suite
+  on Linux, macOS ARM64 and Windows x86_64.
+
+### Removed
+- The consilience learned readout: on 16 labeled claims it ranked inversely
+  (AUROC 0.047) while `support - clash` ranked perfectly (1.000).
+
 ## [0.3.0] - 2026-12-22
 
 The first Anax release: the project was renamed from Compact Mosaic through XenArchy to

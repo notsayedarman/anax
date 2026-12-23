@@ -96,6 +96,8 @@ $ anax shell                      interactive shell with completion and history
 $ anax engine start               local daemon for stateful commands
 $ anax runtime branch list        memory branches
 $ anax agent chat "inspect the image"   agent with gated tools
+$ anax memory remember --text ...  durable notes across sessions
+$ anax setup api                  bind an OpenAI-compatible endpoint
 $ anax completions bash           completion script
 ```
 
