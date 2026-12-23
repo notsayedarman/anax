@@ -293,6 +293,114 @@ pub fn split_text(rows: &[TextRow]) -> TextSplit {
     (fit, held)
 }
 
+/// Result of the text method-extraction vs raw-chunk ablation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextChunkComparison {
+    /// The induced method, in its stored text form.
+    pub method_text: Option<String>,
+    /// Bytes of that stored form.
+    pub method_bytes: usize,
+    /// Held-out accuracy of the method.
+    pub method_held_out: f64,
+    /// Best raw-row prefix within the method's bytes: (rows, bytes, accuracy).
+    /// None when no method was induced, so there is nothing to compare.
+    pub best_chunk: Option<(usize, usize, f64)>,
+    pub fit_rows: usize,
+    pub held_rows: usize,
+}
+
+/// Raw row cost: input, a separator, output.
+fn row_bytes(input: &str, output: &str) -> usize {
+    input.len() + 1 + output.len()
+}
+
+/// Levenshtein distance over chars, two rows.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let mut cur = vec![0usize; b.len() + 1];
+    for i in 1..=a.len() {
+        cur[0] = i;
+        for j in 1..=b.len() {
+            let cost = if a[i - 1] == b[j - 1] { 0 } else { 1 };
+            cur[j] = (prev[j] + 1).min(cur[j - 1] + 1).min(prev[j - 1] + cost);
+        }
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    prev[b.len()]
+}
+
+/// Method extraction vs raw chunks at equal bytes for text rows.
+///
+/// The chunk arm stores raw (input, output) pairs and answers by exact input
+/// match, then nearest neighbour by edit distance. Its accuracy is measured for
+/// every prefix of the fit rows; the reported baseline is the best prefix whose
+/// bytes do not exceed the method's stored text form.
+pub fn compare_text_method_vs_chunks(rows: &[TextRow], max_ops: usize) -> TextChunkComparison {
+    let (fit, held) = split_text(rows);
+    let method = induce_text(&fit, max_ops);
+    let method_text = method.as_ref().map(TextMethod::to_text);
+    let method_bytes = method_text.as_ref().map(String::len).unwrap_or(0);
+    let method_held_out = match &method {
+        Some(m) if !held.is_empty() => {
+            held.iter().filter(|(i, o)| m.apply(i) == *o).count() as f64 / held.len() as f64
+        }
+        Some(_) => 1.0,
+        None => 0.0,
+    };
+    let mut best_chunk: Option<(usize, usize, f64)> = None;
+    if method.is_some() {
+        let mut bytes = 0usize;
+        for k in 0..=fit.len() {
+            if k > 0 {
+                bytes += row_bytes(&fit[k - 1].0, &fit[k - 1].1);
+            }
+            if bytes > method_bytes {
+                break;
+            }
+            let stored = &fit[..k];
+            let accuracy = if held.is_empty() {
+                0.0
+            } else {
+                let hits = held
+                    .iter()
+                    .filter(|(input, output)| {
+                        let predicted = stored
+                            .iter()
+                            .find(|(stored_input, _)| stored_input == input)
+                            .map(|(_, stored_output)| stored_output.clone())
+                            .or_else(|| {
+                                stored
+                                    .iter()
+                                    .min_by_key(|(stored_input, _)| {
+                                        edit_distance(stored_input, input)
+                                    })
+                                    .map(|(_, stored_output)| stored_output.clone())
+                            });
+                        predicted.as_deref() == Some(output.as_str())
+                    })
+                    .count();
+                hits as f64 / held.len() as f64
+            };
+            if best_chunk
+                .map(|(_, _, best)| accuracy >= best)
+                .unwrap_or(true)
+            {
+                best_chunk = Some((k, bytes, accuracy));
+            }
+        }
+    }
+    TextChunkComparison {
+        method_text,
+        method_bytes,
+        method_held_out,
+        best_chunk,
+        fit_rows: fit.len(),
+        held_rows: held.len(),
+    }
+}
+
 /// Induce on the fit split, verify on held-out, and write a Skill facet plus a
 /// Ledger record. Returns (committed, held-out pass rate).
 pub fn assimilate_text(
@@ -465,5 +573,60 @@ mod tests {
         let (f2, h2) = split_text(&r);
         assert_eq!((f1, h1.clone()), (f2, h2));
         assert_eq!(h1.len(), 3, "indices 7, 8, 9 are held out");
+    }
+}
+
+#[cfg(test)]
+mod chunk_tests {
+    use super::*;
+
+    fn rows(pairs: &[(&str, &str)]) -> Vec<TextRow> {
+        pairs
+            .iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn method_generalizes_where_raw_rows_at_equal_bytes_do_not() {
+        let data = rows(&[
+            ("item-1", "1!"),
+            ("item-2", "2!"),
+            ("item-3", "3!"),
+            ("item-4", "4!"),
+            ("item-5", "5!"),
+            ("item-6", "6!"),
+            ("item-7", "7!"),
+            ("item-8", "8!"),
+            ("item-9", "9!"),
+            ("item-10", "10!"),
+        ]);
+        let c = compare_text_method_vs_chunks(&data, 3);
+        assert!(c.method_text.is_some());
+        assert_eq!(c.method_held_out, 1.0, "the pipeline generalizes");
+        assert!(c.method_bytes > 0);
+        let (_, bytes, accuracy) = c.best_chunk.expect("chunk arm ran");
+        assert!(bytes <= c.method_bytes, "equal-or-fewer bytes");
+        assert!(
+            accuracy < 1.0,
+            "raw rows at equal bytes cannot reach 1.0: {accuracy}"
+        );
+    }
+
+    #[test]
+    fn no_method_means_no_comparison() {
+        let data = rows(&[("a", "zzz"), ("b", "qqq"), ("c", "vvv"), ("d", "www")]);
+        let c = compare_text_method_vs_chunks(&data, 1);
+        assert_eq!(c.method_text, None);
+        assert_eq!(c.method_bytes, 0);
+        assert_eq!(c.method_held_out, 0.0);
+        assert_eq!(c.best_chunk, None);
+    }
+
+    #[test]
+    fn row_cost_counts_both_strings_and_the_separator() {
+        assert_eq!(row_bytes("abc", "de"), 6);
+        assert_eq!(edit_distance("kitten", "sitting"), 3);
+        assert_eq!(edit_distance("same", "same"), 0);
     }
 }

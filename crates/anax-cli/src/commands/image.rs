@@ -382,6 +382,13 @@ pub(crate) fn assimilate_text_cmd(args: &[String]) {
         rows.len(),
         image.identity.version
     );
+    if args.iter().any(|a| a == "--chunks") {
+        let c = anax_core::text::compare_text_method_vs_chunks(&rows, max_ops);
+        println!(
+            "text-chunks: method_bytes={} method_held_out={:.3} best_chunk={:?} fit={} held={}",
+            c.method_bytes, c.method_held_out, c.best_chunk, c.fit_rows, c.held_rows
+        );
+    }
 }
 
 pub(crate) fn ablate_image_cmd(args: &[String]) {

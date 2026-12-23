@@ -30,20 +30,35 @@ SUM_RE = re.compile(
     r"^summary seeds=(\d+): method mean=([\d.]+) spread=([\d.]+); chunk mean=([\d.]+) spread=([\d.]+)$"
 )
 CHUNK_RE = re.compile(r"Some\(\((\d+), (\d+), ([-\d.e]+)\)\)")
+TEXT_RE = re.compile(
+    r"^text-chunks: method_bytes=(\d+) method_held_out=([\d.]+) best_chunk=(.*?) fit=(\d+) held=(\d+)$"
+)
 
 
 def run_one(binary, dataset, image, seeds):
-    cmd = [
-        binary,
-        "assimilate",
-        "--dataset",
-        dataset,
-        "--image",
-        str(image),
-        "--chunks",
-        "--seeds",
-        str(seeds),
-    ]
+    if dataset.endswith(".tsv"):
+        # Text methods have no seeded split yet; one documented split.
+        cmd = [
+            binary,
+            "assimilate-text",
+            "--dataset",
+            dataset,
+            "--image",
+            str(image),
+            "--chunks",
+        ]
+    else:
+        cmd = [
+            binary,
+            "assimilate",
+            "--dataset",
+            dataset,
+            "--image",
+            str(image),
+            "--chunks",
+            "--seeds",
+            str(seeds),
+        ]
     proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
     if proc.returncode != 0:
         return None, (proc.stderr.strip() or proc.stdout.strip())[-300:]
@@ -64,6 +79,17 @@ def run_one(binary, dataset, image, seeds):
                     "held_rows": int(match[6]),
                 }
             )
+            continue
+        match = TEXT_RE.match(line)
+        if match:
+            chunk = CHUNK_RE.search(match[3])
+            summary = {
+                "seeds": 1,
+                "method_mean": float(match[2]),
+                "method_spread": 0.0,
+                "chunk_mean": float(chunk[3]) if chunk else 0.0,
+                "chunk_spread": 0.0,
+            }
             continue
         match = SUM_RE.match(line)
         if match:
@@ -161,10 +187,9 @@ byte accounting: chunk row = 8*(inputs+1) B, method = size_of::<Expr>() per node
 families: filename prefix (num = arithmetic CSV, txt = text-transform TSV)
 hardware: {platform.machine()}, {cpu()}
 date: {datetime.datetime.now().isoformat()}
-caveat: `assimilate --chunks` is numeric-only, so text-transform datasets (family txt) are
-        skipped: they use the text assimilation path, which has no chunk baseline yet.
-        The method language covers the numeric family by construction. One machine,
-        synthetic rows, no external datasets.
+caveat: numeric datasets use 5 seeded splits; text-transform datasets use the one
+        documented split (no seeded text split yet). The method language covers the numeric
+        family by construction. One machine, synthetic rows, no external datasets.
 """
     (out / "protocol.txt").write_text(protocol)
     with (out / "rows.jsonl").open("w") as fh:
