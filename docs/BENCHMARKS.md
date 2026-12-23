@@ -15,8 +15,9 @@ Harness fixes are applied to every arm, never to one benchmark, and the old and 
 numbers are reported side by side:
 
 - 2026-12-23: HumanEval extraction strips the spinner, banner and prose and keeps the last
-  fenced block; multiple-choice decoding is grammar-constrained (GBNF). The re-runs replace
-  the old rows only once both numbers are recorded.
+  fenced block; multiple-choice decoding is grammar-constrained (GBNF). Both re-runs are
+  recorded next to the old numbers: no accuracy change beyond noise on MMLU/ARC, a
+  within-noise change on HumanEval with fewer syntax failures.
 
 Not done, by principle:
 
@@ -38,10 +39,10 @@ Not done, by principle:
 | 5 | PIQA | probe, 3 runs | 0.475 (19/40, chance 0.5 for two choices; an early note said 0.25) | `reports/eval-piqa-*` |
 | 6 | ARC-Challenge | probe, then official-scale | 0.725 (29/40) probe; **0.68 at n=500** twice - with and without grammar-constrained decoding, identical (340/500, chance 0.25; 0.6925 excluding 9 malformed numeric answer keys) | `reports/eval-arc-20261223-151411`, `reports/eval-arc-20261223-182205` |
 | 7 | GSM8K | probe, 3 runs | 0.65 (13/20) | `reports/eval-gsm8k-*` |
-| 8 | MMLU | probe, then official-scale | **0.526 (263/500)**; the n=40 probe was 0.40. Predictions skew to "C" (240/500) | `reports/eval-mmlu-20261222-162534`, `reports/eval-mmlu-*` |
+| 8 | MMLU | probe, then official-scale | **0.526 (263/500)** twice - with and without grammar-constrained decoding; the n=40 probe was 0.40. Predictions skew to "C" | `reports/eval-mmlu-20261222-162534`, `reports/eval-mmlu-20261223-185737` |
 | 9 | BIG-Bench Hard | probe, 1 of 27 subtasks | 0.55 (22/40, `boolean_expressions`, chance 0.25) | `reports/eval-bbh-*` |
 | 10 | IFEval | probe, check subset | strict 0.167 on 12 supported prompts, coverage 0.6 | `reports/eval-ifeval-*` |
-| 11 | HumanEval | probe, then official-scale | **0.3963 (65/164)** on the full set, bwrap-sandboxed, baseline 0.0. Earlier: 0.60 at n=10, 0.80 at n=5 | `reports/eval-humaneval-20261222-115301` |
+| 11 | HumanEval | probe, then official-scale | **0.3963 (65/164)** on the full set, bwrap-sandboxed, baseline 0.0; a re-run with noise-stripped extraction gave **0.3659 (60/164)** - CIs overlap, so no measurable gain (syntax failures 65 -> 56, wrong answers 32 -> 42). Earlier: 0.60 at n=10, 0.80 at n=5 | `reports/eval-humaneval-20261222-115301`, `reports/eval-humaneval-20261223-175406` |
 | 12 | LongBench | probe, 3 runs | mean F1 0.004878 (10 items, triviaqa, context truncated to 12000 chars), runs identical | `reports/eval-longbench-triviaqa-*` |
 | 13 | LoCoMo | probe, 3 runs | F1 0.0, EM 0.0, evidence recall@10 0.425 (20 items, categories 1-4) | `reports/eval-locomo-*` |
 | 14 | ARC-AGI | probe, 3 runs | exact 0.0 (0/20), output shape 14/20, echo baseline 0.0 | `reports/eval-arc-agi-*` |
