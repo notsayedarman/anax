@@ -19,6 +19,12 @@ a6dca7c469217ac6fd1ecc3c01252a915637d3a6eb8e4ad4a43d0e215a5599ba         846  re
 24a73d5bdff04e6037c9f0cc337828b794891d2fee08398ed22c4cb49a6d537e         528  reports/consilience-eval-20261223-115043/protocol.txt
 1e5190dfaa26c163740265ea89e5e633f23c55309dac01606e8d25d3799f2526        3858  reports/consilience-eval-20261223-115043/rows.jsonl
 30711debc79b706d60f3a0fb8e175d0fbf4f995639de2477c4b993c8724ad9b6         102  reports/consilience-eval-20261223-115043/summary.json
+01833b698fce9628b84749cb2e06c9a155204b720ad40b3bd70c31bf866657ba         535  reports/consilience-eval-20261223-123233/protocol.txt
+38e79541e3dd7e84ec97196e1063425cf4c17557bb2a0bc898e2b297dca2501d        3290  reports/consilience-eval-20261223-123233/rows.jsonl
+e73a527d73138a70bc3742de4339c42283ab4571b5660343fd9f223adef30634          81  reports/consilience-eval-20261223-123233/summary.json
+96934dd12c9d65bcf6756c09c65b2557019444d0e2c3ecd7826fe022a4fdd7bd         535  reports/consilience-eval-20261223-123253/protocol.txt
+49634f9a86cfb5cb4df52e42bd6a0a19ef0fa9e5384ef1e5bc84c7eece39a5bf        3308  reports/consilience-eval-20261223-123253/rows.jsonl
+984e6d8b2bd410abb4fd73f2970d909427bcef09c69aa31d129b330376cefcc7          76  reports/consilience-eval-20261223-123253/summary.json
 5a3a1c750811f151e536de5f02ccdb5949df0ee04c6914c92a44dbc5e8908096         302  reports/coverage-20261222-185733/protocol.txt
 14b44002203d04b914abef33ca411c8eab84f65ee19121b1bfff04a7e821809e       11820  reports/coverage-20261222-185733/summary.txt
 3b64904296259d52a55c182dd8520161bc352f2debd4de9f4bfebed3110457c1         676  reports/demo-e2e-20261222-114502/protocol.txt

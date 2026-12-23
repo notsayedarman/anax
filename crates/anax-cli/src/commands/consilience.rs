@@ -74,8 +74,7 @@ fn to_json(result: &Consilience, labels: &[String]) -> Json {
             ("support", Json::Num(result.support)),
             ("clash", Json::Num(result.clash)),
             ("independence", Json::Num(result.independence)),
-            ("score", Json::Num(result.score)),
-            ("baseline", Json::Num(result.baseline())),
+            ("score", Json::Num(result.score())),
             ("pairs", Json::Arr(pairs)),
         ]
         .into_iter()
@@ -113,11 +112,7 @@ pub(crate) fn consilience(args: &[String], json: bool) -> anyhow::Result<()> {
         println!("support      {:.3}", result.support);
         println!("clash        {:.3}", result.clash);
         println!("independence {:.3}", result.independence);
-        println!(
-            "readout      {:.3}   (unvalidated; support - clash: {:.3})",
-            result.score,
-            result.baseline()
-        );
+        println!("score        {:.3}   (support - clash)", result.score());
         println!("pairs:");
         for pair in result.pairs.iter().filter(|p| p.i < p.j) {
             println!(

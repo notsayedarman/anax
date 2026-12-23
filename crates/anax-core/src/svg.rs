@@ -257,12 +257,9 @@ pub fn render_consilience(result: &Consilience, labels: &[String]) -> String {
     s.push_str(r##"<text x="60" y="72" font-family="Georgia, serif" font-size="36" fill="#191813">Consilience</text>"##);
     s.push_str(&format!(
         r##"<text x="900" y="66" text-anchor="end" font-family="'Space Mono', monospace" font-size="26" fill="#2D5A4C">{:.3}</text>"##,
-        result.score
+        result.score()
     ));
-    s.push_str(&format!(
-        r##"<text x="900" y="86" text-anchor="end" font-family="'Space Mono', monospace" font-size="12" fill="#7C776A">READOUT · UNVALIDATED · S-C {:+.3}</text>"##,
-        result.baseline()
-    ));
+    s.push_str(r##"<text x="900" y="86" text-anchor="end" font-family="'Space Mono', monospace" font-size="12" fill="#7C776A">SCORE · SUPPORT - CLASH</text>"##);
     s.push_str(r##"<line x1="60" y1="92" x2="900" y2="92" stroke="#D4CEC0"/>"##);
 
     let bars = [

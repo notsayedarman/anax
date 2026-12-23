@@ -12,7 +12,43 @@ Usage:
 
 import argparse
 import random
+import string
 from pathlib import Path
+
+
+def remove_vowels(text):
+    return "".join(c for c in text if c.lower() not in "aeiou")
+
+
+def sort_chars(text):
+    return "".join(sorted(text))
+
+
+def duplicate(text):
+    return "".join(c * 2 for c in text)
+
+
+def capitalize_words(text):
+    return " ".join(w.capitalize() for w in text.split(" "))
+
+
+def caesar(text, shift):
+    out = []
+    for c in text:
+        if "a" <= c <= "z":
+            out.append(chr((ord(c) - 97 + shift) % 26 + 97))
+        else:
+            out.append(c)
+    return "".join(out)
+
+
+def middle(text):
+    i, j = text.find("["), text.find("]")
+    return text[i + 1 : j] if 0 <= i < j else text
+
+
+def word(rng):
+    return "".join(rng.choice(string.ascii_lowercase) for _ in range(rng.randrange(3, 9)))
 
 
 def main():
@@ -21,6 +57,12 @@ def main():
     ap.add_argument("--per-family", type=int, default=40)
     ap.add_argument("--rows", type=int, default=40)
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument(
+        "--text-per-family",
+        type=int,
+        default=0,
+        help="text-transform families per out-of-language design (0 = numeric only)",
+    )
     args = ap.parse_args()
 
     out = Path(args.out)
@@ -59,6 +101,30 @@ def main():
         path = out / f"noi-{k:04d}.csv"
         path.write_text("\n".join(rows) + "\n")
         manifest.append(str(path))
+
+    text_families = [
+        ("vow", remove_vowels),
+        ("srt", sort_chars),
+        ("dup", duplicate),
+        ("cap", capitalize_words),
+        ("cae", lambda s: caesar(s, 3)),
+        ("mid", middle),
+    ]
+    for prefix, transform in text_families:
+        for k in range(args.text_per_family):
+            rows = []
+            for _ in range(args.rows):
+                base = " ".join(word(rng) for _ in range(rng.randrange(1, 4)))
+                if prefix == "mid":
+                    base = f"[{base}]{word(rng)}"
+                target = transform(base)
+                if target != base:
+                    rows.append(f"{base}\t{target}")
+            if len(rows) < 8:
+                continue
+            path = out / f"{prefix}-{k:04d}.tsv"
+            path.write_text("\n".join(rows) + "\n")
+            manifest.append(str(path))
 
     (out / "manifest.txt").write_text("\n".join(manifest) + "\n")
     print(f"wrote {len(manifest)} datasets to {out}")

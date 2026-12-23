@@ -50,9 +50,6 @@ pub struct Weights {
     /// Edge rows [support, contradiction, independence] x
     /// columns [age gap, mechanism gap, echo overlap, same topic].
     pub pair: [[f64; 4]; 3],
-    /// Readout over [independence, support, -clash].
-    pub hidden: [[f64; 2]; 3],
-    pub bias: [f64; 2],
 }
 
 impl Default for Weights {
@@ -63,8 +60,6 @@ impl Default for Weights {
                 [3.5, -0.5, -1.0, 0.2],
                 [-0.5, 2.0, -3.0, 0.4],
             ],
-            hidden: [[1.4, -0.4], [0.8, 0.3], [2.2, -1.8]],
-            bias: [-0.5, 0.2],
         }
     }
 }
@@ -85,15 +80,17 @@ pub struct Consilience {
     pub support: f64,
     pub clash: f64,
     pub independence: f64,
-    pub score: f64,
     /// Every same-topic ordered pair, including a source with itself.
     pub pairs: Vec<Pair>,
 }
 
 impl Consilience {
-    /// The trivial comparator: support minus clash. If the readout cannot beat
-    /// this on held-out claims, it is decoration.
-    pub fn baseline(&self) -> f64 {
+    /// The shipped score: support minus clash.
+    ///
+    /// A learned two-layer readout over the pools was tested on 16 labeled
+    /// claims and ranked almost inversely (AUROC 0.047) while this ranked
+    /// perfectly, so it was removed (`experiments/consilience/README.md`).
+    pub fn score(&self) -> f64 {
         self.support - self.clash
     }
 }
@@ -101,10 +98,6 @@ impl Consilience {
 fn sigmoid(x: f64) -> f64 {
     let x = x.clamp(-20.0, 20.0);
     1.0 / (1.0 + (-x).exp())
-}
-
-fn relu(x: f64) -> f64 {
-    if x > 0.0 { x } else { 0.0 }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -183,20 +176,10 @@ pub fn score_with(sources: &[Source], weights: &Weights) -> Consilience {
         sum_clash / denominator,
         sum_independence / denominator,
     );
-    let pooled = [independence, support, -clash];
-    let mut hidden = [0.0f64; 2];
-    for (k, h) in hidden.iter_mut().enumerate() {
-        let mut acc = weights.bias[k];
-        for f in 0..3 {
-            acc += pooled[f] * weights.hidden[f][k];
-        }
-        *h = relu(acc);
-    }
     Consilience {
         support,
         clash,
         independence,
-        score: sigmoid(hidden[0] - hidden[1]),
         pairs,
     }
 }
@@ -228,7 +211,6 @@ mod tests {
         assert!((r.support - 0.524).abs() < 5e-4, "{}", r.support);
         assert!((r.clash - 0.491).abs() < 5e-4, "{}", r.clash);
         assert!((r.independence - 0.544).abs() < 5e-4, "{}", r.independence);
-        assert!((r.score - 0.265).abs() < 5e-4, "{}", r.score);
         for (i, j, expected) in [
             (0, 1, 0.310026),
             (0, 2, 0.673621),
@@ -290,16 +272,16 @@ mod tests {
     #[test]
     fn empty_and_single_inputs_are_finite() {
         let empty = score(&[]);
-        assert!(empty.score.is_finite());
+        assert!(empty.score().is_finite());
         assert!(empty.pairs.is_empty());
         let one = score(&[Source::new("only", None, 0.5, 0.0, 1.0)]);
-        assert!(one.score.is_finite());
+        assert!(one.score().is_finite());
         assert_eq!(one.support, 0.0, "no pair contributes");
     }
 
     #[test]
-    fn the_baseline_is_support_minus_clash() {
+    fn score_is_support_minus_clash() {
         let r = score(&demo());
-        assert!((r.baseline() - (r.support - r.clash)).abs() < 1e-12);
+        assert!((r.score() - (r.support - r.clash)).abs() < 1e-12);
     }
 }

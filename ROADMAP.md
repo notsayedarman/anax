@@ -11,7 +11,7 @@ not evidence: nothing here counts until a run is recorded with its protocol.
 | External reproduction | Every number comes from one machine | Blocked on a second machine |
 | Descriptor ablation rerun | The geometry bug was fixed after the recorded numbers | Open |
 | Unified branch identity (Mind Image + KV) | Two branch systems under one mind is an unfinished seam | Branch operations unified 2026-12-23 (one name spans both halves); storage still two objects |
-| Consilience readout | First signal test failed (AUROC 0.047); pooled baselines were perfect on a small set | Needs a larger labeled set before fitting |
+| Consilience readout | Signal test failed (AUROC 0.047 vs 1.000); the head was removed and the pooled score ships | A larger labeled set is needed before any learned head returns |
 
 ## Next (P1)
 

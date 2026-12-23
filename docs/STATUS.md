@@ -70,7 +70,8 @@ results, and the equal-bytes studies. One machine, small samples, deterministic 
 
 ## Recent changes
 
-- 2026-12-23: equal-bytes accounting switched to serialized artifacts and a seeded text split
+- 2026-12-23: the consilience learned head was removed after it lost to the pooled statistic;
+  `anax consilience` reports support - clash. Equal-bytes accounting switched to serialized artifacts and a seeded text split
   (text 0.447 vs 0.000; the conclusion is unchanged); unified branch operations (one name spans the Mind Image overlay and the KV
   sequence); text chunk baseline added; consilience readout failed its signal test (AUROC 0.047 vs 1.000 for support
   - clash and independent-source count on 16 labeled claims); no weights were fitted. The

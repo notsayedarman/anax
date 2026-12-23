@@ -7,9 +7,10 @@ For each claim in the set, runs the real scorer:
 
 and collects three rankings:
 
-  readout     the model's score
-  baseline    support - clash (the trivial comparator)
+  score       support - clash (the shipped metric)
   count       independence x number of sources (expected independent sources)
+  support     the pooled support alone
+  independence the pooled independence alone
 
 Each is scored by AUROC against the claim labels (1 = well supported). With a
 small set, AUROC is coarse; the report says so.
@@ -79,8 +80,7 @@ def main():
                 "id": claim["id"],
                 "label": claim["label"],
                 "sources": len(claim["sources"]),
-                "readout": result["score"],
-                "baseline": result["baseline"],
+                "score": result["score"],
                 "count": result["independence"] * len(claim["sources"]),
                 "support": result["support"],
                 "clash": result["clash"],
@@ -90,7 +90,7 @@ def main():
 
     labels = [r["label"] for r in rows]
     summary = {}
-    for metric in ("readout", "baseline", "count", "support", "independence"):
+    for metric in ("score", "count", "support", "independence"):
         summary[metric] = auroc([r[metric] for r in rows], labels)
 
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -99,7 +99,7 @@ def main():
     protocol = f"""study: consilience readout vs baselines
 binary: {args.binary}
 claim set: {args.set} ({len(claims)} claims; rubric in the file)
-metrics: readout = model score; baseline = support - clash; count = independence x sources
+metrics: score = support - clash (shipped); count = independence x sources; support; independence
 statistic: AUROC against the claim labels (1 = well supported)
 hardware: {platform.machine()}, {platform.processor() or 'unknown'}
 date: {datetime.datetime.now().isoformat()}
@@ -112,9 +112,9 @@ caveat: one annotator, hand-assigned source features, {len(claims)} claims - AUR
             handle.write(json.dumps(row) + "\n")
     (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
 
-    print(f"{'claim':<22} {'label':>5} {'readout':>8} {'baseline':>9} {'count':>7}")
+    print(f"{'claim':<22} {'label':>5} {'score':>8} {'count':>7}")
     for r in rows:
-        print(f"{r['id']:<22} {r['label']:>5} {r['readout']:>8.3f} {r['baseline']:>9.3f} {r['count']:>7.2f}")
+        print(f"{r['id']:<22} {r['label']:>5} {r['score']:>8.3f} {r['count']:>7.2f}")
     print()
     print(f"{'metric':<14} AUROC")
     for metric, value in summary.items():
