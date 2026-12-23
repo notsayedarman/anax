@@ -45,8 +45,8 @@ fn dataset_list(dataset: Option<&str>, manifest: Option<&str>) -> Result<Vec<Str
     }
 }
 
-fn save_due(batches_done: usize) -> bool {
-    batches_done.is_multiple_of(FEED_SAVE_EVERY)
+fn save_due(batches_done: usize, every: usize) -> bool {
+    batches_done.is_multiple_of(every.max(1))
 }
 
 pub(crate) fn feed_cmd(args: &[String]) {
@@ -63,6 +63,11 @@ pub(crate) fn feed_cmd(args: &[String]) {
     let batch: usize = flag(args, "--batch")
         .and_then(|v| v.parse().ok())
         .unwrap_or(25);
+    // A save rewrites the whole image. Fewer saves are faster and widen the
+    // crash window (re-feeding recovers; duplicates are refused on adoption).
+    let save_every: usize = flag(args, "--save-every")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(FEED_SAVE_EVERY);
     let limit: usize = flag(args, "--limit")
         .and_then(|v| v.parse().ok())
         .unwrap_or(usize::MAX);
@@ -209,7 +214,7 @@ pub(crate) fn feed_cmd(args: &[String]) {
                 ),
             );
             unsaved += 1;
-            if save_due(batch_no) {
+            if save_due(batch_no, save_every) {
                 if let Err(e) = image.save_atomic(Path::new(image_path)) {
                     eprintln!("save {image_path}: {e}");
                     std::process::exit(1)
@@ -499,9 +504,11 @@ mod tests {
 
     #[test]
     fn feed_saves_periodically() {
-        assert!(!save_due(1));
-        assert!(save_due(FEED_SAVE_EVERY));
-        assert!(save_due(FEED_SAVE_EVERY * 3));
+        assert!(!save_due(1, FEED_SAVE_EVERY));
+        assert!(save_due(FEED_SAVE_EVERY, FEED_SAVE_EVERY));
+        assert!(save_due(FEED_SAVE_EVERY * 3, FEED_SAVE_EVERY));
+        assert!(save_due(100, 100));
+        assert!(save_due(1, 0), "0 is clamped to 1, so every batch saves");
     }
 
     #[test]
