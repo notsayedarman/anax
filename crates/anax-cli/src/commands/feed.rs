@@ -45,6 +45,22 @@ fn dataset_list(dataset: Option<&str>, manifest: Option<&str>) -> Result<Vec<Str
     }
 }
 
+/// The first `n` rows, trimmed and clipped to 120 characters, for a preview.
+fn preview_rows(rows: &[String], n: usize) -> Vec<String> {
+    rows.iter()
+        .take(n)
+        .map(|row| {
+            let trimmed = row.trim();
+            let clipped: String = trimmed.chars().take(120).collect();
+            if trimmed.chars().count() > 120 {
+                format!("{clipped}...")
+            } else {
+                clipped
+            }
+        })
+        .collect()
+}
+
 fn save_due(batches_done: usize, every: usize) -> bool {
     batches_done.is_multiple_of(every.max(1))
 }
@@ -68,6 +84,8 @@ pub(crate) fn feed_cmd(args: &[String]) {
     let save_every: usize = flag(args, "--save-every")
         .and_then(|v| v.parse().ok())
         .unwrap_or(FEED_SAVE_EVERY);
+    // Markdown headings start with '#', which is the comment marker by default.
+    let keep_comments = args.iter().any(|a| a == "--keep-comments");
     let limit: usize = flag(args, "--limit")
         .and_then(|v| v.parse().ok())
         .unwrap_or(usize::MAX);
@@ -105,6 +123,7 @@ pub(crate) fn feed_cmd(args: &[String]) {
     let mut batch_no = 0usize;
     let mut unsaved = 0usize;
     let mut files_done = 0usize;
+    let mut previewed = false;
     let files_total = datasets.len();
     'outer: for dataset in &datasets {
         let text = match std::fs::read_to_string(dataset) {
@@ -118,7 +137,7 @@ pub(crate) fn feed_cmd(args: &[String]) {
         let is_numeric = dataset.ends_with(".csv");
         let rows: Vec<String> = text
             .lines()
-            .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+            .filter(|l| !l.trim().is_empty() && (keep_comments || !l.starts_with('#')))
             .take(limit)
             .map(|l| l.to_string())
             .collect();
@@ -126,6 +145,13 @@ pub(crate) fn feed_cmd(args: &[String]) {
             eprintln!("no rows in {dataset}");
             files_done += 1;
             continue;
+        }
+        if !previewed && !args.iter().any(|a| a == "--no-preview") && !crate::is_quiet() {
+            println!("preview of {dataset} ({} rows):", rows.len());
+            for line in preview_rows(&rows, 3) {
+                println!("  {line}");
+            }
+            previewed = true;
         }
         let stem = Path::new(dataset)
             .file_stem()
@@ -500,6 +526,23 @@ mod tests {
             curl_config_header("k\"1\\2"),
             "header = \"Authorization: Bearer k\\\"1\\\\2\"\n"
         );
+    }
+
+    #[test]
+    fn previews_three_clipped_rows() {
+        let rows = vec![
+            " a ".to_string(),
+            "b".repeat(200),
+            "c".to_string(),
+            "d".to_string(),
+        ];
+        let shown = preview_rows(&rows, 3);
+        assert_eq!(shown.len(), 3, "the fourth row is not shown");
+        assert_eq!(shown[0], "a");
+        assert_eq!(shown[1].chars().count(), 123, "120 chars plus ...");
+        assert!(shown[1].ends_with("..."));
+        assert_eq!(shown[2], "c");
+        assert!(preview_rows(&[], 3).is_empty());
     }
 
     #[test]
