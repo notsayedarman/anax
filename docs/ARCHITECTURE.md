@@ -60,7 +60,11 @@ checksum: 32-byte BLAKE3 over everything above
   who rewrites it can re-sign with their own key unless trust is pinned.
 - **Branches:** a branch is an overlay of facets over one immutable base; every branch
   shares the base's canonical identity. Snapshot makes a branch read-only, rollback
-  restores the fork-time overlay, eviction refuses while a child names it.
+  restores the fork-time overlay, eviction refuses while a child names it. When a KV context is open (the optional
+  `kv` feature), one branch name spans both halves: fork, snapshot, rollback and evict
+  are mirrored into the KV sequence of the same name, and `anax runtime branch list`
+  reports `kv: true` per branch. The two halves live in memory; a failure between them is
+  reported, not silently repaired.
 
 ## Engine daemon
 

@@ -2,7 +2,7 @@
 //! explicit VRAM admission.
 
 use crate::engine::image::{body_str, body_usize, obj};
-use crate::engine::state::{Active, ApiError, Daemon, Event};
+use crate::engine::state::{Active, ApiError, Daemon, Event, RuntimeState};
 use anax_core::branch::BranchError;
 use anax_core::json::Json;
 
@@ -21,6 +21,95 @@ fn branch_error(e: BranchError) -> ApiError {
         }
         BranchError::AlreadyExists(id) => ApiError::conflict(format!("branch {id} already exists")),
     }
+}
+
+fn kv_open(state: &RuntimeState) -> bool {
+    #[cfg(feature = "kv")]
+    {
+        state.kv.is_some()
+    }
+    #[cfg(not(feature = "kv"))]
+    {
+        let _ = state;
+        false
+    }
+}
+
+fn kv_has(state: &RuntimeState, id: &str) -> bool {
+    #[cfg(feature = "kv")]
+    {
+        state
+            .kv
+            .as_ref()
+            .map(|kv| kv.sequence(id).is_some())
+            .unwrap_or(false)
+    }
+    #[cfg(not(feature = "kv"))]
+    {
+        let _ = (state, id);
+        false
+    }
+}
+
+/// One branch name covers both halves: the Mind Image overlay and, when a KV
+/// context is open, the KV sequence of the same name. The mirroring is
+/// best-effort across the two in-memory halves: a failure is reported, never
+/// silently half-done.
+#[cfg(feature = "kv")]
+mod mirror {
+    use super::*;
+
+    pub fn fork(state: &mut RuntimeState, parent: &str, id: &str) -> Result<(), ApiError> {
+        if let Some(kv) = state.kv.as_mut()
+            && !kv.fork(parent, id)
+        {
+            return Err(ApiError::conflict(format!(
+                "KV cannot fork {parent} into {id}"
+            )));
+        }
+        Ok(())
+    }
+
+    pub fn snapshot(state: &mut RuntimeState, id: &str) -> Result<(), ApiError> {
+        if let Some(kv) = state.kv.as_mut()
+            && !kv.snapshot(id)
+        {
+            return Err(ApiError::conflict(format!("KV cannot snapshot {id}")));
+        }
+        Ok(())
+    }
+
+    pub fn rollback(state: &mut RuntimeState, id: &str) -> Result<(), ApiError> {
+        if let Some(kv) = state.kv.as_mut()
+            && kv.snapshot_size_bytes(id).is_some()
+            && !kv.rollback(id)
+        {
+            return Err(ApiError::conflict(format!("KV cannot roll back {id}")));
+        }
+        Ok(())
+    }
+
+    pub fn evict(state: &mut RuntimeState, id: &str) {
+        if let Some(kv) = state.kv.as_mut() {
+            kv.evict(id);
+        }
+    }
+}
+
+#[cfg(not(feature = "kv"))]
+mod mirror {
+    use super::*;
+
+    pub fn fork(_: &mut RuntimeState, _: &str, _: &str) -> Result<(), ApiError> {
+        Ok(())
+    }
+    pub fn snapshot(_: &mut RuntimeState, _: &str) -> Result<(), ApiError> {
+        Ok(())
+    }
+    pub fn rollback(_: &mut RuntimeState, _: &str) -> Result<(), ApiError> {
+        Ok(())
+    }
+    pub fn evict(_: &mut RuntimeState, _: &str) {}
 }
 
 /// `GET /api/branch`
@@ -46,6 +135,7 @@ pub fn branch_json(app: &Daemon) -> Result<Json, ApiError> {
                         "facets",
                         Json::Num(b.overlay.values().map(|v| v.len()).sum::<usize>() as f64),
                     ),
+                    ("kv", Json::Bool(kv_has(&state, id))),
                 ])
             })
         })
@@ -57,59 +147,97 @@ pub fn branch_json(app: &Daemon) -> Result<Json, ApiError> {
     Ok(obj(vec![
         ("active", active_json(&state.active)),
         ("overlaySeq", Json::Num(overlay_seq as f64)),
+        ("kvOpen", Json::Bool(kv_open(&state))),
         ("branches", Json::Arr(branches)),
     ]))
 }
 
 /// `POST /api/branch {op:"fork"|"snapshot"|"rollback"|"evict"|"switch", id?, parent?}`
+///
+/// One branch name covers both memory halves: fork, snapshot, rollback and
+/// evict are mirrored into the KV context when one is open (see `mirror`).
 pub fn branch_op(app: &Daemon, body: &Json) -> Result<Json, ApiError> {
     let op = body_str(body, "op")?;
     let id = body.get("id").and_then(Json::as_str);
     let parent = body.get("parent").and_then(Json::as_str);
     let mut state = app.state();
-    {
-        let store = state
-            .store
-            .as_mut()
-            .ok_or_else(|| ApiError::conflict("no image is open"))?;
-        match op {
-            "fork" => {
-                let id = id.ok_or_else(|| ApiError::bad_request("fork needs an id"))?;
+    match op {
+        "fork" => {
+            let id = id.ok_or_else(|| ApiError::bad_request("fork needs an id"))?;
+            {
+                let store = state
+                    .store
+                    .as_mut()
+                    .ok_or_else(|| ApiError::conflict("no image is open"))?;
                 store
                     .fork(id, parent.map(str::to_string))
                     .map_err(branch_error)?;
             }
-            "snapshot" => {
-                let id = id.ok_or_else(|| ApiError::bad_request("snapshot needs an id"))?;
-                store.snapshot(id).map_err(branch_error)?;
+            if let Err(e) = mirror::fork(&mut state, parent.unwrap_or("main"), id) {
+                if let Some(store) = state.store.as_mut() {
+                    store.evict(id);
+                }
+                return Err(e);
             }
-            "rollback" => {
-                let id = id.ok_or_else(|| ApiError::bad_request("rollback needs an id"))?;
-                store.rollback(id).map_err(branch_error)?;
-            }
-            "evict" => {
-                let id = id.ok_or_else(|| ApiError::bad_request("evict needs an id"))?;
-                if store.evict(id).is_none() {
+        }
+        "snapshot" => {
+            let id = id.ok_or_else(|| ApiError::bad_request("snapshot needs an id"))?;
+            state
+                .store
+                .as_mut()
+                .ok_or_else(|| ApiError::conflict("no image is open"))?
+                .snapshot(id)
+                .map_err(branch_error)?;
+            mirror::snapshot(&mut state, id)?;
+        }
+        "rollback" => {
+            let id = id.ok_or_else(|| ApiError::bad_request("rollback needs an id"))?;
+            mirror::rollback(&mut state, id)?;
+            state
+                .store
+                .as_mut()
+                .ok_or_else(|| ApiError::conflict("no image is open"))?
+                .rollback(id)
+                .map_err(branch_error)?;
+        }
+        "evict" => {
+            let id = id.ok_or_else(|| ApiError::bad_request("evict needs an id"))?;
+            {
+                let store = state
+                    .store
+                    .as_ref()
+                    .ok_or_else(|| ApiError::conflict("no image is open"))?;
+                let has_child = store.ids().iter().any(|b| {
+                    store
+                        .get(b)
+                        .map(|branch| branch.parent.as_deref() == Some(id))
+                        .unwrap_or(false)
+                });
+                if store.get(id).is_none() || has_child {
                     return Err(ApiError::conflict("branch is unknown or still has a child"));
                 }
-                if matches!(&state.active, Active::Branch(a) if a == id) {
-                    state.active = Active::Base;
-                }
             }
-            "switch" => {
-                let id = id.ok_or_else(|| ApiError::bad_request("switch needs an id"))?;
-                if id != "base" && store.get(id).is_none() {
-                    return Err(ApiError::not_found(format!("unknown branch {id}")));
-                }
+            mirror::evict(&mut state, id);
+            state.store.as_mut().unwrap().evict(id);
+            if matches!(&state.active, Active::Branch(a) if a == id) {
+                state.active = Active::Base;
             }
-            other => return Err(ApiError::bad_request(format!("unknown op {other}"))),
         }
-    }
-    if op == "switch" {
-        state.active = match id {
-            Some("base") | None => Active::Base,
-            Some(id) => Active::Branch(id.to_string()),
-        };
+        "switch" => {
+            let id = id.ok_or_else(|| ApiError::bad_request("switch needs an id"))?;
+            let store = state
+                .store
+                .as_ref()
+                .ok_or_else(|| ApiError::conflict("no image is open"))?;
+            if id != "base" && store.get(id).is_none() {
+                return Err(ApiError::not_found(format!("unknown branch {id}")));
+            }
+            state.active = match id {
+                "base" => Active::Base,
+                other => Active::Branch(other.to_string()),
+            };
+        }
+        other => return Err(ApiError::bad_request(format!("unknown op {other}"))),
     }
     let active = state.active.clone();
     drop(state);
@@ -639,6 +767,104 @@ mod accounting_tests {
             peaks[0].get("peakVramMib").and_then(Json::as_f64),
             Some(640.0)
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[cfg(all(test, feature = "kv"))]
+mod unified_tests {
+    use super::*;
+
+    #[test]
+    fn one_fork_spans_the_image_and_the_kv_state() {
+        let repo = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        if !repo.join("models/granite-4.0-h-1b-Q4_K_M.gguf").exists() {
+            eprintln!("skip: model not found");
+            return;
+        }
+        let app = Daemon::new(crate::engine::state::EngineConfig::for_test(repo.clone()));
+        app.state().device_free_override = Some(2048);
+        let dir = repo.join("target/unified-branch-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        crate::engine::image::create(
+            &app,
+            &obj(vec![(
+                "path",
+                Json::Str("target/unified-branch-test/mind.anax".into()),
+            )]),
+        )
+        .unwrap();
+        crate::engine::kv::open(
+            &app,
+            &obj(vec![
+                (
+                    "model",
+                    Json::Str("models/granite-4.0-h-1b-Q4_K_M.gguf".into()),
+                ),
+                ("nCtx", Json::Num(512.0)),
+                ("nSeqMax", Json::Num(4.0)),
+            ]),
+        )
+        .unwrap();
+
+        // One fork creates the branch in both halves.
+        branch_op(
+            &app,
+            &obj(vec![
+                ("op", Json::Str("fork".into())),
+                ("id", Json::Str("a".into())),
+            ]),
+        )
+        .unwrap();
+        {
+            let state = app.state();
+            assert!(state.store.as_ref().unwrap().get("a").is_some());
+            assert!(
+                state.kv.as_ref().unwrap().sequence("a").is_some(),
+                "the same fork exists in the KV half"
+            );
+        }
+
+        // Give the KV branch some state, then one snapshot marks both.
+        crate::engine::kv::decode(
+            &app,
+            &obj(vec![
+                ("name", Json::Str("a".into())),
+                ("token", Json::Num(1.0)),
+                ("pos", Json::Num(0.0)),
+            ]),
+        )
+        .unwrap();
+        branch_op(
+            &app,
+            &obj(vec![
+                ("op", Json::Str("snapshot".into())),
+                ("id", Json::Str("a".into())),
+            ]),
+        )
+        .unwrap();
+        {
+            let state = app.state();
+            assert!(state.store.as_ref().unwrap().get("a").unwrap().read_only);
+            assert!(state.kv.as_ref().unwrap().snapshot_size_bytes("a").unwrap() > 0);
+        }
+
+        // One eviction removes both.
+        branch_op(
+            &app,
+            &obj(vec![
+                ("op", Json::Str("evict".into())),
+                ("id", Json::Str("a".into())),
+            ]),
+        )
+        .unwrap();
+        {
+            let state = app.state();
+            assert!(state.store.as_ref().unwrap().get("a").is_none());
+            assert!(state.kv.as_ref().unwrap().sequence("a").is_none());
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

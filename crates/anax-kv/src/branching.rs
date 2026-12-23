@@ -83,11 +83,12 @@ impl BranchingKv {
         else {
             return false;
         };
-        let Some(state) = self.runtime.save_state(parent_seq) else {
-            return false;
-        };
+        // A parent with no KV content yet forks into an empty sequence.
+        let state = self.runtime.save_state(parent_seq);
         let seq = self.next_seq;
-        if !self.runtime.restore_state(seq, &state) {
+        if let Some(state) = state
+            && !self.runtime.restore_state(seq, &state)
+        {
             self.runtime.remove_sequence(seq);
             return false;
         }

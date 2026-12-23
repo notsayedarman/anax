@@ -10,7 +10,7 @@ not evidence: nothing here counts until a run is recorded with its protocol.
 | Extended equal-bytes study with a text baseline | The in-language advantage is measured; text methods had no raw-memory comparison, and out-of-language families scored 0.000 for both arms | Numeric multi-seed done; text baseline done (0.448 vs 0.000); out-of-language done |
 | External reproduction | Every number comes from one machine | Blocked on a second machine |
 | Descriptor ablation rerun | The geometry bug was fixed after the recorded numbers | Open |
-| Unified branch identity (Mind Image + KV) | Two branch systems under one mind is an unfinished seam | Open |
+| Unified branch identity (Mind Image + KV) | Two branch systems under one mind is an unfinished seam | Branch operations unified 2026-12-23 (one name spans both halves); storage still two objects |
 | Consilience readout | First signal test failed (AUROC 0.047); pooled baselines were perfect on a small set | Needs a larger labeled set before fitting |
 
 ## Next (P1)
