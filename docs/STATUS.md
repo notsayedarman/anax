@@ -70,7 +70,9 @@ results, and the equal-bytes studies. One machine, small samples, deterministic 
 
 ## Recent changes
 
-- 2026-12-23: descriptor ablation rerun after the geometry fix; consilience scorer and a
+- 2026-12-23: consilience readout failed its signal test (AUROC 0.047 vs 1.000 for support
+  - clash and independent-source count on 16 labeled claims); no weights were fitted. The
+  descriptor ablation was rerun after the geometry fix; consilience scorer and a
   script-free SVG method with a structural verifier; SIGPIPE handled without killing child writes.
 - 2026-12-22: project renamed Anax; web applications removed; CLI-native runtime with
   Unix-socket daemon, TUI, installer and completions; editable shell; streaming agent;

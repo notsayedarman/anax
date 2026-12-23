@@ -11,6 +11,7 @@ not evidence: nothing here counts until a run is recorded with its protocol.
 | External reproduction | Every number comes from one machine | Blocked on a second machine |
 | Descriptor ablation rerun | The geometry bug was fixed after the recorded numbers | Open |
 | Unified branch identity (Mind Image + KV) | Two branch systems under one mind is an unfinished seam | Open |
+| Consilience readout | First signal test failed (AUROC 0.047); pooled baselines were perfect on a small set | Needs a larger labeled set before fitting |
 
 ## Next (P1)
 

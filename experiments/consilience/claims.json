@@ -1,0 +1,168 @@
+{
+  "rubric": {
+    "label": "1 = the claim is well supported by independent evidence; 0 = it is false, refuted, or rests on non-independent assertion",
+    "topic": "1 when the source is about the claim's subject",
+    "mechanism": "0..1 similarity of the method used to establish the fact (1 = same measurement family)",
+    "echo": "1 when the source repeats another source instead of measuring",
+    "age_yr": "the date of the measurement or publication, when known",
+    "note": "One annotator. Features are hand-assigned from documented facts (dates, authors, methods), not extracted by a model."
+  },
+  "claims": [
+    {
+      "id": "earth-age",
+      "statement": "Earth is about 4.54 billion years old.",
+      "label": 1,
+      "sources": [
+        {"id": "zircon_upb", "age_yr": 4540000000, "mechanism": 0.9, "echo": 0, "topic": 1},
+        {"id": "meteorite_pbpb", "age_yr": 4567000000, "mechanism": 0.9, "echo": 0, "topic": 1},
+        {"id": "kelvin_cooling", "age_yr": 20000000, "mechanism": 0.2, "echo": 0, "topic": 1}
+      ]
+    },
+    {
+      "id": "kelvin-age",
+      "statement": "Earth is about 20 million years old (Kelvin's cooling estimate).",
+      "label": 0,
+      "sources": [
+        {"id": "kelvin_1862", "age_yr": 20000000, "mechanism": 0.2, "echo": 0, "topic": 1},
+        {"id": "kelvin_textbook", "age_yr": 20000000, "mechanism": 0.2, "echo": 1, "topic": 1},
+        {"id": "kelvin_blog", "mechanism": 0.2, "echo": 1, "topic": 1}
+      ]
+    },
+    {
+      "id": "boiling-point",
+      "statement": "Water boils at 100 C at one atmosphere.",
+      "label": 1,
+      "sources": [
+        {"id": "thermometer_19c", "age_yr": 300, "mechanism": 0.8, "echo": 0, "topic": 1},
+        {"id": "modern_measurement", "mechanism": 0.95, "echo": 0, "topic": 1},
+        {"id": "textbook_echo", "mechanism": 0.8, "echo": 1, "topic": 1}
+      ]
+    },
+    {
+      "id": "sieve",
+      "statement": "SIEVE eviction beats LRU on skewed web cache traces.",
+      "label": 1,
+      "sources": [
+        {"id": "sieve_paper", "mechanism": 0.8, "echo": 0, "topic": 1},
+        {"id": "independent_trace_study", "mechanism": 0.7, "echo": 0, "topic": 1},
+        {"id": "sieve_blog", "mechanism": 0.7, "echo": 1, "topic": 1}
+      ]
+    },
+    {
+      "id": "sieve-worse",
+      "statement": "SIEVE is slower than FIFO on web traces.",
+      "label": 0,
+      "sources": [
+        {"id": "misread_blog", "mechanism": 0.3, "echo": 1, "topic": 1},
+        {"id": "forum_post", "mechanism": 0.2, "echo": 1, "topic": 1}
+      ]
+    },
+    {
+      "id": "arity-partition",
+      "statement": "Partitioning methods by arity reduces evaluations against a flat scan.",
+      "label": 1,
+      "sources": [
+        {"id": "ablate_report", "mechanism": 0.9, "echo": 0, "topic": 1},
+        {"id": "arity_index_baseline", "mechanism": 0.9, "echo": 0, "topic": 1}
+      ]
+    },
+    {
+      "id": "hierarchy-beyond-index",
+      "statement": "Hierarchical organization is faster than an explicit arity index.",
+      "label": 0,
+      "sources": [
+        {"id": "project_summary", "mechanism": 0.5, "echo": 1, "topic": 1},
+        {"id": "single_timing_run", "mechanism": 0.4, "echo": 0, "topic": 1}
+      ]
+    },
+    {
+      "id": "reload-routing",
+      "statement": "Reloading a Mind Image preserves identity and routing.",
+      "label": 1,
+      "sources": [
+        {"id": "image_verify", "mechanism": 0.9, "echo": 0, "topic": 1},
+        {"id": "unit_tests", "mechanism": 0.8, "echo": 0, "topic": 1}
+      ]
+    },
+    {
+      "id": "tamper-proof",
+      "statement": "The Mind Image is tamper-proof.",
+      "label": 0,
+      "sources": [
+        {"id": "marketing_line", "mechanism": 0.2, "echo": 1, "topic": 1},
+        {"id": "checksum_note", "mechanism": 0.3, "echo": 1, "topic": 1}
+      ]
+    },
+    {
+      "id": "humaneval",
+      "statement": "The 1.46B organ scores about 0.4 pass@1 on full HumanEval.",
+      "label": 1,
+      "sources": [
+        {"id": "full_set_run", "mechanism": 0.9, "echo": 0, "topic": 1},
+        {"id": "ten_problem_probe", "mechanism": 0.9, "echo": 0, "topic": 1}
+      ]
+    },
+    {
+      "id": "gpu-faster",
+      "statement": "The MX150 is faster than the CPU for this 1B model.",
+      "label": 0,
+      "sources": [
+        {"id": "spec_sheet", "mechanism": 0.2, "echo": 0, "topic": 1},
+        {"id": "forum_echo", "mechanism": 0.2, "echo": 1, "topic": 1},
+        {"id": "unverified_blog", "mechanism": 0.2, "echo": 1, "topic": 1}
+      ]
+    },
+    {
+      "id": "gpu-slower-measured",
+      "statement": "GPU generation is slower than CPU for this 1B model on the MX150.",
+      "label": 1,
+      "sources": [
+        {"id": "vram_envelope", "mechanism": 0.8, "echo": 0, "topic": 1},
+        {"id": "llama_bench", "mechanism": 0.8, "echo": 0, "topic": 1}
+      ]
+    },
+    {
+      "id": "method-memory-wins",
+      "statement": "Method memory beats an exact transition table on DoorKey.",
+      "label": 0,
+      "sources": [
+        {"id": "overfit_run", "mechanism": 0.4, "echo": 0, "topic": 1},
+        {"id": "project_claim", "mechanism": 0.4, "echo": 1, "topic": 1}
+      ]
+    },
+    {
+      "id": "q-learning-doorkey",
+      "statement": "Tabular Q-learning solves DoorKey in 300 episodes.",
+      "label": 0,
+      "sources": [
+        {"id": "one_anecdote", "mechanism": 0.3, "echo": 0, "topic": 1},
+        {"id": "repo_echo", "mechanism": 0.3, "echo": 1, "topic": 1}
+      ]
+    },
+    {
+      "id": "ulcers-stress",
+      "statement": "Psychological stress causes peptic ulcers.",
+      "label": 0,
+      "sources": [
+        {"id": "psychosomatic_study", "age_yr": 70, "mechanism": 0.5, "echo": 0, "topic": 1},
+        {"id": "textbook_1950", "age_yr": 70, "mechanism": 0.5, "echo": 1, "topic": 1},
+        {"id": "clinical_observation", "age_yr": 70, "mechanism": 0.5, "echo": 0, "topic": 1}
+      ]
+    },
+    {
+      "id": "ulcers-hpylori",
+      "statement": "Helicobacter pylori infection is a major cause of peptic ulcers.",
+      "label": 1,
+      "sources": [
+        {"id": "marshall_1984", "age_yr": 42, "mechanism": 0.7, "echo": 0, "topic": 1},
+        {"id": "replication_trials", "mechanism": 0.9, "echo": 0, "topic": 1},
+        {
+          "id": "medical_textbook_echo",
+          "mechanism": 0.7,
+          "echo": 1,
+          "topic": 1
+        }
+      ]
+    }
+  ]
+}

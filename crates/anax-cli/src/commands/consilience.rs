@@ -114,7 +114,7 @@ pub(crate) fn consilience(args: &[String], json: bool) -> anyhow::Result<()> {
         println!("clash        {:.3}", result.clash);
         println!("independence {:.3}", result.independence);
         println!(
-            "score        {:.3}   (support - clash baseline: {:.3})",
+            "readout      {:.3}   (unvalidated; support - clash: {:.3})",
             result.score,
             result.baseline()
         );
