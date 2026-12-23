@@ -5,6 +5,11 @@ Runs one llama-cli process per item. Slow but honest: every item, prompt and
 raw output is recorded. Writes protocol, JSONL rows and a summary next to each
 other in reports/.
 
+Multiple-choice items carry stem, choices and gold_index. With --permute every
+rotation of the choices is evaluated and predictions are mapped back, so the
+answer-position bias can be separated from knowledge: the original-order
+accuracy and the permutation-averaged accuracy are both reported.
+
 Usage:
   uv run --python 3.12 --with datasets python scripts/eval_mcq.py \
       --benchmark hellaswag --n 40 --model models/granite-4.0-h-1b-Q4_K_M.gguf
@@ -29,6 +34,27 @@ RANDOM_BASELINE = {
     "svamp": None,
     "gsm8k": None,
 }
+LETTER_GRAMMAR = 'root ::= "A" | "B" | "C" | "D"'
+PAIR_GRAMMAR = 'root ::= "A" | "B"'
+
+
+def choice_item(item_id, stem, choices, gold_index, gold_letter, grammar):
+    return {
+        "id": item_id,
+        "stem": stem,
+        "choices": list(choices),
+        "gold_index": gold_index,
+        "gold": gold_letter,
+        "instruction": "Answer with one letter.",
+        "grammar": grammar,
+    }
+
+
+def render_choice_prompt(stem, choices, instruction):
+    lines = [stem]
+    lines += [f"{LETTERS[i]}. {choice}" for i, choice in enumerate(choices)]
+    lines.append(instruction)
+    return "\n".join(lines)
 
 
 def load_items(benchmark, n):
@@ -36,54 +62,61 @@ def load_items(benchmark, n):
 
     if benchmark == "hellaswag":
         ds = load_dataset("Rowan/hellaswag", split="validation")
-        items = []
-        for ex in ds.select(range(min(n, len(ds)))):
-            ctx = ex["ctx"]
-            endings = ex["endings"]
-            prompt = (
-                f"{ctx}\nWhich ending is most plausible?\n"
-                + "\n".join(f"{LETTERS[i]}. {e}" for i, e in enumerate(endings))
-                + "\nAnswer with one letter."
+        return [
+            choice_item(
+                ex["ind"],
+                f"{ex['ctx']}\nWhich ending is most plausible?",
+                ex["endings"],
+                int(ex["label"]),
+                LETTERS[int(ex["label"])],
+                LETTER_GRAMMAR,
             )
-            items.append({"id": ex["ind"], "prompt": prompt, "gold": LETTERS[int(ex["label"])]})
-        return items
+            for ex in ds.select(range(min(n, len(ds))))
+        ]
     if benchmark == "mmlu":
         ds = load_dataset("cais/mmlu", "all", split="test")
-        items = []
-        for i, ex in enumerate(ds.select(range(min(n, len(ds))))):
-            prompt = (
-                f"{ex['question']}\n"
-                + "\n".join(f"{LETTERS[j]}. {c}" for j, c in enumerate(ex["choices"]))
-                + "\nAnswer with one letter."
+        return [
+            choice_item(
+                str(i),
+                ex["question"],
+                ex["choices"],
+                int(ex["answer"]),
+                LETTERS[int(ex["answer"])],
+                LETTER_GRAMMAR,
             )
-            items.append({"id": str(i), "prompt": prompt, "gold": LETTERS[int(ex["answer"])]})
-        return items
+            for i, ex in enumerate(ds.select(range(min(n, len(ds)))))
+        ]
     if benchmark == "piqa":
         ds = load_dataset("lighteval/piqa", "plain_text", split="validation")
-        items = []
-        for i, ex in enumerate(ds.select(range(min(n, len(ds))))):
-            prompt = f"{ex['goal']}\nA. {ex['sol1']}\nB. {ex['sol2']}\nAnswer with one letter."
-            items.append({"id": str(i), "prompt": prompt, "gold": "A" if ex["label"] == 0 else "B"})
-        return items
+        return [
+            choice_item(
+                str(i),
+                ex["goal"],
+                [ex["sol1"], ex["sol2"]],
+                int(ex["label"]),
+                "A" if ex["label"] == 0 else "B",
+                PAIR_GRAMMAR,
+            )
+            for i, ex in enumerate(ds.select(range(min(n, len(ds)))))
+        ]
     if benchmark == "arc":
         ds = load_dataset("allenai/ai2_arc", "ARC-Challenge", split="test")
         items = []
-        for i, ex in enumerate(ds.select(range(min(n, len(ds))))):
-            labels = ex["choices"]["label"]
-            texts = ex["choices"]["text"]
-            prompt = (
-                f"{ex['question']}\n"
-                + "\n".join(f"{l}. {t}" for l, t in zip(labels, texts))
-                + "\nAnswer with one letter."
-            )
-            items.append({"id": ex["id"], "prompt": prompt, "gold": ex["answerKey"]})
+        for ex in ds.select(range(min(n, len(ds)))):
+            labels = list(ex["choices"]["label"])
+            texts = list(ex["choices"]["text"])
+            key = ex["answerKey"]
+            gold_index = labels.index(key) if key in labels else None
+            # Labels are normalized to A-D for permutation; the gold letter
+            # stays the dataset's own answer key in the row.
+            items.append(choice_item(ex["id"], ex["question"], texts, gold_index, key, LETTER_GRAMMAR))
         return items
     if benchmark == "bbh":
         ds = load_dataset("lukaemon/bbh", "boolean_expressions", split="test")
         items = []
         for i, ex in enumerate(ds.select(range(min(n, len(ds))))):
             prompt = ex["input"] + "\nAnswer with True or False."
-            items.append({"id": str(i), "prompt": prompt, "gold": ex["target"].strip().lower(), "kind": "bool", "max_new": 16})
+            items.append({"id": str(i), "prompt": prompt, "gold": ex["target"].strip().lower(), "kind": "bool", "max_new": 16, "grammar": 'root ::= "True" | "False"'})
         return items
     if benchmark == "svamp":
         ds = load_dataset("ChilleD/SVAMP", split="test")
@@ -97,21 +130,15 @@ def load_items(benchmark, n):
         items = []
         for i, ex in enumerate(ds.select(range(min(n, len(ds))))):
             prompt = ex["question"] + "\nSolve step by step. End with '#### <number>'."
-            items.append(
-                {
-                    "id": str(i),
-                    "prompt": prompt,
-                    "gold": ex["answer"].split("####")[-1].strip(),
-                    "kind": "gen",
-                    "max_new": 256,
-                }
-            )
+            items.append({"id": str(i), "prompt": prompt, "gold": ex["answer"].split("####")[-1].strip(), "kind": "gen", "max_new": 256})
         return items
     raise SystemExit(f"unknown benchmark {benchmark}")
 
 
-def run_item(llama, model, prompt, max_new=8):
+def run_item(llama, model, prompt, max_new=8, grammar=None):
     cmd = [llama, "-m", model, "-c", "4096", "-p", prompt, "-n", str(max_new), "--temp", "0", "--no-warmup", "-t", "4"]
+    if grammar:
+        cmd += ["--grammar", grammar]
     t0 = time.monotonic()
     out = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     elapsed_ms = round((time.monotonic() - t0) * 1000)
@@ -142,14 +169,13 @@ def main():
     ap.add_argument("--n", type=int, default=40)
     ap.add_argument("--model", required=True)
     ap.add_argument("--llama", default=DEFAULT_LLAMA)
+    ap.add_argument("--permute", action="store_true", help="evaluate every rotation of the choices")
     args = ap.parse_args()
 
     model = args.model if os.path.isabs(args.model) else os.path.join(ROOT, args.model)
     items = load_items(args.benchmark, args.n)
     budgets = sorted({item.get("max_new", 8) for item in items})
-    out_dir = os.path.join(
-        ROOT, "reports", f"eval-{args.benchmark}-{datetime.datetime.now():%Y%m%d-%H%M%S}"
-    )
+    out_dir = os.path.join(ROOT, "reports", f"eval-{args.benchmark}-{datetime.datetime.now():%Y%m%d-%H%M%S}")
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "protocol.txt"), "w") as f:
         f.write(
@@ -157,16 +183,41 @@ def main():
             f"runner: {args.llama}\n"
             f"model: {model} ({os.path.getsize(model)} bytes)\n"
             f"protocol: 0-shot, n={len(items)}, --temp 0, -n per item {budgets}, threads 4, CPU only\n"
+            f"decoding: GBNF grammar forces a valid answer token where the task is multiple choice\n"
+            f"permutations: {args.permute} ({'every rotation of the choices, predictions mapped back' if args.permute else 'original order only'})\n"
             f"hardware: {os.uname().machine}, i7-8550U, MX150 2048 MiB unused\n"
             f"date: {datetime.datetime.now().isoformat()}\n"
             f"note: probe, not a final claim. One run, no seeds.\n"
         )
 
     correct = 0
-    rows = []
+    per_order = {}
+    averaged = []
     with open(os.path.join(out_dir, "rows.jsonl"), "w") as f:
         for k, item in enumerate(items):
-            raw, elapsed_ms = run_item(args.llama, model, item["prompt"], item.get("max_new", 8))
+            if "choices" in item:
+                count = len(item["choices"])
+                orders = range(count) if args.permute else range(1)
+                hits = []
+                for order in orders:
+                    rotated = item["choices"][order:] + item["choices"][:order]
+                    prompt = render_choice_prompt(item["stem"], rotated, item["instruction"])
+                    raw, elapsed_ms = run_item(args.llama, model, prompt, 8, item.get("grammar"))
+                    position = extract_letter(raw)
+                    predicted = None if position is None or LETTERS.index(position) >= count else (LETTERS.index(position) + order) % count
+                    ok = predicted is not None and predicted == item["gold_index"]
+                    hits.append(ok)
+                    per_order.setdefault(order, []).append(ok)
+                    row = {"k": k, "id": item["id"], "order": order, "gold": item["gold"], "pred": LETTERS[predicted] if predicted is not None else None, "correct": ok, "elapsed_ms": elapsed_ms, "raw_tail": raw[-300:]}
+                    f.write(json.dumps(row) + "\n")
+                    f.flush()
+                    print(f"[{k + 1}/{len(items)}] order={order} gold={item['gold']} pred={row['pred']} ok={ok} {elapsed_ms}ms", flush=True)
+                correct += hits[0]
+                if args.permute:
+                    averaged.append(sum(hits) / len(hits))
+                continue
+
+            raw, elapsed_ms = run_item(args.llama, model, item["prompt"], item.get("max_new", 8), item.get("grammar"))
             if item.get("kind") == "bool":
                 pred = extract_bool(raw)
             elif item.get("kind") == "gen":
@@ -175,16 +226,7 @@ def main():
                 pred = extract_letter(raw)
             ok = pred == item["gold"]
             correct += ok
-            row = {
-                "k": k,
-                "id": item["id"],
-                "gold": item["gold"],
-                "pred": pred,
-                "correct": ok,
-                "elapsed_ms": elapsed_ms,
-                "raw_tail": raw[-300:],
-            }
-            rows.append(row)
+            row = {"k": k, "id": item["id"], "order": 0, "gold": item["gold"], "pred": pred, "correct": ok, "elapsed_ms": elapsed_ms, "raw_tail": raw[-300:]}
             f.write(json.dumps(row) + "\n")
             f.flush()
             print(f"[{k + 1}/{len(items)}] gold={item['gold']} pred={pred} ok={ok} {elapsed_ms}ms", flush=True)
@@ -197,6 +239,11 @@ def main():
         "random_baseline": RANDOM_BASELINE.get(args.benchmark),
         "protocol": os.path.join(out_dir, "protocol.txt"),
     }
+    if args.permute and averaged:
+        summary["permutation_averaged_accuracy"] = sum(averaged) / len(averaged)
+        summary["per_order_accuracy"] = {
+            str(order): sum(hits) / len(hits) for order, hits in sorted(per_order.items())
+        }
     with open(os.path.join(out_dir, "summary.json"), "w") as f:
         json.dump(summary, f, indent=2)
     print(json.dumps(summary, indent=2))

@@ -18,6 +18,10 @@ numbers are reported side by side:
   fenced block; multiple-choice decoding is grammar-constrained (GBNF). Both re-runs are
   recorded next to the old numbers: no accuracy change beyond noise on MMLU/ARC, a
   within-noise change on HumanEval with fewer syntax failures.
+- 2026-12-23: `eval_mcq.py --permute` evaluates every rotation of the choices and maps
+  predictions back, reporting the original-order and the permutation-averaged accuracy
+  side by side. ARC choices are rendered A-D (normalized) rather than with the dataset's
+  own labels, so permuted and unpermuted runs use one format.
 
 Not done, by principle:
 
