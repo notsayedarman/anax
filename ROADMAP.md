@@ -24,7 +24,7 @@ not evidence: nothing here counts until a run is recorded with its protocol.
 
 - Shipped-tool use case: documented with a recorded two-session run (`docs/USE-CASE.md`, `scripts/demo_agent_memory.sh`); needs real users to go further.
 
-- Equal-bytes workshop submission: drafted (`paper/EQUAL-BYTES.md`); text seeds and serialized-byte accounting are done, awaiting review.
+- Equal-bytes workshop submission: drafted (`paper/EQUAL-BYTES.md`); text seeds, serialized-byte accounting and out-of-language text families are done, awaiting review.
 - Negative-results study: draft 2 (`paper/NEGATIVE-RESULTS.md`) with the fresh spatial sweep and an artifact index; needs a final read before any submission.
 
 - Learned routing or a real index that beats the explicit arity index at equal bytes.
