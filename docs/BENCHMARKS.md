@@ -9,6 +9,24 @@ says otherwise; no row is a final claim. Protocol files sit next to the raw runs
 Omarchy Linux, Intel i7-8550U (4c/8t), 15.5 GiB RAM, NVIDIA MX150 2048 MiB.
 Generator: granite-4.0-h-1b Q4_K_M, 856 MiB, 1.46B parameters (llama-bench).
 
+## Measurement discipline (what a number must survive)
+
+Harness fixes are applied to every arm, never to one benchmark, and the old and new
+numbers are reported side by side:
+
+- 2026-12-23: HumanEval extraction strips the spinner, banner and prose and keeps the last
+  fenced block; multiple-choice decoding is grammar-constrained (GBNF). The re-runs replace
+  the old rows only once both numbers are recorded.
+
+Not done, by principle:
+
+- no prompt tuning against the test items and reporting the best;
+- no training on benchmark data or its near-duplicates;
+- no dropping failed seeds or keeping only the best run;
+- no subset-only reporting (IFEval reports coverage for this reason);
+- no calling a 3-instance SWE-bench sample a benchmark score;
+- self-consistency or pass@k is reported with `k`, never silently.
+
 ## The 15 contract benchmarks
 
 | # | Benchmark | Status | Result | Artifact |
