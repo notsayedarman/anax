@@ -127,6 +127,13 @@ World models on DoorKey (20 train / 10 held-out episodes unless noted):
 | Structural masks, 60 training episodes | 0.763 vs exact 0.849 | - |
 | Cross-task transfer 5x5 -> 6x6 | exact 0.824, methods 0.821, NN 0.641 | - |
 
+> 2026-12-23 rerun after the descriptor geometry fix (`anax methods`, DoorKey-5x5,
+> 20 train / 10 eval episodes, 1000 eval steps): exact 0.9166 accuracy at 0.911 coverage,
+> method memory 0.8613 at 0.786, k-NN k=1 0.847 at 1.000, weighted k-NN 0.847
+> (`reports/descriptor-rerun-20261223-114644`). The rows above were measured with the
+> mis-centred descriptor and are retired. The conclusion survives: method memory does not
+> beat the exact table.
+
 Learners:
 
 | Setting | Result |

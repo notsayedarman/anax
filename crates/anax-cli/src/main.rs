@@ -534,12 +534,22 @@ fn socket_only(flags: &EngineFlags) -> engine::state::EngineConfig {
 }
 
 fn main() -> anyhow::Result<()> {
-    // A closed pipe (`anax ... | head`) should end the process quietly,
-    // like any Unix tool, instead of panicking inside println!.
-    #[cfg(unix)]
-    unsafe {
-        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
-    }
+    // Keep Rust's ignored SIGPIPE (writes to a dead child return an error
+    // instead of killing the process), but a closed stdout (`anax ... | head`)
+    // should end quietly like a Unix tool, not with a panic backtrace.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let text = info
+            .payload()
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| info.payload().downcast_ref::<&str>().copied())
+            .unwrap_or("");
+        if text.contains("Broken pipe") || text.contains("broken pipe") {
+            std::process::exit(141);
+        }
+        default_hook(info);
+    }));
     run(Cli::parse())
 }
 

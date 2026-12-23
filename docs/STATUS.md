@@ -70,6 +70,8 @@ results, and the equal-bytes studies. One machine, small samples, deterministic 
 
 ## Recent changes
 
+- 2026-12-23: descriptor ablation rerun after the geometry fix; consilience scorer and a
+  script-free SVG method with a structural verifier; SIGPIPE handled without killing child writes.
 - 2026-12-22: project renamed Anax; web applications removed; CLI-native runtime with
   Unix-socket daemon, TUI, installer and completions; editable shell; streaming agent;
   Mind Image format 3 (BLAKE3 + optional Ed25519, legacy formats read); daemon KV context

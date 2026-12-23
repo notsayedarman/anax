@@ -44,8 +44,9 @@ On top of the map:
 
 Note (2026-12-22): the region and slot descriptors sampled the view centre instead of the
 agent cell, and the slot descriptor used transposed indexing. Both are fixed and covered by
-regression tests. The descriptor-ablation numbers above predate the fix and are retired
-pending a rerun; the "no consistent gain" conclusion is not yet re-established.
+regression tests, and the numbers above are retired. The world-model ablation was rerun on
+2026-12-23: exact 0.9166, method memory 0.8613, k-NN 0.847 (`docs/BENCHMARKS.md`) - method
+memory still does not beat exact. The spatial descriptor sweep is still pending.
 
 ## Reproduce
 

@@ -25,7 +25,6 @@ anax-kv = { path = "../anax-kv", optional = true }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 clap_complete = "4"
-libc = "0.2"
 comfy-table = "7"
 crossterm = "0.29"
 dialoguer = "0.11"
