@@ -55,11 +55,16 @@ Not done, by principle:
 All repeated rows are deterministic at temperature 0 (spread 0.00). They are repeats, not
 seeds: they do not estimate run-to-run variance.
 
-> 2026-12-23 option-permutation study (MMLU, 100 items, all four rotations): **0.42 in the
-> original order, 0.35 averaged across orders** (per-order 0.42 / 0.34 / 0.31 / 0.33). The
-> position effect is about 11 points, and the single-order number was the luckiest order.
-> The ARC half was stopped before completing. The two HumanEval runs overlap in CI and
-> were not paired-tested; the extraction changed between them, so neither is a clean delta. HumanEval and MMLU are now at official scale; the rest are small probes.
+> 2026-12-23 option-permutation study (100 items, all four rotations):
+> - MMLU: **0.42 in the original order, 0.35 averaged** (per order 0.42 / 0.34 / 0.31 / 0.33).
+> - ARC-Challenge: **0.65 in the original order, 0.69 averaged** (per order 0.65 / 0.66 / 0.68 / 0.76).
+>
+> The order effect is about 11 points in both, but the single recorded order was the
+> luckiest for MMLU and the unluckiest for ARC: a one-order number can be wrong in either
+> direction. Averaged numbers are the honest estimate.
+>
+> The two HumanEval runs overlap in CI and were not paired-tested; the extraction changed
+> between them, so neither is a clean delta. HumanEval and MMLU are now at official scale; the rest are small probes.
 
 ## Supplementary benchmarks
 
