@@ -2,6 +2,7 @@
 //! input/output pairs, verify on held-out rows, commit or quarantine. Same
 //! discipline as numeric assimilation, different method language.
 
+use crate::assimilate::{Cause, diagnosis_text};
 use crate::image::{Facet, FacetKind, MindImage};
 
 /// One primitive text operation.
@@ -279,6 +280,21 @@ pub fn induce_text(rows: &[TextRow], max_ops: usize) -> Option<TextMethod> {
     None
 }
 
+/// The same input with different outputs: no method can fit it.
+fn text_is_noisy(rows: &[TextRow]) -> bool {
+    let mut seen: std::collections::BTreeMap<&str, &str> = Default::default();
+    for (input, output) in rows {
+        match seen.get(input.as_str()) {
+            Some(previous) if *previous != output => return true,
+            Some(_) => {}
+            None => {
+                seen.insert(input, output);
+            }
+        }
+    }
+    false
+}
+
 /// Seeded 70/30 split. Seed 0 is the historical interleaved split; other
 /// seeds shuffle deterministically (SplitMix64) and cut 70/30.
 pub fn split_text_seeded(rows: &[TextRow], seed: u64) -> TextSplit {
@@ -437,14 +453,30 @@ pub fn assimilate_text(
     rows: &[TextRow],
     max_ops: usize,
 ) -> (bool, f64) {
+    let (committed, pass, _) = assimilate_text_diagnosed(image, dataset, rows, max_ops);
+    (committed, pass)
+}
+
+/// Same as [`assimilate_text`], and returns the cause when it was not adopted.
+pub fn assimilate_text_diagnosed(
+    image: &mut MindImage,
+    dataset: &str,
+    rows: &[TextRow],
+    max_ops: usize,
+) -> (bool, f64, Option<Cause>) {
     let (fit, held) = split_text(rows);
     let Some(method) = induce_text(&fit, max_ops) else {
         // Nothing was learned: the ledger records the miss; the image stores no noise.
+        let cause = if text_is_noisy(rows) {
+            Cause::Noisy
+        } else {
+            Cause::Unrepresentable
+        };
         image.append_ledger(
             "assimilate.no_method",
-            format!("dataset={dataset} text reason=no method"),
+            format!("dataset={dataset} text cause={}", cause.name()),
         );
-        return (false, 0.0);
+        return (false, 0.0, Some(cause));
     };
     let pass = if held.is_empty() {
         1.0
@@ -470,8 +502,13 @@ pub fn assimilate_text(
                 method.to_text()
             ),
         );
-        (true, pass)
+        (true, pass, None)
     } else {
+        let cause = if text_is_noisy(rows) {
+            Cause::Noisy
+        } else {
+            Cause::HeldOutBelowThreshold
+        };
         let id = image.ledger.len() as u64 + 1;
         image.add_facet(
             "quarantine",
@@ -479,15 +516,22 @@ pub fn assimilate_text(
                 id,
                 kind: FacetKind::Skill,
                 name: format!("{dataset}/text{id}"),
-                content: method.to_text(),
+                content: format!(
+                    "{}\nmethod {}",
+                    diagnosis_text(cause, rows.len(), pass),
+                    method.to_text()
+                ),
                 verified: false,
             },
         );
         image.append_ledger(
             "assimilate.quarantine",
-            format!("dataset={dataset} kind=text held_out={pass:.2}"),
+            format!(
+                "dataset={dataset} kind=text held_out={pass:.2} cause={}",
+                cause.name()
+            ),
         );
-        (false, pass)
+        (false, pass, Some(cause))
     }
 }
 
@@ -675,6 +719,28 @@ mod chunk_tests {
         let mut expected = data.clone();
         expected.sort();
         assert_eq!(all, expected, "the split only permutes rows");
+    }
+
+    #[test]
+    fn text_quarantine_records_the_cause() {
+        let mut image = MindImage::new("compact-mosaic", 1);
+        let nonsense = rows(&[("a", "zzz"), ("b", "qqq"), ("c", "vvv"), ("d", "www")]);
+        let (ok, _, cause) = assimilate_text_diagnosed(&mut image, "noise", &nonsense, 1);
+        assert!(!ok);
+        assert_eq!(cause, Some(Cause::Unrepresentable));
+
+        // The fit rows teach strip_prefix[x-]; the held-out rows break it.
+        let mut mixed: Vec<TextRow> = (0..7)
+            .map(|_| ("x-a".to_string(), "a".to_string()))
+            .collect();
+        mixed.extend((0..3).map(|_| ("x-b".to_string(), "zzz".to_string())));
+        let mut image = MindImage::new("compact-mosaic", 1);
+        let (ok, pass, cause) = assimilate_text_diagnosed(&mut image, "mixed", &mixed, 1);
+        assert!(!ok, "held-out pass {pass}");
+        assert_eq!(cause, Some(Cause::HeldOutBelowThreshold));
+        let facet = &image.compartments["quarantine"][0];
+        assert!(facet.content.starts_with("diagnosis v1"));
+        assert!(facet.content.contains("cause held-out-below-threshold"));
     }
 
     #[test]

@@ -166,8 +166,70 @@ pub enum AdoptionOutcome {
     Quarantined {
         arity: usize,
         rows: usize,
-        reason: String,
+        cause: Cause,
+        held_out_pass: f64,
     },
+}
+
+/// Why a candidate was not adopted: the cause, not just the failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cause {
+    /// Too few rows to verify anything.
+    BelowSupport,
+    /// No method within the search bound: the language cannot express it.
+    Unrepresentable,
+    /// The same inputs map to different outputs: no function can fit them.
+    Noisy,
+    /// A method fit the training rows but not the held-out rows.
+    HeldOutBelowThreshold,
+}
+
+impl Cause {
+    pub fn name(self) -> &'static str {
+        match self {
+            Cause::BelowSupport => "below-support",
+            Cause::Unrepresentable => "unrepresentable",
+            Cause::Noisy => "noisy",
+            Cause::HeldOutBelowThreshold => "held-out-below-threshold",
+        }
+    }
+
+    /// What would resolve it, stored next to the cause.
+    pub fn advice(self) -> &'static str {
+        match self {
+            Cause::BelowSupport => "collect more rows for this arity",
+            Cause::Unrepresentable => "raise max-nodes or extend the method language",
+            Cause::Noisy => "clean conflicting rows, or split the dataset",
+            Cause::HeldOutBelowThreshold => {
+                "more held-out data, a simpler rule, or a lower threshold"
+            }
+        }
+    }
+}
+
+/// The machine-readable diagnosis stored in the quarantine chamber.
+pub fn diagnosis_text(cause: Cause, rows: usize, held_out_pass: f64) -> String {
+    format!(
+        "diagnosis v1\ncause {}\nadvice {}\nrows {rows}\nheld_out_pass {held_out_pass:.2}\n",
+        cause.name(),
+        cause.advice()
+    )
+}
+
+/// The same inputs with different outputs: no function can fit them.
+pub fn is_noisy(rows: &[Example]) -> bool {
+    let mut seen: std::collections::BTreeMap<String, f64> = Default::default();
+    for row in rows {
+        let key = format!("{:?}", row.inputs);
+        match seen.get(&key) {
+            Some(previous) if *previous != row.output => return true,
+            Some(_) => {}
+            None => {
+                seen.insert(key, row.output);
+            }
+        }
+    }
+    false
 }
 
 /// Clean: drop non-finite rows and exact duplicates, keep order.
@@ -461,7 +523,8 @@ pub fn assimilate_with(
             outcomes.push(AdoptionOutcome::Quarantined {
                 arity,
                 rows: rows.len(),
-                reason: "below minimum support".into(),
+                cause: Cause::BelowSupport,
+                held_out_pass: 0.0,
             });
             continue;
         }
@@ -485,17 +548,28 @@ pub fn assimilate_with(
                 if fit_pass == 1.0 && held_out_pass >= min_held_out {
                     outcomes.push(AdoptionOutcome::Committed(method));
                 } else {
+                    let cause = if is_noisy(&rows) {
+                        Cause::Noisy
+                    } else {
+                        Cause::HeldOutBelowThreshold
+                    };
                     outcomes.push(AdoptionOutcome::Quarantined {
                         arity,
                         rows: rows.len(),
-                        reason: format!("held-out pass {held_out_pass:.2} < {min_held_out}"),
+                        cause,
+                        held_out_pass,
                     });
                 }
             }
             None => outcomes.push(AdoptionOutcome::Quarantined {
                 arity,
                 rows: rows.len(),
-                reason: "no method within search bound".into(),
+                cause: if is_noisy(&rows) {
+                    Cause::Noisy
+                } else {
+                    Cause::Unrepresentable
+                },
+                held_out_pass: 0.0,
             }),
         }
     }
@@ -560,21 +634,25 @@ pub fn adopt(image: &mut MindImage, dataset: &str, outcomes: &[AdoptionOutcome])
             AdoptionOutcome::Quarantined {
                 arity,
                 rows,
-                reason,
+                cause,
+                held_out_pass,
             } => {
                 image.add_facet(
                     "quarantine".to_string(),
                     Facet {
                         id,
-                        kind: FacetKind::Procedure,
+                        kind: FacetKind::Belief,
                         name: format!("{dataset}/rejected{i}"),
-                        content: reason.clone(),
+                        content: diagnosis_text(*cause, *rows, *held_out_pass),
                         verified: false,
                     },
                 );
                 image.append_ledger(
                     "assimilate.quarantine",
-                    format!("dataset={dataset} arity={arity} rows={rows} reason={reason}"),
+                    format!(
+                        "dataset={dataset} arity={arity} rows={rows} cause={} held_out={held_out_pass:.2}",
+                        cause.name()
+                    ),
                 );
                 quarantined += 1;
             }
@@ -688,6 +766,72 @@ mod tests {
                 "seed {seed}: raw chunks at equal bytes must not reach the method accuracy"
             );
         }
+    }
+
+    #[test]
+    fn quarantine_records_the_cause() {
+        let tiny = clean("tiny", vec![row(&[1.0], 2.0), row(&[2.0], 4.0)]);
+        assert!(matches!(
+            assimilate(&tiny, 5)[0],
+            AdoptionOutcome::Quarantined {
+                cause: Cause::BelowSupport,
+                ..
+            }
+        ));
+
+        let alternating: Vec<Example> = (0..20)
+            .map(|i| row(&[i as f64], if i % 2 == 0 { 1.0 } else { 0.0 }))
+            .collect();
+        let ds = clean("unrep", alternating);
+        assert!(matches!(
+            assimilate(&ds, 1)[0],
+            AdoptionOutcome::Quarantined {
+                cause: Cause::Unrepresentable,
+                ..
+            }
+        ));
+
+        // One input, many outputs: no function can fit it.
+        let conflicting: Vec<Example> = (0..20).map(|i| row(&[1.0], i as f64)).collect();
+        let ds = clean("noisy", conflicting);
+        assert!(matches!(
+            assimilate(&ds, 3)[0],
+            AdoptionOutcome::Quarantined {
+                cause: Cause::Noisy,
+                ..
+            }
+        ));
+
+        // A clean rule that fails only on held-out rows.
+        let rows: Vec<Example> = (0..20)
+            .map(|i| {
+                let (x, y) = (i as f64, (i % 7) as f64 + 1.0);
+                let noise = if i % 10 == 7 { 1.0 } else { 0.0 };
+                row(&[x, y], x + y + noise)
+            })
+            .collect();
+        let ds = clean("overfit", rows);
+        let strict = assimilate_with(&ds, 5, DEFAULT_MIN_HELD_OUT);
+        match &strict[0] {
+            AdoptionOutcome::Quarantined {
+                cause,
+                held_out_pass,
+                ..
+            } => {
+                assert_eq!(*cause, Cause::HeldOutBelowThreshold);
+                assert!(*held_out_pass < DEFAULT_MIN_HELD_OUT);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn diagnosis_text_names_the_cause_and_the_advice() {
+        let text = diagnosis_text(Cause::Noisy, 12, 0.4);
+        assert!(text.starts_with("diagnosis v1\n"));
+        assert!(text.contains("cause noisy"));
+        assert!(text.contains("advice clean conflicting rows"));
+        assert!(text.contains("held_out_pass 0.40"));
     }
 
     #[test]

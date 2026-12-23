@@ -328,8 +328,6 @@ pub(crate) fn ablate(args: &[String]) {
 }
 
 pub(crate) fn assimilate_text_cmd(args: &[String]) {
-    use anax_core::text::assimilate_text;
-
     let dataset = flag(args, "--dataset").unwrap_or_else(|| {
         eprintln!("--dataset required");
         std::process::exit(2)
@@ -367,7 +365,8 @@ pub(crate) fn assimilate_text_cmd(args: &[String]) {
         .and_then(|s| s.to_str())
         .unwrap_or("text")
         .to_string();
-    let (committed, pass) = assimilate_text(&mut image, &name, &rows, max_ops);
+    let (committed, pass, cause) =
+        anax_core::text::assimilate_text_diagnosed(&mut image, &name, &rows, max_ops);
     image.identity.version += 1;
     image.append_ledger(
         "image.save",
@@ -378,8 +377,9 @@ pub(crate) fn assimilate_text_cmd(args: &[String]) {
         std::process::exit(1);
     }
     println!(
-        "dataset={name} rows={} committed={committed} held_out_pass={pass:.2} image={image_path} v{}",
+        "dataset={name} rows={} committed={committed} held_out_pass={pass:.2} cause={} image={image_path} v{}",
         rows.len(),
+        cause.map(|c| c.name()).unwrap_or("-"),
         image.identity.version
     );
     if args.iter().any(|a| a == "--chunks") {
