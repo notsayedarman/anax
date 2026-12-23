@@ -20,6 +20,7 @@ SPICY = {
     "PAPER.md": "The Mind in a File: How a 1.46B Runtime Learns Without Touching Its Weights",
     "EQUAL-BYTES.md": "Same Bytes, Twice the Answers - and Where It Dies",
     "NEGATIVE-RESULTS.md": "Five Things That Don't Work in Memory-Centric Agents (Measured, Not Guessed)",
+    "BRANCHING.md": "One Fork for the Whole Mind: The Agent Memory Nobody Unified",
 }
 
 STYLE = """
@@ -129,7 +130,7 @@ def render(markdown, spicy):
 
 
 def main():
-    for name in ("PAPER.md", "EQUAL-BYTES.md", "NEGATIVE-RESULTS.md"):
+    for name in ("PAPER.md", "EQUAL-BYTES.md", "NEGATIVE-RESULTS.md", "BRANCHING.md"):
         source = ROOT / "paper" / name
         target = source.with_suffix(".html")
         target.write_text(render(source.read_text(), SPICY.get(name)))
