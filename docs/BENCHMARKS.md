@@ -53,7 +53,12 @@ Not done, by principle:
 | 15 | SWE-bench Verified | harness validated; model patch evaluated | gold 1/1 resolved, then 3/3 on a second sample (`gold.anax-gold3.json`); model patch 0/1 resolved, 0 errors | `reports/gold.mosaic-*.json`, `reports/compact-mosaic__granite-*.json` |
 
 All repeated rows are deterministic at temperature 0 (spread 0.00), which does not estimate
-run-to-run variance. HumanEval and MMLU are now at official scale; the rest are small probes.
+run-to-run variance.
+
+> 2026-12-23 option-permutation study (MMLU, 100 items, all four rotations): **0.42 in the
+> original order, 0.35 averaged across orders** (per-order 0.42 / 0.34 / 0.31 / 0.33). The
+> position effect is about 11 points, and the single-order number was the luckiest order.
+> The ARC half was stopped before completing. HumanEval and MMLU are now at official scale; the rest are small probes.
 
 ## Supplementary benchmarks
 

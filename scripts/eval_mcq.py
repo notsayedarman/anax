@@ -135,6 +135,49 @@ def load_items(benchmark, n):
     raise SystemExit(f"unknown benchmark {benchmark}")
 
 
+def run_api(base, model, key, prompt, max_new=8):
+    """One chat completion against an OpenAI-compatible endpoint.
+
+    The key is passed to curl on stdin, never in argv or on disk.
+    """
+    body = json.dumps(
+        {
+            "model": model,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "You answer multiple-choice questions. Reason if you must, then end with exactly one line: ANSWER: <letter>.",
+                },
+                {"role": "user", "content": prompt},
+            ],
+            "max_tokens": max_new,
+            "temperature": 0,
+        }
+    )
+    cmd = [
+        "curl", "-sS", "-m", "180", f"{base.rstrip('/')}/chat/completions",
+        "-H", "Content-Type: application/json", "-d", body, "--config", "-",
+    ]
+    t0 = time.monotonic()
+    proc = subprocess.run(
+        cmd,
+        input=f'header = "Authorization: Bearer {key}"\n',
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    elapsed_ms = round((time.monotonic() - t0) * 1000)
+    try:
+        reply = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        return proc.stdout + proc.stderr, elapsed_ms
+    if "error" in reply:
+        return json.dumps(reply["error"]), elapsed_ms
+    choices = reply.get("choices") or []
+    content = (choices[0].get("message", {}).get("content") or "") if choices else ""
+    return content, elapsed_ms
+
+
 def run_item(llama, model, prompt, max_new=8, grammar=None):
     cmd = [llama, "-m", model, "-c", "4096", "-p", prompt, "-n", str(max_new), "--temp", "0", "--no-warmup", "-t", "4"]
     if grammar:
@@ -146,9 +189,21 @@ def run_item(llama, model, prompt, max_new=8, grammar=None):
 
 
 def extract_letter(text):
+    explicit = re.findall(r"ANSWER:\s*([A-E])", text)
+    if explicit:
+        return explicit[-1]
     tail = text.split("Answer with one letter.")[-1]
     found = re.findall(r"\b([A-E])\b", tail)
     return found[0] if found else None
+
+
+def extract_answer(text):
+    """API replies reason first: take the explicit final line, else the last letter."""
+    explicit = re.findall(r"ANSWER:\s*([A-E])", text)
+    if explicit:
+        return explicit[-1]
+    found = re.findall(r"\b([A-E])\b", text)
+    return found[-1] if found else None
 
 
 def extract_number(text):
@@ -167,12 +222,33 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--benchmark", required=True)
     ap.add_argument("--n", type=int, default=40)
-    ap.add_argument("--model", required=True)
+    ap.add_argument("--model", default=None, help="local GGUF (not used with --api-base)")
     ap.add_argument("--llama", default=DEFAULT_LLAMA)
+    ap.add_argument("--api-base", default=None, help="OpenAI-compatible base URL (e.g. http://localhost:3001/v1)")
+    ap.add_argument("--api-model", default=None, help="model id on that endpoint (default: --model)")
+    ap.add_argument("--api-key-env", default="MOSAIC_API_KEY", help="environment variable holding the key")
     ap.add_argument("--permute", action="store_true", help="evaluate every rotation of the choices")
     args = ap.parse_args()
 
-    model = args.model if os.path.isabs(args.model) else os.path.join(ROOT, args.model)
+    api_key = None
+    if args.api_base:
+        api_key = os.environ.get(args.api_key_env, "")
+        if not api_key:
+            raise SystemExit(f"{args.api_key_env} is not set")
+        api_model = args.api_model or args.model or "auto"
+        model = api_model
+    else:
+        if not args.model:
+            raise SystemExit("--model is required without --api-base")
+        model = args.model if os.path.isabs(args.model) else os.path.join(ROOT, args.model)
+
+    def call(prompt, max_new=8, grammar=None):
+        if args.api_base:
+            # No GBNF on an OpenAI endpoint: ask for one explicit final line
+            # and give the model room to reason first.
+            guided = prompt + "\nEnd with the line `ANSWER: <letter>` and nothing after it."
+            return run_api(args.api_base, api_model, api_key, guided, max(1024, max_new))
+        return run_item(args.llama, args.model if os.path.isabs(args.model) else model, prompt, max_new, grammar)
     items = load_items(args.benchmark, args.n)
     budgets = sorted({item.get("max_new", 8) for item in items})
     out_dir = os.path.join(ROOT, "reports", f"eval-{args.benchmark}-{datetime.datetime.now():%Y%m%d-%H%M%S}")
@@ -181,9 +257,14 @@ def main():
         f.write(
             f"benchmark: {args.benchmark}\n"
             f"runner: {args.llama}\n"
-            f"model: {model} ({os.path.getsize(model)} bytes)\n"
+            + (f"model: {model} via {args.api_base} (key from {args.api_key_env})\n"
+               if args.api_base else
+               f"model: {model} ({os.path.getsize(model)} bytes)\n") +
             f"protocol: 0-shot, n={len(items)}, --temp 0, -n per item {budgets}, threads 4, CPU only\n"
-            f"decoding: GBNF grammar forces a valid answer token where the task is multiple choice\n"
+            + ("" if args.api_base else
+               f"decoding: GBNF grammar forces a valid answer token where the task is multiple choice\n") +
+            (f"api prompt: an explicit final line `ANSWER: <letter>`; -n 1024; system role; no grammar\n"
+               if args.api_base else "") +
             f"permutations: {args.permute} ({'every rotation of the choices, predictions mapped back' if args.permute else 'original order only'})\n"
             f"hardware: {os.uname().machine}, i7-8550U, MX150 2048 MiB unused\n"
             f"date: {datetime.datetime.now().isoformat()}\n"
@@ -202,7 +283,7 @@ def main():
                 for order in orders:
                     rotated = item["choices"][order:] + item["choices"][:order]
                     prompt = render_choice_prompt(item["stem"], rotated, item["instruction"])
-                    raw, elapsed_ms = run_item(args.llama, model, prompt, 8, item.get("grammar"))
+                    raw, elapsed_ms = call(prompt, 8, item.get("grammar"))
                     position = extract_letter(raw)
                     predicted = None if position is None or LETTERS.index(position) >= count else (LETTERS.index(position) + order) % count
                     ok = predicted is not None and predicted == item["gold_index"]
@@ -217,11 +298,13 @@ def main():
                     averaged.append(sum(hits) / len(hits))
                 continue
 
-            raw, elapsed_ms = run_item(args.llama, model, item["prompt"], item.get("max_new", 8), item.get("grammar"))
+            raw, elapsed_ms = call(item["prompt"], item.get("max_new", 8), item.get("grammar"))
             if item.get("kind") == "bool":
                 pred = extract_bool(raw)
             elif item.get("kind") == "gen":
                 pred = extract_number(raw)
+            elif args.api_base:
+                pred = extract_answer(raw)
             else:
                 pred = extract_letter(raw)
             ok = pred == item["gold"]
