@@ -2,6 +2,7 @@
 
 pub mod agent;
 pub mod completions;
+pub mod consilience;
 pub mod engine;
 pub mod env;
 pub mod feed;

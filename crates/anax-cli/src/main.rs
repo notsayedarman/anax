@@ -179,6 +179,8 @@ enum Command {
     Feed(Legacy),
     /// Learn from feedback rows: re-induce, verify, retire the old method.
     Experience(Legacy),
+    /// Score sources for consilience and optionally draw an SVG card.
+    Consilience(Legacy),
     /// Follow the engine's event stream (JSON lines).
     Events(EngineFlags),
     /// Tail the engine log.
@@ -744,6 +746,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             commands::image::experience_cmd(&args.args);
             Ok(())
         }
+        Command::Consilience(args) => commands::consilience::consilience(&args.args, json),
         Command::Events(flags) => commands::engine::events(&socket_only(&flags)),
         Command::Logs { follow, lines } => commands::engine::logs(follow, lines),
         Command::Diagnostics => diagnostics(json),
