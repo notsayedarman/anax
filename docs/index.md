@@ -45,6 +45,7 @@ rewritten.
 | `docs/PORTABILITY.md` | Explanation | maintainers, operators | current |
 | `docs/PUBLISHING.md` | Guide | maintainer | current |
 | `docs/EXTERNAL-ORGAN.md` | Analysis | maintainers | current |
+| `docs/PROBLEMS-ADDRESSED.md` | Analysis | researchers | current |
 | `docs/BENCHMARK-CRITIQUE.md` | Assessment | researchers | current |
 | `docs/USE-CASE.md` | Explanation | users, maintainers | current |
 | `docs/SETUP.md` | Guide | operators | current |
