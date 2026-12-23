@@ -9,6 +9,7 @@ pub mod feed;
 pub mod image;
 pub mod install;
 pub mod map;
+pub mod memory;
 pub mod model;
 pub mod models;
 pub mod plan;

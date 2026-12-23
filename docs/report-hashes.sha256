@@ -331,6 +331,10 @@ f631204ffcbe861bc0ef473dfc9eb7909681170a39b6f6438916b549149aedd9        1667  re
 36c8753afa809f5d77308d3bc06317ce26d416f06b7b92b48f3c08b582756b9f         890  reports/spatial-tight-20261218-210245/runs.txt
 80d8567a84ebf09693ff00d0df0e6d18b1f9b6feef6e4a6ec77b1c41a22a1192         460  reports/spatial-tight-20261218-210245/summary.json
 2a24ba6d0d648748de6e6fd3922707b71aa29452c25463f062cedf420de4b3e9          63  reports/train-nemotron-133841.log
+b35730a70ea3cd7ea2d8f8ada7c32abaa991e6612c55cd5c9c7e71f519b1fe1e         475  reports/use-case-20261223-121745/protocol.txt
+d622256f02f173c73b647b930eb99b29704c45f37bc0ee650451b2b6a51e0a0c        1615  reports/use-case-20261223-121745/session.raw
+4d9be5bb59a0c16ee6c8f4e3fbc058c049ebab6e647aab5c58e9bcb106a213e5         838  reports/use-case-20261223-121745/session.sh
+43f6b30b7542176967f23fb146e4ebf0d0d0945b987f22fc2f182554b152e7cc        1589  reports/use-case-20261223-121745/session.txt
 da26913cda5d4e0cb99c5997d7aefec3bf2fbc9202682aa6e876959315ca80de         218  reports/vram-envelope-20261217-190609/protocol.txt
 ad77ec36b9441449cc62abd3b373a7dc482d878b54b08401e022ca2a0afbb36c        1217  reports/vram-envelope-20261217-190609/run.txt
 80aa1b2189e3e45eee29ee499d38f9e73fb509c7e69ebbd43bfe6b2658818504         579  reports/vram-envelope-20261217-190717/protocol.txt

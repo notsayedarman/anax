@@ -181,6 +181,8 @@ enum Command {
     Experience(Legacy),
     /// Score sources for consilience and optionally draw an SVG card.
     Consilience(Legacy),
+    /// Durable notes across agent sessions: remember, recall.
+    Memory(Legacy),
     /// Follow the engine's event stream (JSON lines).
     Events(EngineFlags),
     /// Tail the engine log.
@@ -757,6 +759,10 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             Ok(())
         }
         Command::Consilience(args) => commands::consilience::consilience(&args.args, json),
+        Command::Memory(args) => {
+            commands::memory::memory_cmd(&args.args);
+            Ok(())
+        }
         Command::Events(flags) => commands::engine::events(&socket_only(&flags)),
         Command::Logs { follow, lines } => commands::engine::logs(follow, lines),
         Command::Diagnostics => diagnostics(json),

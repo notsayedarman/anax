@@ -22,6 +22,8 @@ not evidence: nothing here counts until a run is recorded with its protocol.
 
 ## Later (P2)
 
+- Shipped-tool use case: documented with a recorded two-session run (`docs/USE-CASE.md`, `scripts/demo_agent_memory.sh`); needs real users to go further.
+
 - Equal-bytes workshop submission: drafted (`paper/EQUAL-BYTES.md`); needs a text seed study and serialized-byte accounting before submission.
 - Negative-results study: draft 2 (`paper/NEGATIVE-RESULTS.md`) with the fresh spatial sweep and an artifact index; needs a final read before any submission.
 

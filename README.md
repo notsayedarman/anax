@@ -204,6 +204,8 @@ anax ask --image /tmp/mind.anax --inputs 3,4
 anax ablate --methods 400 --queries 200 --repeats 20
 anax map --env-id MiniGrid-Empty-5x5-v0 --show
 anax feed --manifest corpus/manifest.txt --image /tmp/mind.anax
+anax memory remember --image /tmp/mind.anax --text "the build needs llama.cpp" --tag build
+anax memory recall --image /tmp/mind.anax --query build
 anax measure -- cargo test
 ```
 
