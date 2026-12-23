@@ -6,8 +6,8 @@ owns. The manifests below are real, but only the ones this machine can build are
 | Method | Manifest | Status on this machine |
 |---|---|---|
 | Arch (AUR) | `aur/PKGBUILD` (`anax-git`) | `makepkg` builds it; `pacman -U` installed it in an Arch container; not published |
-| Homebrew | `homebrew/anax.rb` | `brew style` passes in CI (Homebrew on Linux); `ruby -c` locally |
-| winget | `winget/manifests/...` | YAML parsed locally; `winget validate` passes on the Windows CI runner |
+| Homebrew | `homebrew/anax.rb` | `brew style` passes; installed from a local tap on the macOS runner and run |
+| winget | `winget/manifests/...` | `winget validate` passes; installed from local manifests on the Windows runner and run |
 | Debian/Ubuntu | `debian/control`, `debian/build-deb.sh` | staged by script; `dpkg-deb` not installed here |
 | Released binary | GitHub release `anax-v0.3.0` | published with `SHA256SUMS` |
 | Debian package | `debian/build-deb.sh` | **proven**: built, installed and run in Debian 12 |

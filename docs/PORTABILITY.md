@@ -65,14 +65,13 @@ Packaging is exercised in CI without publishing: the Ubuntu job builds the `.deb
 installs it with `dpkg -i` and runs the installed `anax`; an Arch container builds the AUR
 package from the checkout and installs it with `pacman -U`, then runs it; the Windows runner's
 `winget validate` accepts the manifests (after an invalid `PortableCommandAlias` field was
-removed); the Homebrew formula passes `brew style` (run on a Linux runner, where Homebrew also
-runs; the macOS runner stayed queued for capacity).
+removed); the Homebrew formula passes `brew style`, and the macOS job installs it from a local tap (a tarball of the checkout served locally, pinned SHA-256) and runs the installed `anax`; the Windows runner installs from the local winget manifests (a locally built `anax.exe` served locally with its real hash) and runs the installed link.
 
-**Proven deployment paths (in disposable containers, no system changes):** the Debian
-package (`dpkg -i` in Debian 12, then the installed `anax` runs) and the AUR package
-(`pacman -U` in an Arch container of `anax-git-0.3.0.r289.282c533-1-x86_64`, then
-`pacman -Q anax-git` and the installed binary run). Homebrew and winget remain validated
-manifests only; nothing is published to a registry.
+**Proven deployment paths:** the Debian package (`dpkg -i` in Debian 12 and on the Ubuntu
+runner), the AUR package (`pacman -U` in an Arch container), the Homebrew formula (installed
+from a local tap on macOS), and the winget manifests (installed from local manifests on
+Windows). Each installed binary was run. Nothing is published to a registry: the installs
+use local taps and manifests.
 
 The released x86_64 binary is glibc-linked. musl distributions (Alpine) and other
 architectures build from source; both were verified for the engine crates (Alpine in a
