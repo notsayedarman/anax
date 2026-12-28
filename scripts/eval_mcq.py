@@ -397,6 +397,23 @@ def extract_hle(text):
     return ""
 
 
+def extract_response_tags(text: str) -> str:
+    """Extract content between <response>...</response> tags.
+
+    Returns empty string if no tags found (including unclosed opening tag).
+    """
+    if text is None:
+        return ""
+    m = re.search(r"<response>(.*?)</response>", text, flags=re.DOTALL | re.IGNORECASE)
+    if m:
+        return m.group(1).strip()
+    # Handle unclosed opening tag: <response>answer
+    m = re.search(r"<response>(.*)", text, flags=re.DOTALL | re.IGNORECASE)
+    if m:
+        return m.group(1).strip()
+    return ""
+
+
 def admits_uncertainty(text):
     """True if the model says it cannot answer / needs more info.
 
@@ -452,8 +469,8 @@ def main():
         # Local path: content = full llama output, reasoning = "".
         if args.api_base:
             if exact_match:
-                guided = prompt + "\nOutput only the final short answer, nothing else."
-                hle_system = "You answer questions directly and concisely. Output only the final answer, nothing else."
+                guided = prompt + "\nWrap your final answer in <response>...</response> tags. Output only the tagged answer, nothing else."
+                hle_system = "You answer questions directly and concisely. Output only the final answer wrapped in <response>...</response> tags, nothing else."
                 return run_api(args.api_base, api_model, api_key, guided, max(1024, max_new), system=hle_system)
             else:
                 guided = prompt + "\nEnd with the line `ANSWER: <letter>` and nothing after it."
@@ -531,10 +548,11 @@ def main():
                 pred = extract_number(content)
             elif item.get("kind") == "gen-hle":
                 # content = final answer; reasoning = CoT trace.
-                # Try short confident extracts from both; never dump full
-                # reasoning as pred. Empty pred is flagged for Judge review.
-                cand_content = extract_hle(clean_pred(content))
-                cand_reasoning = extract_hle(clean_pred(reasoning))
+                # Prefer tagged <response>...</response> answer, then short
+                # extract_hle candidates from both. Never dump full reasoning
+                # as pred. Empty pred is flagged for Judge review.
+                cand_content = extract_response_tags(content) or extract_hle(clean_pred(content))
+                cand_reasoning = extract_response_tags(reasoning) or extract_hle(clean_pred(reasoning))
                 pred = ""
                 for cand in (cand_content, cand_reasoning):
                     if cand and len(cand) <= 120:
