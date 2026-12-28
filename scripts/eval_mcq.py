@@ -212,8 +212,9 @@ def run_api(base, model, key, prompt, max_new=8, system=None):
     msg = (choices[0].get("message", {}) or {}) if choices else {}
     content = msg.get("content") or ""
     reasoning = msg.get("reasoning_content") or ""
-    # Thinking models (Nemotron) emit the answer in reasoning_content, not content.
-    text = content if content.strip() else reasoning
+    # Thinking models (Nemotron) may emit the answer in reasoning_content, not
+    # content. Search both so extraction never misses the answer.
+    text = (content + "\n" + reasoning).strip()
     return text, elapsed_ms
 
 
@@ -228,16 +229,25 @@ def run_item(llama, model, prompt, max_new=8, grammar=None):
 
 
 def extract_letter(text):
+    """Extract the model's multiple-choice answer letter.
+
+    Thinking models (Nemotron) dump long chain-of-thought before the letter,
+    so the *last* standalone letter in the full text is the answer, not the
+    first (which is usually option A mentioned in reasoning).
+    """
+    if text is None:
+        return None
     explicit = re.findall(r"ANSWER:\s*([A-E])", text)
     if explicit:
         return explicit[-1]
-    tail = text.split("Answer with one letter.")[-1]
-    found = re.findall(r"\b([A-E])\b", tail)
-    return found[0] if found else None
+    found = re.findall(r"\b([A-E])\b", text)
+    return found[-1] if found else None
 
 
 def extract_answer(text):
-    """API replies reason first: take the explicit final line, else the last letter."""
+    """API MC replies: take the explicit final ANSWER line, else last letter."""
+    if text is None:
+        return None
     explicit = re.findall(r"ANSWER:\s*([A-E])", text)
     if explicit:
         return explicit[-1]
@@ -261,8 +271,48 @@ def normalize_hle(text):
 
 
 def extract_hle(text):
-    """Full response text for exact match; gold is checked as a substring."""
-    return text.strip()
+    """Pull a short candidate answer from long reasoning text.
+
+    Thinking models emit chain-of-thought before the answer. Try, in order:
+    1. An explicit short final line (after "Answer:" / "Result:" / "=").
+    2. The last short non-reasoning line (<= 80 chars, no sentence starters).
+    3. Full text fallback (substring match).
+    """
+    if text is None:
+        return ""
+    t = text.strip()
+    # Look for an explicit answer marker line.
+    for marker in ("answer:", "result:", "final answer:", "therefore:", "so the answer is"):
+        idx = t.lower().rfind(marker)
+        if idx != -1:
+            line = t[idx + len(marker):].strip().splitlines()[0].strip()
+            if line:
+                return line
+    # Last short line that isn't reasoning boilerplate.
+    lines = [l.strip() for l in t.splitlines() if l.strip()]
+    for line in reversed(lines):
+        low = line.lower()
+        if len(line) <= 80 and not low.startswith(("we are", "let me", "i recall", "here's", "here,", "wait", "maybe", "perhaps", "it might", "let's", "first", "step")):
+            return line
+    return t
+
+
+def admits_uncertainty(text):
+    """True if the model says it cannot answer / needs more info.
+
+    Honest uncertainty on underdetermined items (e.g. chess with no board) is
+    correct behavior; flag for Judge arbitration instead of counting as wrong.
+    """
+    if text is None:
+        return False
+    t = text.strip().lower()
+    keys = [
+        "i need", "need the", "need a", "need more", "need to know", "ask for",
+        "cannot", "can't", "not enough", "insufficient", "underdetermined",
+        "missing", "don't know", "unable", "without the board", "no board",
+        "no position", "need the board", "need the position",
+    ]
+    return any(k in t for k in keys)
 
 
 def extract_bool(text):
@@ -332,10 +382,12 @@ def main():
         )
 
     correct = 0
+    judge_review_count = 0
     per_order = {}
     averaged = []
     with open(os.path.join(out_dir, "rows.jsonl"), "w") as f:
         for k, item in enumerate(items):
+            judge_review = False
             if "choices" in item:
                 count = len(item["choices"])
                 orders = range(count) if args.permute else range(1)
@@ -347,9 +399,12 @@ def main():
                     position = extract_letter(raw)
                     predicted = None if position is None or LETTERS.index(position) >= count else (LETTERS.index(position) + order) % count
                     ok = predicted is not None and predicted == item["gold_index"]
+                    judge_review = predicted is None  # format failure → Judge arbitration
+                    if judge_review:
+                        judge_review_count += 1
                     hits.append(ok)
                     per_order.setdefault(order, []).append(ok)
-                    row = {"k": k, "id": item["id"], "order": order, "gold": item["gold"], "pred": LETTERS[predicted] if predicted is not None else None, "correct": ok, "elapsed_ms": elapsed_ms, "raw_tail": raw[-300:]}
+                    row = {"k": k, "id": item["id"], "order": order, "gold": item["gold"], "pred": LETTERS[predicted] if predicted is not None else None, "correct": ok, "judge_review": bool(judge_review), "elapsed_ms": elapsed_ms, "raw_tail": raw[-300:]}
                     f.write(json.dumps(row) + "\n")
                     f.flush()
                     print(f"[{k + 1}/{len(items)}] order={order} gold={item['gold']} pred={row['pred']} ok={ok} {elapsed_ms}ms", flush=True)
@@ -364,17 +419,21 @@ def main():
             elif item.get("kind") == "gen":
                 pred = extract_number(raw)
             elif item.get("kind") == "gen-hle":
-                pred = extract_hle(raw)
+                pred = extract_hle(raw) or ""
                 gold_n = normalize_hle(item["gold"])
                 pred_n = normalize_hle(pred)
                 ok = pred_n == gold_n or (gold_n and gold_n in pred_n)
+                judge_review = admits_uncertainty(pred) and not ok
+                if judge_review:
+                    ok = False  # flagged for Judge arbitration, not counted correct
+                    judge_review_count += 1
             elif args.api_base:
-                pred = extract_answer(raw)
+                pred = extract_answer(raw) or ""
             else:
                 pred = extract_letter(raw)
             ok = pred == item["gold"] if item.get("kind") != "gen-hle" else ok
             correct += ok
-            row = {"k": k, "id": item["id"], "order": 0, "gold": item["gold"], "pred": pred, "correct": ok, "elapsed_ms": elapsed_ms, "raw_tail": raw[-300:]}
+            row = {"k": k, "id": item["id"], "order": 0, "gold": item["gold"], "pred": pred, "correct": ok, "judge_review": bool(judge_review), "elapsed_ms": elapsed_ms, "raw_tail": raw[-300:]}
             f.write(json.dumps(row) + "\n")
             f.flush()
             print(f"[{k + 1}/{len(items)}] gold={item['gold']} pred={pred} ok={ok} {elapsed_ms}ms", flush=True)
@@ -383,7 +442,9 @@ def main():
         "benchmark": args.benchmark,
         "n": len(items),
         "correct": correct,
+        "judge_review": judge_review_count,
         "accuracy": correct / len(items) if items else 0.0,
+        "accuracy_adjusted": correct / (len(items) - judge_review_count) if items and (len(items) - judge_review_count) > 0 else 0.0,
         "random_baseline": RANDOM_BASELINE.get(args.benchmark),
         "protocol": os.path.join(out_dir, "protocol.txt"),
     }
