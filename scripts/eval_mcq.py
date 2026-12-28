@@ -353,9 +353,9 @@ def extract_hle(text):
 
     Thinking models emit chain-of-thought before the answer. Try, in order:
     1. Explicit answer markers ("Answer:", "Result:", "Therefore:", etc.)
-    2. Last inline LaTeX or $math$ expression in the text.
+    2. Last inline LaTeX or $math$ expression in the last 5 lines.
     3. Pattern "= X" or ": X" in the last 10 lines.
-    4. Last short clean answer line (<= 30 chars, no sentence structure).
+    4. Last short clean token (<= 10 chars, no spaces).
     5. Return "" — never dump full reasoning as pred.
     """
     if text is None:
@@ -376,6 +376,7 @@ def extract_hle(text):
     # 2. Last inline LaTeX or $math$ expression in the last 5 lines.
     #    Only consider math near the end of the text; fragments in the
     #    middle of reasoning are not answers.
+    lines = [l.strip() for l in t.splitlines() if l.strip()]
     math_candidates = []
     tail_lines = "\n".join(lines[-5:])
     for m in re.finditer(r"\\\((.+?)\\\)|\$(.+?)\$", tail_lines):
@@ -385,7 +386,6 @@ def extract_hle(text):
     if math_candidates:
         return math_candidates[-1]
 
-    lines = [l.strip() for l in t.splitlines() if l.strip()]
     for line in reversed(lines[-10:]):
         low = line.lower()
         if low.startswith(("we are", "let me", "i recall", "here's", "here,", "wait", "maybe", "perhaps", "it might", "let's", "first", "step", "the answer", "i think")):
