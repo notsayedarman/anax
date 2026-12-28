@@ -15,21 +15,21 @@
     #root .bar { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 10px; height: 100%; }
     #root .v { font-family: "Space Mono", monospace; font-size: 28px; }
     #root .fill { width: 100%; transform-origin: bottom center; }
-    #root .fill.method { height: 100%; background: #2d5a4c; }
-    #root .fill.chunk { height: 2.4%; min-height: 8px; background: #8a3b32; }
+    #root .fill.method { height: 76.8%; background: #2d5a4c; }
+    #root .fill.chunk { height: 26.8%; background: #8a3b32; }
     #root .k { font-family: "Space Mono", monospace; font-size: 28px; letter-spacing: .14em; text-transform: uppercase; color: #7c776a; }
   </style>
   <div id="root" data-composition-id="equal-bytes" data-width="1920" data-height="1080">
-    <p class="kicker">06 · The one research-shaped result</p>
+    <p class="kicker">07 · The one research-shaped result</p>
     <h2>At equal bytes, a method can beat raw examples.</h2>
     <div class="body">
       <div>
-        <p class="lead">A <strong>72-byte</strong> induced method reached held-out accuracy <strong>1.000</strong>; the best raw-example arm at the same byte budget reached <strong>0.006-0.024</strong>.</p>
-        <p class="caveat">Caveat: in-language data, one probe, no seeds. The next test is out-of-language families.</p>
+        <p class="lead">500 arithmetic datasets × 5 seeds: method mean held-out accuracy <strong>0.768</strong>; best raw-example store at the same bytes <strong>0.268</strong>. 282 wins, 8 losses, 210 ties.</p>
+        <p class="caveat">Boundary: 120 out-of-language datasets score 0.000 on both arms. Text transforms: method 0.447 vs chunk 0.000.</p>
       </div>
       <div class="chart">
-        <div class="bar"><span class="v">1.000</span><div class="fill method"></div><span class="k">method</span></div>
-        <div class="bar"><span class="v">0.024</span><div class="fill chunk"></div><span class="k">chunk max</span></div>
+        <div class="bar"><span class="v">0.768</span><div class="fill method"></div><span class="k">method</span></div>
+        <div class="bar"><span class="v">0.268</span><div class="fill chunk"></div><span class="k">chunk best</span></div>
       </div>
     </div>
   </div>

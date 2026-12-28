@@ -1,0 +1,50 @@
+<template>
+  <style>
+    #root {
+      position: absolute; inset: 0; background: #f4f1e8; color: #191813;
+      font-family: Inter, system-ui, sans-serif; padding: 100px 130px;
+      display: flex; flex-direction: column; justify-content: center; gap: 40px;
+    }
+    #root .kicker { font-family: "Space Mono", monospace; font-size: 28px; letter-spacing: .22em; text-transform: uppercase; color: #7c776a; }
+    #root h2 { font-family: "EB Garamond", Georgia, serif; font-weight: 400; font-size: 82px; line-height: 1.05; letter-spacing: -.02em; }
+    #root .item { display: grid; grid-template-columns: 60px 1fr 560px; gap: 36px; align-items: center; padding: 24px 0; border-top: 1px solid #d4cec0; }
+    #root .item:last-of-type { border-bottom: 1px solid #d4cec0; }
+    #root .n { font-family: "Space Mono", monospace; font-size: 34px; color: #8a3b32; }
+    #root .what { font-family: "EB Garamond", Georgia, serif; font-size: 40px; }
+    #root .why { font-size: 28px; color: #56534a; margin-top: 4px; line-height: 1.4; }
+    #root .big { font-family: "Space Mono", monospace; font-size: 44px; font-variant-numeric: tabular-nums; }
+    #root .big .dim { color: #7c776a; font-size: 34px; }
+    #root .pair { display: grid; grid-template-columns: 104px 1fr 78px; gap: 14px; align-items: center; margin: 7px 0; }
+    #root .plabel { font-family: "Space Mono", monospace; font-size: 28px; color: #7c776a; }
+    #root .ptrack { height: 11px; background: #ddd6c4; }
+    #root .pfill { height: 100%; transform-origin: left center; }
+    #root .pfill.def { background: #a8a294; }
+    #root .pfill.mc { background: #2d5a4c; }
+    #root .pval { font-family: "Space Mono", monospace; font-size: 28px; text-align: right; font-variant-numeric: tabular-nums; }
+    #root .note { font-size: 28px; color: #7c776a; }
+  </style>
+  <div id="root" data-composition-id="bottlenecks" data-width="1920" data-height="1080">
+    <p class="kicker">09 · Bottlenecks</p>
+    <h2>Where it still gets stuck.</h2>
+    <div class="list">
+      <div class="item"><span class="n">1</span><div><div class="what">The method language ends.</div><div class="why">Out-of-language equal-bytes: both arms 0.000 in every family. Generalization stops where the language stops.</div></div><div class="big">0.000 <span class="dim">vs</span> 0.000</div></div>
+      <div class="item"><span class="n">2</span><div><div class="what">Multi-room mazes stay partly unsolved.</div><div class="why">ObstructedMaze success rate, default vs Monte Carlo selector. 30 episodes × 3 seeds. All sampled failures: exploration gaps.</div></div><div><div class="pair"><span class="plabel">2Dlhb</span><div class="ptrack"><div class="pfill def b367"></div></div><span class="pval">.367</span></div><div class="pair"><span class="plabel"></span><div class="ptrack"><div class="pfill mc b422a"></div></div><span class="pval">.422</span></div><div class="pair"><span class="plabel">1Q</span><div class="ptrack"><div class="pfill def b422"></div></div><span class="pval">.422</span></div><div class="pair"><span class="plabel"></span><div class="ptrack"><div class="pfill mc b422b"></div></div><span class="pval">.422</span></div><div class="pair"><span class="plabel">Full</span><div class="ptrack"><div class="pfill def b678"></div></div><span class="pval">.678</span></div><div class="pair"><span class="plabel"></span><div class="ptrack"><div class="pfill mc b722"></div></div><span class="pval">.722</span></div></div></div>
+      <div class="item"><span class="n">3</span><div><div class="what">81 MiB of VRAM headroom.</div><div class="why">Eight-organ pool peak. The 512 MiB reserve was infeasible; the default reserve is 64 MiB. Weights dominate.</div></div><div class="big">1967 <span class="dim">/ 2048 MiB</span></div></div>
+    </div>
+    <p class="note">New per-run stage rates — found-key, opened-door, picked-target — show which step stalls.</p>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#root .kicker", { opacity: 0 }, { opacity: 1, duration: .5 }, .1);
+    tl.fromTo("#root h2", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: .8, ease: "power3.out" }, .2);
+    tl.fromTo("#root .item", { opacity: 0, x: -26 }, { opacity: 1, x: 0, duration: .6, stagger: 1.6, ease: "power3.out" }, 1.2);
+    tl.fromTo("#root .b367", { scaleX: 0 }, { scaleX: .367, duration: 1.0, ease: "power3.out" }, 2.6);
+    tl.fromTo("#root .b422a", { scaleX: 0 }, { scaleX: .422, duration: 1.0, ease: "power3.out" }, 2.85);
+    tl.fromTo("#root .b422", { scaleX: 0 }, { scaleX: .422, duration: 1.0, ease: "power3.out" }, 3.1);
+    tl.fromTo("#root .b422b", { scaleX: 0 }, { scaleX: .422, duration: 1.0, ease: "power3.out" }, 3.35);
+    tl.fromTo("#root .b678", { scaleX: 0 }, { scaleX: .678, duration: 1.0, ease: "power3.out" }, 3.6);
+    tl.fromTo("#root .b722", { scaleX: 0 }, { scaleX: .722, duration: 1.0, ease: "power3.out" }, 3.85);
+    tl.fromTo("#root .note", { opacity: 0 }, { opacity: 1, duration: .6 }, 5.4);
+    window.__timelines["bottlenecks"] = tl;
+  </script>
+</template>

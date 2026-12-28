@@ -1,0 +1,36 @@
+<template>
+  <style>
+    #root {
+      position: absolute; inset: 0; background: #f4f1e8; color: #191813;
+      font-family: Inter, system-ui, sans-serif; padding: 100px 130px;
+      display: flex; flex-direction: column; justify-content: center; gap: 36px;
+    }
+    #root .kicker { font-family: "Space Mono", monospace; font-size: 28px; letter-spacing: .22em; text-transform: uppercase; color: #7c776a; }
+    #root h2 { font-family: "EB Garamond", Georgia, serif; font-weight: 400; font-size: 80px; line-height: 1.05; letter-spacing: -.02em; }
+    #root .panel { background: #ece8dc; border-left: 5px solid #2d5a4c; padding: 36px 44px; font-family: "Space Mono", monospace; font-size: 28px; line-height: 1.8; color: #56534a; white-space: pre-wrap; }
+    #root .cmd { color: #22463b; }
+    #root .hi { color: #191813; font-weight: 700; }
+    #root .ok { color: #2d5a4c; }
+    #root .bad { color: #8a3b32; font-weight: 700; }
+    #root .note { font-size: 28px; color: #7c776a; line-height: 1.45; }
+  </style>
+  <div id="root" data-composition-id="stage-demo" data-width="1920" data-height="1080">
+    <p class="kicker">10 · Live demo: stage logging</p>
+    <h2>Each run shows where it got stuck.</h2>
+    <div class="panel"><span class="line cmd">$ anax map --env-id MiniGrid-ObstructedMaze-2Dlhb-v1 --seed 2 --episodes 3</span>
+<span class="line">episode 0: success=false found_key=true opened_door=true <span class="bad">picked_target=false</span></span>
+<span class="line">episode 1: success=true&nbsp;&nbsp;found_key=true opened_door=true <span class="ok">picked_target=true</span></span>
+<span class="line hi">found_key_rate=1.000 opened_door_rate=1.000 picked_target_rate=0.667 mcts=on</span>
+<span class="line ok"># episode 0 cleared key and door — target never reached</span></div>
+    <p class="note">Rates print per run for both selector arms: Monte Carlo on, and heuristic-only with --rollouts 0.</p>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#root .kicker", { opacity: 0 }, { opacity: 1, duration: .5 }, .1);
+    tl.fromTo("#root h2", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: .8, ease: "power3.out" }, .2);
+    tl.fromTo("#root .line", { opacity: 0, x: -14 }, { opacity: 1, x: 0, duration: .35, stagger: .8, ease: "power2.out" }, .9);
+    tl.fromTo("#root .bad", { scale: 1 }, { scale: 1.12, duration: .3, yoyo: true, repeat: 1, ease: "power2.out" }, 5.2);
+    tl.fromTo("#root .note", { opacity: 0 }, { opacity: 1, duration: .6 }, 5.4);
+    window.__timelines["stage-demo"] = tl;
+  </script>
+</template>

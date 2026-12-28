@@ -1,0 +1,45 @@
+<template>
+  <style>
+    #root {
+      position: absolute; inset: 0; background: #f4f1e8; color: #191813;
+      font-family: Inter, system-ui, sans-serif; padding: 100px 130px;
+      display: flex; flex-direction: column; justify-content: center; gap: 40px;
+    }
+    #root .kicker { font-family: "Space Mono", monospace; font-size: 28px; letter-spacing: .22em; text-transform: uppercase; color: #7c776a; }
+    #root h2 { font-family: "EB Garamond", Georgia, serif; font-weight: 400; font-size: 80px; line-height: 1.05; letter-spacing: -.02em; }
+    #root .row { display: grid; grid-template-columns: 1fr 460px 210px; gap: 44px; align-items: center; padding: 26px 0; border-top: 1px solid #d4cec0; }
+    #root .row:last-of-type { border-bottom: 1px solid #d4cec0; }
+    #root .name { font-family: "EB Garamond", Georgia, serif; font-size: 40px; }
+    #root .sub { font-size: 28px; color: #56534a; margin-top: 4px; }
+    #root .track { height: 18px; background: #ddd6c4; }
+    #root .fill { height: 100%; background: #2d5a4c; transform-origin: left center; }
+    #root .val { font-family: "Space Mono", monospace; font-size: 42px; text-align: right; font-variant-numeric: tabular-nums; }
+    #root .strip { display: flex; gap: 60px; font-family: "Space Mono", monospace; font-size: 28px; color: #56534a; }
+    #root .strip strong { color: #191813; }
+    #root .strip .slow { color: #8a3b32; }
+    #root .note { font-size: 28px; color: #7c776a; }
+  </style>
+  <div id="root" data-composition-id="benchmarks" data-width="1920" data-height="1080">
+    <p class="kicker">08 · Benchmark scores</p>
+    <h2>Breadth, speed, and a perfect 300.</h2>
+    <div class="rows">
+      <div class="row"><div><div class="name">ARC-Challenge</div><div class="sub">340 / 500 · chance 0.25 · twice, identical</div></div><div class="track"><div class="fill f-arc"></div></div><div class="val">0.68</div></div>
+      <div class="row"><div><div class="name">SVAMP word problems</div><div class="sub">33 / 40 · 0-shot probe, 3 runs identical</div></div><div class="track"><div class="fill f-svamp"></div></div><div class="val">0.825</div></div>
+      <div class="row"><div><div class="name">Arithmetic battery, via the Mind Image</div><div class="sub">ints, negatives, decimals · 300 queries</div></div><div class="track"><div class="fill f-arith"></div></div><div class="val">300/300</div></div>
+    </div>
+    <div class="strip"><span>CPU 4 threads: <strong>pp512 66.3 t/s</strong> · <strong>tg128 19.3 t/s</strong></span><span>GPU tg128 <span class="slow">10.2 t/s — slower</span></span></div>
+    <p class="note">Source: docs/BENCHMARKS.md · i7-8550U laptop, temperature 0. Repeats are not seeds.</p>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#root .kicker", { opacity: 0 }, { opacity: 1, duration: .5 }, .1);
+    tl.fromTo("#root h2", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: .8, ease: "power3.out" }, .2);
+    tl.fromTo("#root .row", { opacity: 0, x: -26 }, { opacity: 1, x: 0, duration: .6, stagger: 1.3, ease: "power3.out" }, 1.0);
+    tl.fromTo("#root .f-arc", { scaleX: 0 }, { scaleX: .68, duration: 1.1, ease: "power3.out" }, 1.6);
+    tl.fromTo("#root .f-svamp", { scaleX: 0 }, { scaleX: .825, duration: 1.1, ease: "power3.out" }, 2.9);
+    tl.fromTo("#root .f-arith", { scaleX: 0 }, { scaleX: 1, duration: 1.1, ease: "power3.out" }, 4.2);
+    tl.fromTo("#root .strip", { opacity: 0 }, { opacity: 1, duration: .6 }, 5.9);
+    tl.fromTo("#root .note", { opacity: 0 }, { opacity: 1, duration: .6 }, 6.0);
+    window.__timelines["benchmarks"] = tl;
+  </script>
+</template>
