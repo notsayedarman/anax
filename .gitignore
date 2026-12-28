@@ -16,3 +16,6 @@ __pycache__/
 /logs
 /experiments/kvprobe/kvprobe
 /dist
+
+# Manuscripts stay local only; not tracked in git.
+/paper/
