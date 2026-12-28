@@ -233,12 +233,12 @@ def extract_letter(text, valid_count=5):
 
     Priority order:
     1. Explicit "ANSWER: <letter>" or "Answer: <letter>" line.
-    2. Phrase patterns like "the answer is <letter>", "option <letter>",
-       "choice <letter>", "correct answer is <letter>".
-    3. Last valid standalone letter in the tail (committed answer is
-       usually near the end; avoids picking up letters from sign-off or
-       trailing text).
-    4. Last valid standalone letter in the full text (fallback).
+    2. Phrase patterns like "the answer is X", "option X", "choice X",
+       "correct answer is X", "therefore X", "thus X".
+    3. Last valid standalone letter in a short final line (<= 60 chars) —
+       thinking models often end with a short committed answer.
+    4. Last valid standalone letter in the tail (last ~300 chars).
+    5. Last valid standalone letter in full text (fallback).
 
     Letters outside the valid option range (A..valid_count-1) are rejected.
     Returns None if no valid letter can be confidently extracted (flagged
@@ -266,7 +266,17 @@ def extract_letter(text, valid_count=5):
         if letter in valid:
             return letter
 
-    # 3. Last valid standalone letter in the tail (last ~300 chars).
+    # 3. Last valid standalone letter in a short final line.
+    lines = [l.strip() for l in t.splitlines() if l.strip()]
+    for line in reversed(lines):
+        if len(line) <= 60:
+            found = re.findall(r"\b([A-E])\b", line)
+            for letter in reversed(found):
+                letter = letter.upper()
+                if letter in valid:
+                    return letter
+
+    # 4. Last valid standalone letter in the tail (last ~300 chars).
     tail = t[-300:] if len(t) > 300 else t
     found = re.findall(r"\b([A-E])\b", tail)
     for letter in reversed(found):
@@ -274,7 +284,7 @@ def extract_letter(text, valid_count=5):
         if letter in valid:
             return letter
 
-    # 4. Last valid standalone letter in full text (fallback).
+    # 5. Last valid standalone letter in full text (fallback).
     found = re.findall(r"\b([A-E])\b", t)
     for letter in reversed(found):
         letter = letter.upper()
@@ -312,47 +322,53 @@ def extract_hle(text):
     """Pull a short candidate answer from long reasoning text.
 
     Thinking models emit chain-of-thought before the answer. Try, in order:
-    1. An explicit short final line (after "Answer:" / "Result:" / "=").
-    2. A math expression from the tail (LaTeX inline, or "= X" at end of line).
-    3. The last short non-reasoning line (<= 80 chars, no sentence starters).
-    4. Full text fallback (substring match).
+    1. Explicit answer markers ("Answer:", "Result:", "Therefore:", etc.)
+    2. Last inline LaTeX or $math$ expression in the text.
+    3. Pattern "= X" or "is X" near the end of the text.
+    4. Last short non-reasoning line (<= 100 chars, no sentence starters).
+    5. Full text fallback (substring match).
     """
     if text is None:
         return ""
     t = text.strip()
-    # Look for an explicit answer marker line.
-    for marker in ("answer:", "result:", "final answer:", "therefore:", "so the answer is"):
+
+    # 1. Explicit answer markers.
+    markers = (
+        "answer:", "result:", "final answer:", "therefore:", "so the answer is",
+        "the answer is", "thus:", "hence:", "in conclusion:", "equals:",
+    )
+    for marker in markers:
         idx = t.lower().rfind(marker)
         if idx != -1:
             line = t[idx + len(marker):].strip().splitlines()[0].strip()
-            if line:
+            if line and len(line) <= 120:
                 return line
-    # Math expression from the tail: inline LaTeX or "= X" at end of line.
-    tail_lines = t.splitlines()[-5:]
-    for line in reversed(tail_lines):
-        line = line.strip()
-        if not line:
-            continue
+
+    # 2. Last inline LaTeX or $math$ expression anywhere in the text.
+    math_candidates = []
+    for m in re.finditer(r"\\\((.+?)\\\)|\$(.+?)\$", t):
+        cand = (m.group(1) or m.group(2) or "").strip()
+        if cand and len(cand) <= 80:
+            math_candidates.append(cand)
+    if math_candidates:
+        return math_candidates[-1]
+
+    # 3. Pattern "= X" or ": X" in the last 10 lines.
+    lines = [l.strip() for l in t.splitlines() if l.strip()]
+    for line in reversed(lines[-10:]):
         low = line.lower()
-        if low.startswith(("we are", "let me", "i recall", "here's", "here,", "wait", "maybe", "perhaps", "it might", "let's", "first", "step")):
+        if low.startswith(("we are", "let me", "i recall", "here's", "here,", "wait", "maybe", "perhaps", "it might", "let's", "first", "step", "the answer", "i think")):
             continue
-        # Inline math: \( ... \) or $ ... $
-        m = re.findall(r"\\\((.+?)\\\)|\$(.+?)\$", line)
-        if m:
-            cand = m[0][0] or m[0][1]
-            if len(cand) <= 60:
-                return cand.strip()
-        # "= X" or ": X" at end of line.
-        m = re.findall(r"[=:]\s*([^:=\s][^:=]{0,60}?)\s*$", line)
+        m = re.findall(r"[=:]\s*([^:=\s][^:=]{0,80}?)\s*$", line)
         if m:
             cand = m[-1].strip()
-            if len(cand) <= 60 and not any(w in cand.lower() for w in ("the ", "is ", "are ", "a ", "an ")):
+            if cand and len(cand) <= 80:
                 return cand
-    # Last short line that isn't reasoning boilerplate.
-    lines = [l.strip() for l in t.splitlines() if l.strip()]
+
+    # 4. Last short non-reasoning line.
     for line in reversed(lines):
         low = line.lower()
-        if len(line) <= 80 and not low.startswith(("we are", "let me", "i recall", "here's", "here,", "wait", "maybe", "perhaps", "it might", "let's", "first", "step")):
+        if len(line) <= 100 and not low.startswith(("we are", "let me", "i recall", "here's", "here,", "wait", "maybe", "perhaps", "it might", "let's", "first", "step", "the answer", "i think", "we need", "consider", "recall", "note that", "let us")):
             return line
     return t
 
