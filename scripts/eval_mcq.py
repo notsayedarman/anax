@@ -24,7 +24,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_LLAMA = os.path.join(ROOT, "tools/llama.cpp/build/bin/llama-cli")
-LETTERS = "ABCD"
+LETTERS = "ABCDE"
 RANDOM_BASELINE = {
     "hellaswag": 0.25,
     "mmlu": 0.25,
@@ -34,7 +34,7 @@ RANDOM_BASELINE = {
     "svamp": None,
     "gsm8k": None,
 }
-LETTER_GRAMMAR = 'root ::= "A" | "B" | "C" | "D"'
+LETTER_GRAMMAR = 'root ::= "A" | "B" | "C" | "D" | "E"'
 PAIR_GRAMMAR = 'root ::= "A" | "B"'
 
 
@@ -132,21 +132,56 @@ def load_items(benchmark, n):
             prompt = ex["question"] + "\nSolve step by step. End with '#### <number>'."
             items.append({"id": str(i), "prompt": prompt, "gold": ex["answer"].split("####")[-1].strip(), "kind": "gen", "max_new": 256})
         return items
+    if benchmark == "hle":
+        from datasets import DownloadConfig
+        dl = DownloadConfig(token=os.environ.get("HF_TOKEN", ""))
+        ds = load_dataset("cais/hle", split="test", download_config=dl)
+        ds = ds.remove_columns(["image", "image_preview", "rationale_image"])
+        items = []
+        for i, ex in enumerate(ds.select(range(min(n, len(ds))))):
+            atype = ex["answer_type"]
+            q = ex["question"]
+            gold = ex["answer"].strip()
+            if atype == "multipleChoice":
+                # Parse "Answer Choices:\nA. ...\nB. ..." tail from the question.
+                head, sep, choices_tail = q.rpartition("\nAnswer Choices:")
+                stem = head.strip() if sep else q
+                choice_lines = [l.strip() for l in choices_tail.splitlines() if l.strip()]
+                choices = []
+                gold_index = None
+                for l in choice_lines:
+                    m = re.match(r"^([A-E])\.\s*(.+)$", l)
+                    if m:
+                        choices.append(m.group(2))
+                        if m.group(1) == gold:
+                            gold_index = len(choices) - 1
+                if not choices or gold_index is None:
+                    # Fallback: treat as generative exact match.
+                    items.append({"id": ex["id"], "prompt": q, "gold": gold, "kind": "gen-hle", "max_new": 256})
+                    continue
+                prompt = stem
+                items.append({"id": ex["id"], "stem": prompt, "choices": choices, "gold_index": gold_index, "gold": LETTERS[gold_index], "instruction": "Answer with one letter.", "grammar": LETTER_GRAMMAR, "max_new": 8})
+            else:
+                # exactMatch: generative short answer.
+                items.append({"id": ex["id"], "prompt": q, "gold": gold, "kind": "gen-hle", "max_new": 256})
+        return items
     raise SystemExit(f"unknown benchmark {benchmark}")
 
 
-def run_api(base, model, key, prompt, max_new=8):
+def run_api(base, model, key, prompt, max_new=8, system=None):
     """One chat completion against an OpenAI-compatible endpoint.
 
     The key is passed to curl on stdin, never in argv or on disk.
     """
+    if system is None:
+        system = "You answer multiple-choice questions. Reason if you must, then end with exactly one line: ANSWER: <letter>."
     body = json.dumps(
         {
             "model": model,
             "messages": [
                 {
                     "role": "system",
-                    "content": "You answer multiple-choice questions. Reason if you must, then end with exactly one line: ANSWER: <letter>.",
+                    "content": system,
                 },
                 {"role": "user", "content": prompt},
             ],
@@ -174,8 +209,12 @@ def run_api(base, model, key, prompt, max_new=8):
     if "error" in reply:
         return json.dumps(reply["error"]), elapsed_ms
     choices = reply.get("choices") or []
-    content = (choices[0].get("message", {}).get("content") or "") if choices else ""
-    return content, elapsed_ms
+    msg = (choices[0].get("message", {}) or {}) if choices else {}
+    content = msg.get("content") or ""
+    reasoning = msg.get("reasoning_content") or ""
+    # Thinking models (Nemotron) emit the answer in reasoning_content, not content.
+    text = content if content.strip() else reasoning
+    return text, elapsed_ms
 
 
 def run_item(llama, model, prompt, max_new=8, grammar=None):
@@ -212,6 +251,20 @@ def extract_number(text):
     return found[0].replace(",", "") if found else None
 
 
+def normalize_hle(text):
+    """Normalize for HLE exact match: lowercase, collapse whitespace."""
+    if text is None:
+        return ""
+    t = text.strip().lower()
+    t = re.sub(r"\s+", " ", t)
+    return t
+
+
+def extract_hle(text):
+    """Full response text for exact match; gold is checked as a substring."""
+    return text.strip()
+
+
 def extract_bool(text):
     tail = text.split("Answer with True or False.")[-1]
     found = re.findall(r"\b(True|False)\b", tail)
@@ -242,12 +295,19 @@ def main():
             raise SystemExit("--model is required without --api-base")
         model = args.model if os.path.isabs(args.model) else os.path.join(ROOT, args.model)
 
-    def call(prompt, max_new=8, grammar=None):
+    def call(prompt, max_new=8, grammar=None, exact_match=False):
         if args.api_base:
-            # No GBNF on an OpenAI endpoint: ask for one explicit final line
-            # and give the model room to reason first.
-            guided = prompt + "\nEnd with the line `ANSWER: <letter>` and nothing after it."
-            return run_api(args.api_base, api_model, api_key, guided, max(1024, max_new))
+            # No GBNF on an OpenAI endpoint: give the model room to reason first,
+            # then ask for one explicit final line.
+            if exact_match:
+                # Open-ended expert question (HLE exact-match): neutral framing,
+                # no MCQ letter-forcing, just ask for the short answer directly.
+                guided = prompt + "\nOutput only the final short answer, nothing else."
+                hle_system = "You answer questions directly and concisely. Output only the final answer, nothing else."
+                return run_api(args.api_base, api_model, api_key, guided, max(1024, max_new), system=hle_system)
+            else:
+                guided = prompt + "\nEnd with the line `ANSWER: <letter>` and nothing after it."
+                return run_api(args.api_base, api_model, api_key, guided, max(1024, max_new))
         return run_item(args.llama, args.model if os.path.isabs(args.model) else model, prompt, max_new, grammar)
     items = load_items(args.benchmark, args.n)
     budgets = sorted({item.get("max_new", 8) for item in items})
@@ -298,16 +358,21 @@ def main():
                     averaged.append(sum(hits) / len(hits))
                 continue
 
-            raw, elapsed_ms = call(item["prompt"], item.get("max_new", 8), item.get("grammar"))
+            raw, elapsed_ms = call(item["prompt"], item.get("max_new", 8), item.get("grammar"), exact_match=(item.get("kind") == "gen-hle"))
             if item.get("kind") == "bool":
                 pred = extract_bool(raw)
             elif item.get("kind") == "gen":
                 pred = extract_number(raw)
+            elif item.get("kind") == "gen-hle":
+                pred = extract_hle(raw)
+                gold_n = normalize_hle(item["gold"])
+                pred_n = normalize_hle(pred)
+                ok = pred_n == gold_n or (gold_n and gold_n in pred_n)
             elif args.api_base:
                 pred = extract_answer(raw)
             else:
                 pred = extract_letter(raw)
-            ok = pred == item["gold"]
+            ok = pred == item["gold"] if item.get("kind") != "gen-hle" else ok
             correct += ok
             row = {"k": k, "id": item["id"], "order": 0, "gold": item["gold"], "pred": pred, "correct": ok, "elapsed_ms": elapsed_ms, "raw_tail": raw[-300:]}
             f.write(json.dumps(row) + "\n")
