@@ -23,11 +23,13 @@
     <p class="kicker">08 · Benchmark scores</p>
     <h2>Breadth, speed, and a perfect 300.</h2>
     <div class="rows">
-      <div class="row"><div><div class="name">ARC-Challenge</div><div class="sub">340 / 500 · chance 0.25 · twice, identical</div></div><div class="track"><div class="fill f-arc"></div></div><div class="val">0.68</div></div>
+      <div class="row"><div><div class="name">ARC-Challenge · local</div><div class="sub">340 / 500 · chance 0.25 · twice, identical</div></div><div class="track"><div class="fill f-arc"></div></div><div class="val">0.68</div></div>
+      <div class="row"><div><div class="name">ARC-Challenge · NIM</div><div class="sub">nemotron-3.5-lightning-30b-a3b · 19 / 20</div></div><div class="track"><div class="fill f-arc-nim"></div></div><div class="val">0.95</div></div>
+      <div class="row"><div><div class="name">MMLU · NIM</div><div class="sub">nemotron-3.5-lightning-30b-a3b · 13 / 20</div></div><div class="track"><div class="fill f-mmlu-nim"></div></div><div class="val">0.65</div></div>
       <div class="row"><div><div class="name">SVAMP word problems</div><div class="sub">33 / 40 · 0-shot probe, 3 runs identical</div></div><div class="track"><div class="fill f-svamp"></div></div><div class="val">0.825</div></div>
       <div class="row"><div><div class="name">Arithmetic battery, via the Mind Image</div><div class="sub">ints, negatives, decimals · 300 queries</div></div><div class="track"><div class="fill f-arith"></div></div><div class="val">300/300</div></div>
     </div>
-    <div class="strip"><span>CPU 4 threads: <strong>pp512 66.3 t/s</strong> · <strong>tg128 19.3 t/s</strong></span><span>GPU tg128 <span class="slow">10.2 t/s — slower</span></span></div>
+    <div class="strip"><span>CPU 4 threads: <strong>pp512 66.3 t/s</strong> · <strong>tg128 19.3 t/s</strong></span><span>GPU tg128 <span class="slow">10.2 t/s — slower</span></span><span>NIM: <strong>nemotron-3.5-lightning-30b-a3b</strong> thinking · network round-trip per turn</span></div>
     <p class="note">Generator organ only — thinking, not memory. Source: BENCHMARKS.md.</p>
   </div>
   <script>
@@ -36,10 +38,12 @@
     tl.fromTo("#root h2", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: .8, ease: "power3.out" }, .2);
     tl.fromTo("#root .row", { opacity: 0, x: -26 }, { opacity: 1, x: 0, duration: .6, stagger: 1.3, ease: "power3.out" }, 1.0);
     tl.fromTo("#root .f-arc", { scaleX: 0 }, { scaleX: .68, duration: 1.1, ease: "power3.out" }, 1.6);
-    tl.fromTo("#root .f-svamp", { scaleX: 0 }, { scaleX: .825, duration: 1.1, ease: "power3.out" }, 2.9);
-    tl.fromTo("#root .f-arith", { scaleX: 0 }, { scaleX: 1, duration: 1.1, ease: "power3.out" }, 4.2);
-    tl.fromTo("#root .strip", { opacity: 0 }, { opacity: 1, duration: .6 }, 5.9);
-    tl.fromTo("#root .note", { opacity: 0 }, { opacity: 1, duration: .6 }, 6.0);
+    tl.fromTo("#root .f-arc-nim", { scaleX: 0 }, { scaleX: .95, duration: 1.1, ease: "power3.out" }, 2.2);
+    tl.fromTo("#root .f-mmlu-nim", { scaleX: 0 }, { scaleX: .65, duration: 1.1, ease: "power3.out" }, 2.8);
+    tl.fromTo("#root .f-svamp", { scaleX: 0 }, { scaleX: .825, duration: 1.1, ease: "power3.out" }, 3.4);
+    tl.fromTo("#root .f-arith", { scaleX: 0 }, { scaleX: 1, duration: 1.1, ease: "power3.out" }, 4.0);
+    tl.fromTo("#root .strip", { opacity: 0 }, { opacity: 1, duration: .6 }, 6.0);
+    tl.fromTo("#root .note", { opacity: 0 }, { opacity: 1, duration: .6 }, 6.1);
     window.__timelines["benchmarks"] = tl;
   </script>
 </template>
