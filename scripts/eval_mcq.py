@@ -343,7 +343,7 @@ def _is_clean_answer(s: str) -> bool:
         return False
     # Reject lines with multiple spaces unless they're math expressions
     # (math can have spaces, e.g. "$1 + 3x + 6x^2$").
-    if low.count(" ") > 1 and "$" not in low and "\\(" not in low and "\\)" not in low:
+    if low.count(" ") >= 1 and "$" not in low and "\\(" not in low and "\\)" not in low:
         return False
     return True
 
@@ -373,8 +373,12 @@ def extract_hle(text):
             if line and len(line) <= 40 and _is_clean_answer(line):
                 return line
 
+    # 2. Last inline LaTeX or $math$ expression in the last 5 lines.
+    #    Only consider math near the end of the text; fragments in the
+    #    middle of reasoning are not answers.
     math_candidates = []
-    for m in re.finditer(r"\\\((.+?)\\\)|\$(.+?)\$", t):
+    tail_lines = "\n".join(lines[-5:])
+    for m in re.finditer(r"\\\((.+?)\\\)|\$(.+?)\$", tail_lines):
         cand = (m.group(1) or m.group(2) or "").strip()
         if cand and len(cand) <= 80 and _is_clean_answer(cand):
             math_candidates.append(cand)
