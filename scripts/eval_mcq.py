@@ -228,49 +228,69 @@ def run_item(llama, model, prompt, max_new=8, grammar=None):
     return out.stdout + out.stderr, elapsed_ms
 
 
-def extract_letter(text):
+def extract_letter(text, valid_count=5):
     """Auto-detect the model's multiple-choice answer letter.
 
     Priority order:
     1. Explicit "ANSWER: <letter>" or "Answer: <letter>" line.
     2. Phrase patterns like "the answer is <letter>", "option <letter>",
        "choice <letter>", "correct answer is <letter>".
-    3. Last standalone letter in the full text (thinking models dump
-       reasoning before the answer; the last letter is most likely the
-       committed choice, not an option mentioned mid-reasoning).
+    3. Last valid standalone letter in the tail (committed answer is
+       usually near the end; avoids picking up letters from sign-off or
+       trailing text).
+    4. Last valid standalone letter in the full text (fallback).
 
-    Returns None if no letter can be confidently extracted (flagged for
-    Judge arbitration).
+    Letters outside the valid option range (A..valid_count-1) are rejected.
+    Returns None if no valid letter can be confidently extracted (flagged
+    for Judge arbitration).
     """
     if text is None:
         return None
     t = text.strip()
+    valid = set(LETTERS[:valid_count])
 
     # 1. Explicit answer line.
     explicit = re.findall(r"(?:ANSWER|Answer):\s*([A-E])\b", t, flags=re.IGNORECASE)
     if explicit:
-        return explicit[-1].upper()
+        letter = explicit[-1].upper()
+        if letter in valid:
+            return letter
 
     # 2. Phrase patterns: "the answer is X", "option X", "choice X", etc.
     phrase = re.findall(
         r"(?:the answer is|answer is|option|choice|correct answer is|"
-        r"select|pick|go with)\s*([A-E])\b",
+        r"therefore|thus|so|select|pick|go with|final answer)\s*([A-E])\b",
         t, flags=re.IGNORECASE)
     if phrase:
-        return phrase[-1].upper()
+        letter = phrase[-1].upper()
+        if letter in valid:
+            return letter
 
-    # 3. Last standalone letter in full text.
+    # 3. Last valid standalone letter in the tail (last ~300 chars).
+    tail = t[-300:] if len(t) > 300 else t
+    found = re.findall(r"\b([A-E])\b", tail)
+    for letter in reversed(found):
+        letter = letter.upper()
+        if letter in valid:
+            return letter
+
+    # 4. Last valid standalone letter in full text (fallback).
     found = re.findall(r"\b([A-E])\b", t)
-    return found[-1].upper() if found else None
+    for letter in reversed(found):
+        letter = letter.upper()
+        if letter in valid:
+            return letter
+
+    return None
 
 
-def extract_answer(text):
+def extract_answer(text, valid_count=5):
     """API MC replies: auto-detect the answer letter from content + reasoning.
 
     Same auto-detection logic as extract_letter; shared so both local and
     API paths behave identically.
     """
-    return extract_letter(text)
+    return extract_letter(text, valid_count=valid_count)
 
 
 def extract_number(text):
@@ -293,8 +313,9 @@ def extract_hle(text):
 
     Thinking models emit chain-of-thought before the answer. Try, in order:
     1. An explicit short final line (after "Answer:" / "Result:" / "=").
-    2. The last short non-reasoning line (<= 80 chars, no sentence starters).
-    3. Full text fallback (substring match).
+    2. A math expression from the tail (LaTeX inline, or "= X" at end of line).
+    3. The last short non-reasoning line (<= 80 chars, no sentence starters).
+    4. Full text fallback (substring match).
     """
     if text is None:
         return ""
@@ -306,6 +327,27 @@ def extract_hle(text):
             line = t[idx + len(marker):].strip().splitlines()[0].strip()
             if line:
                 return line
+    # Math expression from the tail: inline LaTeX or "= X" at end of line.
+    tail_lines = t.splitlines()[-5:]
+    for line in reversed(tail_lines):
+        line = line.strip()
+        if not line:
+            continue
+        low = line.lower()
+        if low.startswith(("we are", "let me", "i recall", "here's", "here,", "wait", "maybe", "perhaps", "it might", "let's", "first", "step")):
+            continue
+        # Inline math: \( ... \) or $ ... $
+        m = re.findall(r"\\\((.+?)\\\)|\$(.+?)\$", line)
+        if m:
+            cand = m[0][0] or m[0][1]
+            if len(cand) <= 60:
+                return cand.strip()
+        # "= X" or ": X" at end of line.
+        m = re.findall(r"[=:]\s*([^:=\s][^:=]{0,60}?)\s*$", line)
+        if m:
+            cand = m[-1].strip()
+            if len(cand) <= 60 and not any(w in cand.lower() for w in ("the ", "is ", "are ", "a ", "an ")):
+                return cand
     # Last short line that isn't reasoning boilerplate.
     lines = [l.strip() for l in t.splitlines() if l.strip()]
     for line in reversed(lines):
@@ -414,12 +456,12 @@ def main():
                     rotated = item["choices"][order:] + item["choices"][:order]
                     prompt = render_choice_prompt(item["stem"], rotated, item["instruction"])
                     raw, elapsed_ms = call(prompt, 8, item.get("grammar"))
-                    position = extract_letter(raw)
+                    position = extract_letter(raw, valid_count=count)
                     # Auto-detect uncertainty: if the model says it can't
                     # answer, flag for Judge arbitration instead of forcing
                     # a letter guess that will likely be wrong.
                     mc_uncertain = admits_uncertainty(raw)
-                    predicted = None if position is None or LETTERS.index(position) >= count else (LETTERS.index(position) + order) % count
+                    predicted = None if position is None else (LETTERS.index(position) + order) % count
                     ok = predicted is not None and predicted == item["gold_index"]
                     if mc_uncertain:
                         ok = False  # uncertain answers are not counted correct
