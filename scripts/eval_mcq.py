@@ -212,10 +212,10 @@ def run_api(base, model, key, prompt, max_new=8, system=None):
     msg = (choices[0].get("message", {}) or {}) if choices else {}
     content = msg.get("content") or ""
     reasoning = msg.get("reasoning_content") or ""
-    # Thinking models (Nemotron) may emit the answer in reasoning_content, not
-    # content. Search both so extraction never misses the answer.
-    text = (content + "\n" + reasoning).strip()
-    return text, elapsed_ms
+    # Use content as the final answer; reasoning is the chain-of-thought trace.
+    # Never dump the full reasoning trace into pred. If content is empty,
+    # callers extract a short candidate from reasoning separately.
+    return content, reasoning, elapsed_ms
 
 
 def run_item(llama, model, prompt, max_new=8, grammar=None):
@@ -226,6 +226,22 @@ def run_item(llama, model, prompt, max_new=8, grammar=None):
     out = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     elapsed_ms = round((time.monotonic() - t0) * 1000)
     return out.stdout + out.stderr, elapsed_ms
+
+
+def clean_pred(text: str) -> str:
+    """Strip thinking traces from a prediction string.
+
+    Removes closed <think>...</think> blocks and truncates at an
+    unclosed <think> tag. Returns only the final answer portion.
+    """
+    if text is None:
+        return ""
+    # Remove closed <think>...</think> blocks (including multiline)
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL | re.IGNORECASE)
+    # If truncated before </think>, drop everything from <think> onward
+    if "<think>" in text.lower():
+        text = re.split(r"<think>", text, flags=re.IGNORECASE)[0]
+    return text.strip()
 
 
 def extract_letter(text, valid_count=5):
@@ -422,19 +438,20 @@ def main():
         model = args.model if os.path.isabs(args.model) else os.path.join(ROOT, args.model)
 
     def call(prompt, max_new=8, grammar=None, exact_match=False):
+        # Returns (content, reasoning, elapsed_ms).
+        #   content  = message.content (final answer, may be empty for thinking models)
+        #   reasoning = message.reasoning_content (chain-of-thought trace)
+        # Local path: content = full llama output, reasoning = "".
         if args.api_base:
-            # No GBNF on an OpenAI endpoint: give the model room to reason first,
-            # then ask for one explicit final line.
             if exact_match:
-                # Open-ended expert question (HLE exact-match): neutral framing,
-                # no MCQ letter-forcing, just ask for the short answer directly.
                 guided = prompt + "\nOutput only the final short answer, nothing else."
                 hle_system = "You answer questions directly and concisely. Output only the final answer, nothing else."
                 return run_api(args.api_base, api_model, api_key, guided, max(1024, max_new), system=hle_system)
             else:
                 guided = prompt + "\nEnd with the line `ANSWER: <letter>` and nothing after it."
                 return run_api(args.api_base, api_model, api_key, guided, max(1024, max_new))
-        return run_item(args.llama, args.model if os.path.isabs(args.model) else model, prompt, max_new, grammar)
+        raw, elapsed_ms = run_item(args.llama, args.model if os.path.isabs(args.model) else model, prompt, max_new, grammar)
+        return raw, "", elapsed_ms
     items = load_items(args.benchmark, args.n)
     budgets = sorted({item.get("max_new", 8) for item in items})
     out_dir = os.path.join(ROOT, "reports", f"eval-{args.benchmark}-{datetime.datetime.now():%Y%m%d-%H%M%S}")
@@ -471,7 +488,11 @@ def main():
                 for order in orders:
                     rotated = item["choices"][order:] + item["choices"][:order]
                     prompt = render_choice_prompt(item["stem"], rotated, item["instruction"])
-                    raw, elapsed_ms = call(prompt, 8, item.get("grammar"))
+                    content, reasoning, elapsed_ms = call(prompt, 8, item.get("grammar"))
+                    # content is the final answer; reasoning is the CoT trace.
+                    # Thinking models may put the answer in reasoning, not content.
+                    raw = content.strip() if content.strip() else reasoning
+                    raw = clean_pred(raw)
                     position = extract_letter(raw, valid_count=count)
                     # Auto-detect uncertainty: if the model says it can't
                     # answer, flag for Judge arbitration instead of forcing
@@ -495,13 +516,17 @@ def main():
                     averaged.append(sum(hits) / len(hits))
                 continue
 
-            raw, elapsed_ms = call(item["prompt"], item.get("max_new", 8), item.get("grammar"), exact_match=(item.get("kind") == "gen-hle"))
+            content, reasoning, elapsed_ms = call(item["prompt"], item.get("max_new", 8), item.get("grammar"), exact_match=(item.get("kind") == "gen-hle"))
             if item.get("kind") == "bool":
-                pred = extract_bool(raw)
+                pred = extract_bool(content)
             elif item.get("kind") == "gen":
-                pred = extract_number(raw)
+                pred = extract_number(content)
             elif item.get("kind") == "gen-hle":
-                pred = extract_hle(raw) or ""
+                # Try content (final answer) first; fall back to reasoning (CoT)
+                # if the model put the answer only in its thinking trace.
+                pred = extract_hle(content) or ""
+                if not pred:
+                    pred = extract_hle(reasoning) or ""
                 gold_n = normalize_hle(item["gold"])
                 pred_n = normalize_hle(pred)
                 ok = pred_n == gold_n or (gold_n and gold_n in pred_n)
@@ -510,12 +535,12 @@ def main():
                     ok = False  # flagged for Judge arbitration, not counted correct
                     judge_review_count += 1
             elif args.api_base:
-                pred = extract_answer(raw) or ""
+                pred = extract_answer(content) or ""
             else:
-                pred = extract_letter(raw)
+                pred = extract_letter(content)
             ok = pred == item["gold"] if item.get("kind") != "gen-hle" else ok
             correct += ok
-            row = {"k": k, "id": item["id"], "order": 0, "gold": item["gold"], "pred": pred, "correct": ok, "judge_review": bool(judge_review), "elapsed_ms": elapsed_ms, "raw_tail": raw[-300:]}
+            row = {"k": k, "id": item["id"], "order": 0, "gold": item["gold"], "pred": pred, "correct": ok, "judge_review": bool(judge_review), "elapsed_ms": elapsed_ms, "raw_tail": content[-300:]}
             f.write(json.dumps(row) + "\n")
             f.flush()
             print(f"[{k + 1}/{len(items)}] gold={item['gold']} pred={pred} ok={ok} {elapsed_ms}ms", flush=True)
