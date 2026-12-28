@@ -23,7 +23,9 @@ On top of the map:
 ## How it is used
 
 - `anax map`: frontier exploration, goal navigation, matching-key door opening, box
-  toggling, ball relocation, mission-target pickup, matching-memory tasks.
+  toggling, ball relocation, mission-target pickup, matching-memory tasks. Per episode it
+  logs stage milestones (`found_key`, `opened_door`, `picked_target`) and aggregate rates;
+  `--rollouts 0` disables the Monte Carlo idle fallback (heuristic-only arm).
 - `anax map-image save|load|resume` and `anax runtime map-image`: the map persists as a
   Belief facet and resumes in a fresh process.
 - `anax discover --descriptor memory|memory5|memory-all|memory-occ`: descriptor ablation
@@ -54,6 +56,9 @@ descriptor in 1 of 3 environments, so the 'no consistent gain' conclusion is rep
 
 ```bash
 anax map --env-id MiniGrid-LockedRoom-v0 --episodes 5 --show
+# ObstructedMaze stage rates, Monte Carlo on vs heuristic-only:
+anax map --env-id MiniGrid-ObstructedMaze-Full-v1 --seed 1 --episodes 30 --max-steps 5000
+anax map --env-id MiniGrid-ObstructedMaze-Full-v1 --seed 1 --episodes 30 --max-steps 5000 --rollouts 0
 anax map-image save --image /tmp/mind.mosaic --env-id MiniGrid-LockedRoom-v0
 anax map-image resume --image /tmp/mind.mosaic --env-id MiniGrid-LockedRoom-v0
 uv run --python 3.12 python scripts/spatial_memory_sweep.py MiniGrid-MemoryS13-v0

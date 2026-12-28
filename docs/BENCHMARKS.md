@@ -41,7 +41,7 @@ Not done, by principle:
 | 3 | WikiText-103 | measured probe | same run: test split, 20 of ~500 chunks, ctx 512 | same |
 | 4 | HellaSwag | probe, 3 runs | 0.50 (40 items, chance 0.25); runs identical | `reports/eval-hellaswag-*` |
 | 5 | PIQA | probe, 3 runs | 0.475 (19/40, chance 0.5 for two choices; an early note said 0.25) | `reports/eval-piqa-*` |
-| 6 | ARC-Challenge | probe, then 500-item head subset | 0.725 (29/40) probe; **0.68 at n=500** twice - with and without grammar-constrained decoding, identical (340/500, chance 0.25; 0.6925 excluding 9 malformed numeric answer keys) | `reports/eval-arc-20261223-151411`, `reports/eval-arc-20261223-182205` |
+| 6 | ARC-Challenge | probe, then 500-item head subset | local granite-4.0-h-1b: **0.725 (29/40) probe; 0.68 at n=500** twice - with and without grammar-constrained decoding, identical (340/500, chance 0.25; 0.6925 excluding 9 malformed numeric answer keys). **NIM override `nemotron-3.5-lightning-30b-a3b`: 0.95 (19/20 at n=20) via `reports/eval-arc-20261228-124725`.** | `reports/eval-arc-20261223-151411`, `reports/eval-arc-20261223-182205`, `reports/eval-arc-20261228-124725` |
 | 7 | GSM8K | probe, 3 runs | 0.65 (13/20) | `reports/eval-gsm8k-*` |
 | 8 | MMLU | probe, then 500-item head subset | **0.526 (263/500)** twice - with and without grammar-constrained decoding; the n=40 probe was 0.40. Predictions skew to "C" | `reports/eval-mmlu-20261222-162534`, `reports/eval-mmlu-20261223-185737` |
 | 9 | BIG-Bench Hard | probe, 1 of 27 subtasks | 0.55 (22/40, `boolean_expressions`, chance 0.5) | `reports/eval-bbh-*` |
@@ -199,7 +199,21 @@ experiment drivers now prefer the release binary. Inference is unchanged: llama.
 already a release build, and 4 threads remains optimal (6 and 8 threads were slower:
 tg128 18.4 and 14.6 t/s versus 19.0).
 
-## Not measured
+## NIM override results (external endpoint, not local)
+
+These rows run through `anax setup api` against `http://127.0.0.1:37892/v1`
+with `nvidia/nemotron-3.5-lightning-30b-a3b` (thinking generator, returns
+`reasoning_content`). They measure the generator organ substrate on a larger
+model; they are not Anax memory-mechanism scores.
+
+| Benchmark | Result | Artifact |
+|---|---|---|
+| ARC-Challenge (n=20) | 0.95 (19/20, chance 0.25) | `reports/eval-arc-20261228-124725` |
+| MMLU (n=20) | 0.65 (13/20, chance 0.25) | `reports/eval-mmlu-20261228-125038` |
+
+All other benchmark rows on this page are measured on local
+granite-4.0-h-1b Q4_K_M unless a row says otherwise. NIM rows are one run,
+no seeds, not a final claim.
 
 Energy, batch and context scaling curves beyond the envelope runs, a quantisation matrix,
 deployment metrics, latency under load, a second machine, and any external reproduction.

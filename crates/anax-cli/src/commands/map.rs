@@ -34,6 +34,7 @@ pub(crate) fn map_cmd(args: &[String]) {
         std::process::exit(1)
     }));
     let mut policy = MapPolicy::new(size, trace, Rng::new(seed));
+    // `--rollouts 0` disables Monte Carlo: the heuristic-only arm.
     policy.rollouts = flag(args, "--rollouts")
         .and_then(|v| v.parse().ok())
         .unwrap_or(policy.rollouts);
@@ -43,9 +44,12 @@ pub(crate) fn map_cmd(args: &[String]) {
     policy.frontier_gain = args.iter().any(|a| a == "--frontier-gain");
     let outcome = agent_loop::run(&mut env, &mut policy, episodes, max_steps, seed);
     env.0.close().ok();
-    for (ep, (success, steps, known, seen)) in policy.log.iter().enumerate() {
+    for (ep, (success, steps, known, seen, found_key, opened_door, picked_target)) in
+        policy.log.iter().enumerate()
+    {
         println!(
-            "episode {ep}: success={success} steps={steps} known_cells={known} target_seen={seen}"
+            "episode {ep}: success={success} steps={steps} known_cells={known} target_seen={seen} \
+             found_key={found_key} opened_door={opened_door} picked_target={picked_target}"
         );
     }
     if show {
@@ -53,10 +57,20 @@ pub(crate) fn map_cmd(args: &[String]) {
     }
     let successes = outcome.iter().filter(|e| e.success).count();
     let total_steps: usize = outcome.iter().map(|e| e.steps).sum();
+    let recorded = policy.log.len().max(1);
+    let found_keys = policy.log.iter().filter(|e| e.4).count();
+    let opened_doors = policy.log.iter().filter(|e| e.5).count();
+    let picked_targets = policy.log.iter().filter(|e| e.6).count();
     println!(
-        "episodes={episodes} successes={successes} success_rate={:.3} mean_steps={:.1}",
+        "episodes={episodes} successes={successes} success_rate={:.3} mean_steps={:.1} \
+         found_key={found_keys} opened_door={opened_doors} picked_target={picked_targets} \
+         found_key_rate={:.3} opened_door_rate={:.3} picked_target_rate={:.3} mcts={}",
         successes as f32 / episodes as f32,
-        total_steps as f32 / episodes.max(1) as f32
+        total_steps as f32 / episodes.max(1) as f32,
+        found_keys as f32 / recorded as f32,
+        opened_doors as f32 / recorded as f32,
+        picked_targets as f32 / recorded as f32,
+        if policy.rollouts > 0 { "on" } else { "off" },
     );
 }
 
@@ -117,8 +131,14 @@ struct MapPolicy {
     pickup: Option<(u8, u8)>,
     saw_target: bool,
     steps: usize,
-    /// (success, steps, known cells, target seen) per finished episode.
-    log: Vec<(bool, usize, usize, bool)>,
+    // Stage milestones latched per episode (ObstructedMaze chain).
+    found_key: bool,
+    opened_door: bool,
+    picked_target: bool,
+    prev_locked_doors: Vec<(isize, isize)>,
+    /// (success, steps, known cells, target seen, key found, door opened,
+    /// target picked up) per finished episode.
+    log: Vec<(bool, usize, usize, bool, bool, bool, bool)>,
 }
 
 impl MapPolicy {
@@ -149,7 +169,25 @@ impl MapPolicy {
             pickup: None,
             saw_target: false,
             steps: 0,
+            found_key: false,
+            opened_door: false,
+            picked_target: false,
+            prev_locked_doors: Vec::new(),
             log: Vec::new(),
+        }
+    }
+
+    /// Latch stage milestones from the current map + carried object. Called
+    /// from `act` and from `record` on the terminal frame: a correct pickup
+    /// ends the episode, so no later `act` would ever latch `picked_target`.
+    fn latch_stages(&mut self, carried: Option<(u8, u8)>) {
+        self.found_key |= stage_has_any_key(&self.mem);
+        if stage_door_left_locked(&self.mem, &self.prev_locked_doors) {
+            self.opened_door = true;
+        }
+        self.prev_locked_doors = stage_locked_doors(&self.mem);
+        if stage_target_picked_up(self.pickup, carried) {
+            self.picked_target = true;
         }
     }
 }
@@ -178,6 +216,10 @@ impl anax_core::agent_loop::Policy<MiniGridEnv> for MapPolicy {
         self.pickup = None;
         self.saw_target = false;
         self.steps = 0;
+        self.found_key = false;
+        self.opened_door = false;
+        self.picked_target = false;
+        self.prev_locked_doors.clear();
     }
 
     fn act(&mut self, obs: &anax_env::Observation, _env: &MiniGridEnv) -> u8 {
@@ -206,6 +248,9 @@ impl anax_core::agent_loop::Policy<MiniGridEnv> for MapPolicy {
             Some((OBJ_KEY, c)) => Some(c),
             _ => None,
         };
+        // Stage milestones; locked-door snapshot must precede the refresh
+        // inside, because `observe` overwrites cell state in place.
+        self.latch_stages(carried);
         if self.matching && self.reference.is_none() {
             let mut best: Option<(u8, u8, (isize, isize), isize)> = None;
             for x in 0..self.mem.width() as isize {
@@ -440,8 +485,8 @@ impl anax_core::agent_loop::Policy<MiniGridEnv> for MapPolicy {
             }
         }
         // Stuck with nothing new learned: let the Monte Carlo approximation
-        // choose instead of a random action.
-        if self.idle > 20 {
+        // choose instead of a random action. `--rollouts 0` turns it off.
+        if stage_mcts_active(self.rollouts, self.idle) {
             self.idle = 0;
             if let Some(a) = self.mem.mcts_action(
                 &|_, _, c| is_target(c),
@@ -498,8 +543,16 @@ impl anax_core::agent_loop::Policy<MiniGridEnv> for MapPolicy {
             // The terminal frame is part of the episode: remember it too.
             self.mem
                 .observe(obs.direction, obs.pos, &obs.image, 7, 7, 3);
-            self.log
-                .push((reward > 0.0, self.steps, self.mem.known(), self.saw_target));
+            self.latch_stages(carried_from_view(&obs.image, 7, 7, 3));
+            self.log.push((
+                reward > 0.0,
+                self.steps,
+                self.mem.known(),
+                self.saw_target,
+                self.found_key,
+                self.opened_door,
+                self.picked_target,
+            ));
         }
     }
 }
@@ -538,6 +591,52 @@ fn explore(
         },
         None => rng.below(7) as u8,
     }
+}
+
+/// Stage milestone: any key cell remembered in the map.
+fn stage_has_any_key(mem: &anax_env::spatial::SpatialMemory) -> bool {
+    use anax_env::spatial::OBJ_KEY;
+    mem.nearest_where(&|c| c.obj == OBJ_KEY).is_some()
+}
+
+/// Every locked-door cell (state 2) currently remembered.
+fn stage_locked_doors(mem: &anax_env::spatial::SpatialMemory) -> Vec<(isize, isize)> {
+    use anax_env::spatial::OBJ_DOOR;
+    let mut cells = Vec::new();
+    for x in 0..mem.width() as isize {
+        for y in 0..mem.height() as isize {
+            if mem
+                .cell(x, y)
+                .is_some_and(|c| c.obj == OBJ_DOOR && c.state == 2)
+            {
+                cells.push((x, y));
+            }
+        }
+    }
+    cells
+}
+
+/// Stage milestone: a previously locked door no longer has state 2.
+fn stage_door_left_locked(
+    mem: &anax_env::spatial::SpatialMemory,
+    prev_locked: &[(isize, isize)],
+) -> bool {
+    use anax_env::spatial::OBJ_DOOR;
+    prev_locked.iter().any(|&(x, y)| {
+        mem.cell(x, y)
+            .is_some_and(|c| c.obj == OBJ_DOOR && c.state != 2)
+    })
+}
+
+/// Stage milestone: the carried object is exactly the mission target.
+fn stage_target_picked_up(pickup: Option<(u8, u8)>, carried: Option<(u8, u8)>) -> bool {
+    pickup.is_some() && pickup == carried
+}
+
+/// Monte Carlo gate: `--rollouts 0` is the heuristic-only arm. Without the
+/// rollouts check, `mcts_action` would still run one rollout per action.
+fn stage_mcts_active(rollouts: usize, idle: usize) -> bool {
+    rollouts > 0 && idle > 20
 }
 
 /// The object the agent carries, read from its own cell in the view. Empty and
@@ -973,7 +1072,7 @@ pub(crate) fn map_image_cmd(args: &[String]) {
 mod tests {
     use super::*;
     use anax_env::Rng;
-    use anax_env::spatial::{OBJ_DOOR, OBJ_EMPTY, OBJ_GOAL, OBJ_KEY, SpatialMemory};
+    use anax_env::spatial::{OBJ_BALL, OBJ_DOOR, OBJ_EMPTY, OBJ_GOAL, OBJ_KEY, SpatialMemory};
 
     /// A 7x7 view with every cell visible and empty.
     fn open_view() -> Vec<u8> {
@@ -1071,5 +1170,69 @@ mod tests {
         assert!(signature.contains("known_cells="));
         let reloaded = SpatialMemory::decode(&mem.encode()).unwrap();
         assert_eq!(map_signature(&reloaded), signature);
+    }
+
+    #[test]
+    fn stage_has_any_key_sees_remembered_key_only() {
+        let mut mem = SpatialMemory::new(16, 16);
+        let mut view = open_view();
+        put(&mut view, 4, 4, OBJ_KEY, 1, 0);
+        mem.observe(0, (5, 5), &view, 7, 7, 3);
+        assert!(stage_has_any_key(&mem));
+        assert!(!stage_has_any_key(&observed()));
+    }
+
+    #[test]
+    fn stage_locked_door_transition_detects_unlock() {
+        let mut mem = SpatialMemory::new(16, 16);
+        let mut locked = open_view();
+        put(&mut locked, 2, 2, OBJ_DOOR, 1, 2);
+        mem.observe(0, (5, 5), &locked, 7, 7, 3);
+        let prev = stage_locked_doors(&mem);
+        assert_eq!(prev.len(), 1);
+        assert!(!stage_door_left_locked(&mem, &prev));
+
+        let mut open = open_view();
+        put(&mut open, 2, 2, OBJ_DOOR, 1, 1);
+        mem.observe(0, (5, 5), &open, 7, 7, 3);
+        assert!(stage_door_left_locked(&mem, &prev));
+        assert!(stage_locked_doors(&mem).is_empty());
+    }
+
+    #[test]
+    fn stage_target_picked_up_requires_exact_carried_match() {
+        // ObstructedMaze mission: "pick up the blue ball" -> (OBJ_BALL, 2).
+        assert!(stage_target_picked_up(
+            Some((OBJ_BALL, 2)),
+            Some((OBJ_BALL, 2))
+        ));
+        assert!(!stage_target_picked_up(
+            Some((OBJ_BALL, 2)),
+            Some((OBJ_KEY, 2))
+        ));
+        assert!(!stage_target_picked_up(
+            Some((OBJ_BALL, 2)),
+            Some((OBJ_BALL, 0))
+        ));
+        assert!(!stage_target_picked_up(Some((OBJ_BALL, 2)), None));
+        assert!(!stage_target_picked_up(None, Some((OBJ_BALL, 2))));
+    }
+
+    #[test]
+    fn stage_latch_records_pickup_from_terminal_frame() {
+        // Correct pickup ends the episode: `record` sees the carried target
+        // before any further `act`, so latching must happen there too.
+        let mut policy = MapPolicy::new(16, false, Rng::new(1));
+        policy.pickup = Some((OBJ_BALL, 2));
+        policy.latch_stages(Some((OBJ_BALL, 2)));
+        assert!(policy.picked_target);
+        assert!(!policy.found_key);
+    }
+
+    #[test]
+    fn stage_zero_rollouts_disables_monte_carlo_gate() {
+        assert!(!stage_mcts_active(0, 100));
+        assert!(!stage_mcts_active(60, 20));
+        assert!(stage_mcts_active(60, 21));
     }
 }

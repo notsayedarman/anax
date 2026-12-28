@@ -35,26 +35,53 @@ limited to the user-configured endpoint and must be recorded per A13.
 
 | Role | Model | Size | License | Tier |
 |---|---|---|---|---|
-| Main generator | External OpenAI-compatible endpoint | 0 VRAM | user config | remote |
+| Main generator | External OpenAI-compatible endpoint (NIM override) | 0 VRAM | user config | remote |
+| Thinking generator (NIM) | `nvidia/nemotron-3.5-lightning-30b-a3b` | remote | user config | remote on demand |
 | Local generator / demo | `ibm-granite/granite-4.0-h-1b` Q4_K_M GGUF | 901 MB | Apache-2.0 | hot in demo |
 | Decision / router | `Qwen/Qwen3-0.6B` Q8_0 GGUF | 639 MB | Apache-2.0 | mid |
 | Embedding, hot | `TwinSunsLLC/multilingual-e5-small-gguf` | ~120 MB | MIT | hot |
-| Embedding, quality | `Qwen/Qwen3-Embedding-0.6B` Q8_0 GGUF | 639 MB | Apache-2.0 | cold |
+| Embedding (NIM override) | `nvidia/nemotron-3.5-embed-1b` | remote | user config | remote on demand |
 | Classification | Frozen multilingual embedding + kNN prototypes | 0 extra | n/a | hot |
 | Verifier / reranker | `ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF` | 639 MB | Apache-2.0 | mid |
+| Reranker (NIM override) | `nvidia/nemotron-3.5-rerank-1b` | remote | user config | remote on demand |
 | Vision understanding | `ggml-org/SmolVLM-256M-Instruct-GGUF` Q8 + mmproj | 175 + 104 MB | Apache-2.0 | mid |
-| Vision sense | SigLIP2-base, GGUF preferred, ONNX fallback | TBD | Apache-2.0 | hot |
+| Vision (NIM override) | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | remote | user config | remote on demand |
 | Hearing gate | `handy-computer/silero-vad-v6.2-gguf` | 1.2 MB | MIT | hot |
-| Hearing sense | `handy-computer/whisper-small-gguf` | TBD | Apache-2.0 | mid |
-| Speech out | `ggml-org/Kokoro-82M-GGUF` | ~86 MB q8 | Apache-2.0 | hot |
-| Multilingual TTS | Piper voices GGUF | 10-32 MB per voice | per voice, verified upstream | cold |
+| Hearing ASR | `handy-computer/whisper-small-gguf` | TBD | Apache-2.0 | mid |
+| Hearing ASR (NIM override) | `nvidia/nemotron-asr-streaming` | remote | user config | remote on demand |
+| Speech out | `neuphonic/neutts-mini-1` GGUF | 80 MB | NeuTTS Open License 1.1 | hot |
+| Speech out (superseded) | `ggml-org/Kokoro-82M-GGUF` | ~86 MB q8 | Apache-2.0 | retired |
+| Multilingual TTS | `neuphonic/neutts-nano-*` GGUF | 0.2B | NeuTTS Open License 1.1 | cold |
+| Emotional TTS | `neuphonic/neutts-2e-*` GGUF | 0.2B | Apache-2.0 | cold |
 | ASR challenger | `handy-computer/Qwen3-ASR-0.6B-gguf` Q4_K_M | 590 MB | Apache-2.0 | cold |
 | Vision JEPA | `jepacpp/lejepa-vits16-pretrain-in1k-GGUF` f16 | 44 MB | Apache-2.0 | hot |
 | Video JEPA | `jepacpp/vjepa2_1-vitb-384-GGUF` q8_0 | 119 MB | MIT | mid |
 | Audio / speech / text JEPA | `ltuncay/Audio-JEPA-base`, `labhamlet/speech-jepa-base-asr-960h`, `athenista/slm-tavenel-jepa-124m` | 342 / 359 / 496 MB | MIT / BSD-3 / MIT | cold experiment |
 
+NeuTTS caveat: Mini 1 is gated on Hugging Face (accept terms, HF token), licensed under
+NeuTTS Open License 1.1 (not MIT/Apache), AVX2 required on x86, 30 s cap per call.
+Voice encoder is Apache-2.0 (Qwen3-TTS). Commercial use limits apply for organizations
+with $1M+ yearly revenue. Kokoro-82M remains on disk but is retired as the default mouth
+organ: 47 ms vs 2,752 ms first speech, 0.095 vs 1.081 real-time factor, 206 MB vs 673 MB
+peak memory, plus streaming and word timings.
+
 Piper caveat: GGUF mirrors carry mixed upstream voice licenses (LocalAI repo untagged, cstr
 CC-BY-4.0). Adopt a voice only after its upstream license is verified permissive.
+
+## D27 - Hybrid organ stack (2026-12-28)
+
+- Local by default: Silero VAD, Whisper, SmolVLM, JEPA, e5-small, Qwen3-Reranker, RuleRouter,
+  Deliberation + Judge, Mind Image, NeuTTS Mini 1. Fits under 2 GiB VRAM budget with
+  evict-between-steps. No egress, no API key, no network latency.
+- NIM override per organ via `anax setup api`: nemotron-3.5-lightning-30b-a3b (thinking
+  generator), nemotron-asr-streaming (ASR), nemotron-3-nano-omni-30b-a3b-reasoning (vision),
+  nemotron-3.5-embed-1b (embedding), nemotron-3.5-rerank-1b (reranker). Removes local VRAM
+  pressure but adds network round-trip and per-token cost. Egress logged per A13.
+- Mouth per case: NeuTTS Mini 1 (default, streaming, neutral), NeuTTS-2E (emotion), NeuTTS
+  Nano (multilingual), NeuTTS Air (quality).
+- Chain: VAD → Whisper → e5 search → RuleRouter → miss → generator → Judge → NeuTTS speaks.
+- Generator must be a thinking/reasoning model (returns `reasoning_content`), not raw
+  next-token. Judge ladder verifies before mouth speaks.
 
 ## D5 - Creative organ: draw, do not generate (M0)
 

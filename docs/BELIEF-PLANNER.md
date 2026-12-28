@@ -16,7 +16,10 @@ ObstructedMaze?
 - **Stage 2 (flat Monte Carlo): shipped.** `SpatialMemory::mcts_action`: optimistic
   determinization, random rollouts, score = target progress plus newly revealed cells.
   It is **not** UCB tree search: no tree, no per-action refinement. It fires only after 20
-  idle steps, with defaults of 60 rollouts and depth 20.
+  idle steps, with defaults of 60 rollouts and depth 20. `--rollouts 0` now disables the
+  fallback entirely (heuristic-only arm); `anax map` logs per-episode stage rates
+  (`found_key`, `opened_door`, `picked_target`) for both arms. The numbers below are
+  historical binaries from 2026-12-18/19 — rerun both arms for a current comparison.
 - Measured: **0.422 / 0.422 / 0.722** on 2Dlhb / 1Q / Full versus **0.367 / 0.422 / 0.678**
   for the default policy. A tuning sweep (60/120 rollouts, depth 20/30) found no setting
   without a regression, so the defaults stay.
