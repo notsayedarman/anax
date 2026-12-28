@@ -410,7 +410,12 @@ def extract_pred(kind, content, reasoning, valid_count=5):
     # 1. Tagged answer — the clean separation mechanism.
     tagged = extract_response_tags(content) or extract_response_tags(reasoning)
     if tagged:
-        return tagged
+        if kind == "mc":
+            tag_letter = extract_letter(tagged, valid_count=valid_count)
+            if tag_letter:
+                return tag_letter
+        else:
+            return tagged
 
     # 2. Type-specific extraction.
     if kind == "mc":
