@@ -388,11 +388,23 @@ def extract_hle(text):
             if cand and len(cand) <= 60 and _is_clean_answer(cand):
                 return cand
 
-    # 4. Last short clean line (<= 30 chars, no sentence structure).
+    # 4. Last short clean line: <= 10 chars, no spaces, no sentence
+    #    punctuation. Only pure tokens (numbers, single letters, short
+    #    words, chess moves). Longer or spaced answers must come from
+    #    steps 1-3 (markers, math delimiters, = X pattern).
     for line in reversed(lines):
-        if len(line) > 30:
+        if len(line) > 10:
             continue
-        if _is_clean_answer(line):
+        if " " in line:
+            continue
+        if re.search(r"[.!?,:;]", line):
+            continue
+        low = line.lower()
+        if low in ("true", "false"):
+            return line
+        if "#" in line:
+            return line
+        if re.match(r"^[a-z0-9#+\-]+$", low):
             return line
     return ""
 
