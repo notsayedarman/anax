@@ -16,6 +16,8 @@
 [![Status: research prototype](https://img.shields.io/badge/status-research%20prototype-8A3B32)](docs/STATUS.md)
 [![Docs](https://img.shields.io/badge/docs-docs%2Findex.md-D4CEC0)](docs/index.md)
 [![Release](https://img.shields.io/badge/release-anax--v0.3.0-191813)](https://github.com/notsayedarman/anax/releases)
+[![DOI: 10.5281/zenodo.25706486](https://zenodo.org/badge/DOI/10.5281/zenodo.25706485.svg)](https://doi.org/10.5281/zenodo.25706486)
+[![DOI: 10.5281/zenodo.25706616](https://zenodo.org/badge/DOI/10.5281/zenodo.25706615.svg)](https://doi.org/10.5281/zenodo.25706616)
 [![CI: tests + clippy](https://img.shields.io/badge/CI-tests%20%2B%20clippy-56534A)](.github/workflows/ci.yml)
 [![Clippy: clean](https://img.shields.io/badge/clippy-clean-2D5A4C)](CONTRIBUTING.md)
 [![Tests: cargo test](https://img.shields.io/badge/tests-cargo%20test-56534A)](CONTRIBUTING.md)
@@ -172,7 +174,7 @@ Full diagram and crate responsibilities: [`docs/ARCHITECTURE.md`](docs/ARCHITECT
 ### Installation
 
 ```bash
-# Released binary (private repository: needs access)
+# Released binary (public repository)
 gh release download anax-v0.3.0 --pattern anax --dir ~/.local/bin && chmod +x ~/.local/bin/anax
 
 # Or build and install from source (no sudo)
@@ -230,8 +232,9 @@ in [`docs/PORTABILITY.md`](docs/PORTABILITY.md).
 
 | | |
 |---|---|
-| Development status | Research prototype, active private development |
+| Development status | Research prototype, active development |
 | Version | 0.3.0 ([`CHANGELOG.md`](CHANGELOG.md), tag `anax-v0.3.0`) |
+| Papers | [Same Bytes, Twice the Answers](https://doi.org/10.5281/zenodo.25706486) · [The Mind in a File](https://doi.org/10.5281/zenodo.25706616) (Zenodo preprints) |
 | Evidence | [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md), [`docs/STATUS.md`](docs/STATUS.md) |
 | Known limitations | [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md) |
 | Roadmap | [`ROADMAP.md`](ROADMAP.md) |
@@ -263,7 +266,9 @@ report a vulnerability in a public issue: [`SECURITY.md`](SECURITY.md).
 Anax stands on [llama.cpp/ggml](https://github.com/ggml-org/llama.cpp) for inference,
 [MiniGrid](https://github.com/Farama-Foundation/Minigrid) for the environment, and the Rust
 crates listed in [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md). Prior art and the research
-lineage are cited in [`paper/PAPER.md`](paper/PAPER.md).
+lineage are cited in the companion preprints:
+[Same Bytes, Twice the Answers](https://doi.org/10.5281/zenodo.25706486) and
+[The Mind in a File](https://doi.org/10.5281/zenodo.25706616).
 
 ### Developer and AI disclosure
 
