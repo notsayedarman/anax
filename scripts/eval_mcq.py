@@ -290,6 +290,60 @@ def normalize_hle(text):
     return t
 
 
+def _is_clean_answer(s: str) -> bool:
+    """True if s looks like a short answer, not a reasoning fragment.
+
+    Rejects anything with sentence structure, conjunctions, question words,
+    or trailing sentence punctuation. Accepts numbers, symbols, single
+    tokens, short math expressions, and short proper nouns.
+    """
+    if not s:
+        return False
+    low = s.strip().lower()
+    if not low:
+        return False
+    if "?" in low:
+        return False
+    if re.search(r"[.!?]\s", low):
+        return False
+    if low.endswith("."):
+        return False
+    sentence_words = (
+        " the ", " is ", " are ", " was ", " were ", " be ", " been ",
+        " and ", " or ", " but ", " however ", " therefore ", " thus ",
+        " what ", " where ", " when ", " how ", " why ", " because ",
+        " since ", " although ", " maybe ", " perhaps ", " seems ",
+        " appears ", " suggests ", " indicates ", " implies ", " means ",
+        " i think ", " i believe ", " i guess ", " probably ", " likely ",
+        " possibly ", " let me ", " we are ", " here is ", " there is ",
+        " this is ", " that is ", " it is ", " answer ", " result ",
+        " conclusion ", " step ", " first ", " second ", " next ",
+        " finally ", " in conclusion ", " to summarize ", " note that ",
+        " so ", " then ", " also ", " however ", " meanwhile ",
+        " instead ", " actually ", " basically ", " simply ", " just ",
+        " really ", " quite ", " very ",
+    )
+    if any(w in low for w in sentence_words):
+        return False
+    # Reject lines starting with a common sentence-starting word.
+    first_word = low.split()[0] if low.split() else ""
+    sentence_starters = {
+        "the", "this", "that", "it", "we", "let", "so", "but", "and", "or",
+        "if", "then", "over", "under", "by", "with", "from", "in", "at", "on",
+        "for", "as", "of", "to", "a", "an", "here", "there", "when", "where",
+        "what", "why", "how", "which", "who", "note", "consider", "recall",
+        "see", "look", "observe", "theorem", "lemma", "proof", "definition",
+        "proposition", "corollary", "since", "although", "however", "thus",
+        "therefore", "hence", "meanwhile", "instead", "actually", "basically",
+        "simply", "just", "really", "quite", "very", "probably", "likely",
+        "possibly", "maybe", "perhaps", "seems", "appears", "suggests",
+        "indicates", "implies", "means", "think", "believe", "guess",
+    }
+    if first_word in sentence_starters:
+        return False
+    return True
+
+
 def extract_hle(text):
     """Pull a short candidate answer from long reasoning text.
 
@@ -297,7 +351,7 @@ def extract_hle(text):
     1. Explicit answer markers ("Answer:", "Result:", "Therefore:", etc.)
     2. Last inline LaTeX or $math$ expression in the text.
     3. Pattern "= X" or ": X" in the last 10 lines.
-    4. Last short clean answer line (<= 50 chars, no sentence structure).
+    4. Last short clean answer line (<= 30 chars, no sentence structure).
     5. Return "" — never dump full reasoning as pred.
     """
     if text is None:
@@ -312,13 +366,13 @@ def extract_hle(text):
         idx = t.lower().rfind(marker)
         if idx != -1:
             line = t[idx + len(marker):].strip().splitlines()[0].strip()
-            if line and len(line) <= 120:
+            if line and len(line) <= 40 and _is_clean_answer(line):
                 return line
 
     math_candidates = []
     for m in re.finditer(r"\\\((.+?)\\\)|\$(.+?)\$", t):
         cand = (m.group(1) or m.group(2) or "").strip()
-        if cand and len(cand) <= 80:
+        if cand and len(cand) <= 80 and _is_clean_answer(cand):
             math_candidates.append(cand)
     if math_candidates:
         return math_candidates[-1]
@@ -331,20 +385,15 @@ def extract_hle(text):
         m = re.findall(r"[=:]\s*([^:=\s][^:=]{0,80}?)\s*$", line)
         if m:
             cand = m[-1].strip()
-            if cand and len(cand) <= 80:
+            if cand and len(cand) <= 60 and _is_clean_answer(cand):
                 return cand
 
+    # 4. Last short clean line (<= 30 chars, no sentence structure).
     for line in reversed(lines):
-        low = line.lower()
-        if len(line) > 50:
+        if len(line) > 30:
             continue
-        if re.search(r"[.!?]\s", low):
-            continue
-        if any(w in low for w in (" but ", " and ", " or ", " however ", " therefore ", " what ", " where ", " when ", " how ", " why ", " because ", " since ", " though ", " although ", " versus ", " vs ")):
-            continue
-        if any(low.startswith(w) for w in ("we are", "let me", "i recall", "here's", "here,", "wait", "maybe", "perhaps", "it might", "let's", "first", "step", "the answer", "i think", "we need", "consider", "recall", "note that", "let us", "so", "but", "and", "or", "if", "then", "this", "that", "it is", "there is", "there are", "a ", "an ", "the ")):
-            continue
-        return line
+        if _is_clean_answer(line):
+            return line
     return ""
 
 
