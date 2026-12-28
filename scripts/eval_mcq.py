@@ -522,11 +522,17 @@ def main():
             elif item.get("kind") == "gen":
                 pred = extract_number(content)
             elif item.get("kind") == "gen-hle":
-                # Try content (final answer) first; fall back to reasoning (CoT)
-                # if the model put the answer only in its thinking trace.
-                pred = extract_hle(content) or ""
+                # content = final answer; reasoning = CoT trace.
+                # Try short confident extracts from both; fall back to full text.
+                cand_content = extract_hle(clean_pred(content))
+                cand_reasoning = extract_hle(clean_pred(reasoning))
+                pred = ""
+                for cand in (cand_content, cand_reasoning):
+                    if cand and len(cand) <= 120:
+                        pred = cand
+                        break
                 if not pred:
-                    pred = extract_hle(reasoning) or ""
+                    pred = content or reasoning
                 gold_n = normalize_hle(item["gold"])
                 pred_n = normalize_hle(pred)
                 ok = pred_n == gold_n or (gold_n and gold_n in pred_n)
