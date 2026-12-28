@@ -341,6 +341,10 @@ def _is_clean_answer(s: str) -> bool:
     }
     if first_word in sentence_starters:
         return False
+    # Reject lines with multiple spaces unless they're math expressions
+    # (math can have spaces, e.g. "$1 + 3x + 6x^2$").
+    if low.count(" ") > 1 and "$" not in low and "\\(" not in low and "\\)" not in low:
+        return False
     return True
 
 
@@ -426,6 +430,10 @@ def extract_pred(kind, content, reasoning, valid_count=5):
             tag_letter = extract_letter(tagged, valid_count=valid_count)
             if tag_letter:
                 return tag_letter
+        elif kind == "gen-hle":
+            tagged_clean = extract_hle(clean_pred(tagged))
+            if tagged_clean:
+                return tagged_clean
         else:
             return tagged
 
