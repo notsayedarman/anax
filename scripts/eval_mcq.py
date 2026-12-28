@@ -229,30 +229,48 @@ def run_item(llama, model, prompt, max_new=8, grammar=None):
 
 
 def extract_letter(text):
-    """Extract the model's multiple-choice answer letter.
+    """Auto-detect the model's multiple-choice answer letter.
 
-    Thinking models (Nemotron) dump long chain-of-thought before the letter,
-    so the *last* standalone letter in the full text is the answer, not the
-    first (which is usually option A mentioned in reasoning).
+    Priority order:
+    1. Explicit "ANSWER: <letter>" or "Answer: <letter>" line.
+    2. Phrase patterns like "the answer is <letter>", "option <letter>",
+       "choice <letter>", "correct answer is <letter>".
+    3. Last standalone letter in the full text (thinking models dump
+       reasoning before the answer; the last letter is most likely the
+       committed choice, not an option mentioned mid-reasoning).
+
+    Returns None if no letter can be confidently extracted (flagged for
+    Judge arbitration).
     """
     if text is None:
         return None
-    explicit = re.findall(r"ANSWER:\s*([A-E])", text)
+    t = text.strip()
+
+    # 1. Explicit answer line.
+    explicit = re.findall(r"(?:ANSWER|Answer):\s*([A-E])\b", t, flags=re.IGNORECASE)
     if explicit:
-        return explicit[-1]
-    found = re.findall(r"\b([A-E])\b", text)
-    return found[-1] if found else None
+        return explicit[-1].upper()
+
+    # 2. Phrase patterns: "the answer is X", "option X", "choice X", etc.
+    phrase = re.findall(
+        r"(?:the answer is|answer is|option|choice|correct answer is|"
+        r"select|pick|go with)\s*([A-E])\b",
+        t, flags=re.IGNORECASE)
+    if phrase:
+        return phrase[-1].upper()
+
+    # 3. Last standalone letter in full text.
+    found = re.findall(r"\b([A-E])\b", t)
+    return found[-1].upper() if found else None
 
 
 def extract_answer(text):
-    """API MC replies: take the explicit final ANSWER line, else last letter."""
-    if text is None:
-        return None
-    explicit = re.findall(r"ANSWER:\s*([A-E])", text)
-    if explicit:
-        return explicit[-1]
-    found = re.findall(r"\b([A-E])\b", text)
-    return found[-1] if found else None
+    """API MC replies: auto-detect the answer letter from content + reasoning.
+
+    Same auto-detection logic as extract_letter; shared so both local and
+    API paths behave identically.
+    """
+    return extract_letter(text)
 
 
 def extract_number(text):
@@ -397,9 +415,15 @@ def main():
                     prompt = render_choice_prompt(item["stem"], rotated, item["instruction"])
                     raw, elapsed_ms = call(prompt, 8, item.get("grammar"))
                     position = extract_letter(raw)
+                    # Auto-detect uncertainty: if the model says it can't
+                    # answer, flag for Judge arbitration instead of forcing
+                    # a letter guess that will likely be wrong.
+                    mc_uncertain = admits_uncertainty(raw)
                     predicted = None if position is None or LETTERS.index(position) >= count else (LETTERS.index(position) + order) % count
                     ok = predicted is not None and predicted == item["gold_index"]
-                    judge_review = predicted is None  # format failure → Judge arbitration
+                    if mc_uncertain:
+                        ok = False  # uncertain answers are not counted correct
+                    judge_review = predicted is None or mc_uncertain
                     if judge_review:
                         judge_review_count += 1
                     hits.append(ok)
