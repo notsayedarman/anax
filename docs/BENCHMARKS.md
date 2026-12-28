@@ -210,7 +210,9 @@ model; they are not Anax memory-mechanism scores.
 |---|---|---|
 | ARC-Challenge (n=20) | 0.95 (19/20, chance 0.25) | `reports/eval-arc-20261228-124725` |
 | MMLU (n=20) | 0.65 (13/20, chance 0.25) | `reports/eval-mmlu-20261228-125038` |
-| Humanity's Last Exam (n=100) | 0.23 (23/100) | `reports/eval-hle-20261228-134928` |
+| Humanity's Last Exam (n=100, raw) | 0.15 (15/100) | `reports/eval-hle-20261228-190236` |
+| Humanity's Last Exam (n=100, adjusted excl. judge_review) | 0.19 (15/79) | `reports/eval-hle-20261228-190236` |
+| HLE judge_review flagged (uncertain / no MC letter) | 21/100 | `reports/eval-hle-20261228-190236` |
 
 All other benchmark rows on this page are measured on local
 granite-4.0-h-1b Q4_K_M unless a row says otherwise. NIM rows are one run,
