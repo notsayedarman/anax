@@ -442,10 +442,11 @@ def extract_pred(kind, content, reasoning, valid_count=5):
             return tagged
 
     # 2. Type-specific extraction.
+    #    MC answers come from content (final answer) only — never from
+    #    reasoning (CoT), which contains chain-of-thought text with stray
+    #    letters that are not the answer.
     if kind == "mc":
         letter = extract_answer(content, valid_count=valid_count)
-        if letter is None:
-            letter = extract_answer(reasoning, valid_count=valid_count)
         return letter or ""
     if kind == "bool":
         b = extract_bool(content)
@@ -637,8 +638,9 @@ def main():
                     mc_uncertain = admits_uncertainty(content) or admits_uncertainty(reasoning)
                     predicted = None if pred == "" else (LETTERS.index(pred.upper()) + order) % count
                     ok = predicted is not None and predicted == item["gold_index"]
-                    if mc_uncertain:
-                        ok = False
+                    # mc_uncertain flags for judge_review arbitration but does
+                    # not override a correct letter match — an uncertain right
+                    # answer is still right.
                     judge_review = pred == "" or mc_uncertain
                     if judge_review:
                         judge_review_count += 1
