@@ -365,7 +365,7 @@ def extract_hle(text):
     1. Explicit answer markers ("Answer:", "Result:", "Therefore:", etc.)
     2. Last inline LaTeX or $math$ expression in the last 5 lines.
     3. Pattern "= X" or ": X" in the last 10 lines.
-    4. Last short clean token (<= 10 chars, no spaces).
+    4. Last short clean token (<= 4 chars, no spaces).
     5. Return "" — never dump full reasoning as pred.
     """
     if text is None:
@@ -380,7 +380,7 @@ def extract_hle(text):
         idx = t.lower().rfind(marker)
         if idx != -1:
             line = t[idx + len(marker):].strip().splitlines()[0].strip()
-            if line and len(line) <= 40 and _is_clean_answer(line):
+            if line and len(line) <= 4 and _is_clean_answer(line):
                 return line
 
     # 2. Last inline LaTeX or $math$ expression in the last 5 lines.
@@ -403,11 +403,11 @@ def extract_hle(text):
         m = re.findall(r"[=:]\s*([^:=\s][^:=]{0,80}?)\s*$", line)
         if m:
             cand = m[-1].strip()
-            if cand and len(cand) <= 60 and _is_clean_answer(cand):
+            if cand and len(cand) <= 4 and _is_clean_answer(cand):
                 return cand
 
-    # 4. Last short clean line: <= 4 chars, no spaces, no sentence
-    #    punctuation. Only pure tokens (numbers, single letters, short
+    # 4. Last short clean token: <= 4 chars, no spaces, no sentence
+    #    punctuation. Only pure tokens (numbers, single letters
     #    words, chess moves). Longer or spaced answers must come from
     #    steps 1-3 (markers, math delimiters, = X pattern).
     for line in reversed(lines):
