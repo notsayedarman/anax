@@ -308,6 +308,10 @@ def _is_clean_answer(s: str) -> bool:
         return False
     if low.endswith("."):
         return False
+    # Reject candidates starting with non-alphanumeric characters
+    # (e.g. "\"Determine", "(SL(2,R)", etc. are reasoning fragments)
+    if low and not low[0].isalnum() and low[0] not in ("-", "#"):
+        return False
     # Reject math fragments with parentheses not wrapped in math delimiters
     # (e.g. "SL(2,R)/SO(" is a fragment, not an answer; "$SL(2,R)/SO($)" is OK)
     if "(" in low or ")" in low:
