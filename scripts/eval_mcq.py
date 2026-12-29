@@ -308,6 +308,11 @@ def _is_clean_answer(s: str) -> bool:
         return False
     if low.endswith("."):
         return False
+    # Reject math fragments with parentheses not wrapped in math delimiters
+    # (e.g. "SL(2,R)/SO(" is a fragment, not an answer; "$SL(2,R)/SO($)" is OK)
+    if "(" in low or ")" in low:
+        if "$" not in low and "\\(" not in low and "\\)" not in low:
+            return False
     sentence_words = (
         " the ", " is ", " are ", " was ", " were ", " be ", " been ",
         " and ", " or ", " but ", " however ", " therefore ", " thus ",
