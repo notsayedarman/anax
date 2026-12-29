@@ -338,6 +338,7 @@ def _is_clean_answer(s: str) -> bool:
         "simply", "just", "really", "quite", "very", "probably", "likely",
         "possibly", "maybe", "perhaps", "seems", "appears", "suggests",
         "indicates", "implies", "means", "think", "believe", "guess",
+        "answer", "result",
     }
     if first_word in sentence_starters:
         return False
