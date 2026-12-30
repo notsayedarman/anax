@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Anax — Memory-Centric AI Runtime (slideshow)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0c10; }
+  body { display: flex; place-items: center; }
+  hyperframes-player { width: 100vw; height: 100vh; display: block; }
+</style>
+</head>
+<body>
+<hyperframes-slideshow>
+  <hyperframes-player src="composition.html"></hyperframes-player>
+</hyperframes-slideshow>
+<!-- The <hyperframes-slideshow> and <hyperframes-player> custom elements are
+     provided by the HyperFrames player bundle served by `npx hyperframes present`.
+     Import that bundle here once the hyperframes CLI is installed, e.g.:
+     <script type="module" src="/hyperframes/player.js"></script>
+     Run: npx hyperframes present presentation/anax-slideshow
+     Then open the printed URL. Click Present (or press P) for the audience tab. -->
+</body>
+</html>
