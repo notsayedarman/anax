@@ -100,12 +100,11 @@ recorded source-removal demo at 1:55.
 
 ### Live slideshow (deck)
 
-A click-through deck of the codebase lives at
-[`presentation/anax-slideshow/index.html`](presentation/anax-slideshow/index.html),
-with the raw composition in
-[`presentation/anax-slideshow/composition.html`](presentation/anax-slideshow/composition.html).
-It is a HyperFrames slideshow (15 scenes, static JSON island) — a live deck, not an MP4.
-Serve and present it:
+[![Anax codebase slideshow deck](branding/mark-512.png)](presentation/anax-slideshow/index.html)
+
+15-slide HyperFrames deck ([`presentation/anax-slideshow/index.html`](presentation/anax-slideshow/index.html),
+composition in [`presentation/anax-slideshow/composition.html`](presentation/anax-slideshow/composition.html)):
+a live, click-through deck of the codebase — not an MP4. Serve and present it:
 
 ```bash
 npx hyperframes present presentation/anax-slideshow
