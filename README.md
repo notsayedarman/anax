@@ -16,8 +16,8 @@
 [![Status: research prototype](https://img.shields.io/badge/status-research%20prototype-8A3B32)](docs/STATUS.md)
 [![Docs](https://img.shields.io/badge/docs-docs%2Findex.md-D4CEC0)](docs/index.md)
 [![Release](https://img.shields.io/badge/release-anax--v0.3.0-191813)](https://github.com/notsayedarman/anax/releases)
-[![DOI: 10.5281/zenodo.25706486](https://zenodo.org/badge/DOI/10.5281/zenodo.25706485.svg)](https://doi.org/10.5281/zenodo.25706486)
-[![DOI: 10.5281/zenodo.25706616](https://zenodo.org/badge/DOI/10.5281/zenodo.25706615.svg)](https://doi.org/10.5281/zenodo.25706616)
+[![DOI: 10.5281/zenodo.25706486](https://zenodo.org/badge/DOI/10.5281/zenodo.25706486.svg)](https://doi.org/10.5281/zenodo.25706486)
+[![DOI: 10.5281/zenodo.25706616](https://zenodo.org/badge/DOI/10.5281/zenodo.25706616.svg)](https://doi.org/10.5281/zenodo.25706616)
 [![CI: tests + clippy](https://img.shields.io/badge/CI-tests%20%2B%20clippy-56534A)](.github/workflows/ci.yml)
 [![Clippy: clean](https://img.shields.io/badge/clippy-clean-2D5A4C)](CONTRIBUTING.md)
 [![Tests: cargo test](https://img.shields.io/badge/tests-cargo%20test-56534A)](CONTRIBUTING.md)
@@ -33,16 +33,15 @@
 Anax is a single-user AI runtime for Linux whose primary learned artifact is **memory, not
 weights**. It keeps verified, executable methods in a versioned **Mind Image** (`mind.anax`),
 routes work to them, and hosts small local models as organs around that memory. It ships as
-one CLI binary with a TUI, an interactive shell and a local engine daemon.
+one CLI binary with a TUI, an interactive shell, and a local engine daemon.
 
 ## What problem does it solve?
 
-Most systems concentrate capability in model parameters and treat memory as temporary
-context. That is expensive to update, opaque to inspect, and lost at restart. Anax makes the
-durable artifact an inspectable image: methods are induced from examples, checked on
-held-out rows, and either adopted with a ledger entry or quarantined with a reason. With the
-source data deleted, the image still answers. It also gives a place for identity,
-provenance and policy that a chat context cannot hold.
+Most systems concentrate capability in model parameters and treat memory as temporary context
+— expensive to update, opaque to inspect, lost at restart. Anax makes the durable artifact an
+inspectable image: methods are induced from examples, checked on held-out rows, and either
+adopted with a ledger entry or quarantined with a reason. With the source data deleted, the
+image still answers.
 
 ## Who is it for?
 
@@ -53,7 +52,7 @@ provenance and policy that a chat context cannot hold.
 ## What makes it different?
 
 - **Memory as the architecture.** The primary artifact is a signed, branchable image with a
-  hash-chained ledger - not a context window or an adapter.
+  hash-chained ledger — not a context window or an adapter.
 - **Verified methods, not raw chunks.** Adoption requires a held-out pass; failures are
   quarantined and recorded.
 - **One identity across branches.** Memory branches are states, never second selves.
@@ -98,7 +97,20 @@ sources in [`presentation/video/`](presentation/video/)): equal-bytes result at 
 benchmark scores at 1:25, bottlenecks at 1:35, live stage-logging demo at 1:45,
 recorded source-removal demo at 1:55.
 
-### Interfaces
+### Live slideshow deck
+
+[![Anax codebase slideshow deck](branding/mark-512.png)](presentation/anax-slideshow/index.html)
+
+15-slide HyperFrames deck ([`presentation/anax-slideshow/index.html`](presentation/anax-slideshow/index.html),
+composition in [`presentation/anax-slideshow/composition.html`](presentation/anax-slideshow/composition.html)):
+a live, click-through deck of the codebase — not an MP4. Serve and present it:
+
+```bash
+npx hyperframes present presentation/anax-slideshow
+# open the printed URL, then click Present or press P
+```
+
+## Interfaces
 
 ```console
 $ anax --help                     the command tree
@@ -124,7 +136,7 @@ $ anax completions bash           completion script
 | Host a KV context | `anax runtime kv open models/model.gguf` | real allocation accounting |
 | Visualize methods | `anax draw --image mind.anax --out drawing.svg` | an SVG sheet |
 
-### Architecture
+## Architecture
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="branding/architecture-dark.png" />
@@ -232,8 +244,8 @@ anax measure -- cargo test
 ### Supported platforms
 
 Linux is supported and tested. The CLI also compiles for Windows and macOS, and the engine
-for ARM64. The daemon uses a Unix socket on Unix systems and a TCP loopback fallback elsewhere. The full matrix, adapters and evidence are
-in [`docs/PORTABILITY.md`](docs/PORTABILITY.md).
+for ARM64. The daemon uses a Unix socket on Unix systems and a TCP loopback fallback
+elsewhere. The full matrix, adapters and evidence are in [`docs/PORTABILITY.md`](docs/PORTABILITY.md).
 
 ---
 
@@ -254,8 +266,8 @@ in [`docs/PORTABILITY.md`](docs/PORTABILITY.md).
 
 ### Roadmap
 
-Short version: extend equal-bytes evidence beyond in-language families, add a text
-chunk baseline, unify branch identity across Mind Image and KV state, and reach external
+Short version: extend equal-bytes evidence beyond in-language families, add a text chunk
+baseline, unify branch identity across Mind Image and KV state, and reach external
 reproduction. Details and status: [`ROADMAP.md`](ROADMAP.md).
 
 ### Known limitations
@@ -281,11 +293,11 @@ lineage are cited in the companion preprints:
 
 ### Developer and AI disclosure
 
-Directed and designed by **Sayed Arman** (independent researcher,
-`notsayedarman`). Implementation is substantially AI-assisted: coding and research agents
-wrote much of the code, tests and documentation under that direction. The ideas, problem
-framing, requirements and evaluation standards are the developer's; see
-[`branding/BRAND.md`](branding/BRAND.md) and [`MAINTAINERS.md`](MAINTAINERS.md).
+Directed and designed by **Sayed Arman** (independent researcher, `notsayedarman`).
+Implementation is substantially AI-assisted: coding and research agents wrote much of the
+code, tests and documentation under that direction. The ideas, problem framing, requirements
+and evaluation standards are the developer's; see [`branding/BRAND.md`](branding/BRAND.md)
+and [`MAINTAINERS.md`](MAINTAINERS.md).
 
 ### License
 
