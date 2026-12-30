@@ -98,6 +98,20 @@ sources in [`presentation/video/`](presentation/video/)): equal-bytes result at 
 benchmark scores at 1:25, bottlenecks at 1:35, live stage-logging demo at 1:45,
 recorded source-removal demo at 1:55.
 
+### Live slideshow (deck)
+
+A click-through deck of the codebase lives at
+[`presentation/anax-slideshow/index.html`](presentation/anax-slideshow/index.html),
+with the raw composition in
+[`presentation/anax-slideshow/composition.html`](presentation/anax-slideshow/composition.html).
+It is a HyperFrames slideshow (15 scenes, static JSON island) — a live deck, not an MP4.
+Serve and present it:
+
+```bash
+npx hyperframes present presentation/anax-slideshow
+# open the printed URL, then click Present or press P
+```
+
 ### Interfaces
 
 ```console
