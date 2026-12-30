@@ -90,6 +90,13 @@ impl Json {
             _ => None,
         }
     }
+
+    pub fn as_object(&self) -> Option<&BTreeMap<String, Json>> {
+        match self {
+            Json::Obj(map) => Some(map),
+            _ => None,
+        }
+    }
 }
 
 struct Parser<'a> {

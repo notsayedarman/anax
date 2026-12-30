@@ -211,6 +211,26 @@ impl DiscoveryRun {
         }
     }
 
+    /// Intrinsic-reward observation (idea #10, environment as teacher):
+    /// returns the scored hit plus the blended reward
+    /// `reward + k * (uncertainty reduction from this observation)`.
+    /// Exploring to shrink world-model uncertainty is rewarded directly;
+    /// callers learning from reward (Q-learning, policy gradient) can use
+    /// the blended value. The model itself stores only the extrinsic part.
+    pub fn observe_curious(
+        &mut self,
+        state: u64,
+        action: u8,
+        next: u64,
+        reward: f32,
+        k: f32,
+    ) -> (Option<bool>, f32) {
+        let before = self.model.uncertainty(state, action);
+        let hit = self.observe(state, action, next, reward);
+        let after = self.model.uncertainty(state, action);
+        (hit, reward + k * (before - after).max(0.0))
+    }
+
     /// (prior visits capped at 4, accuracy, n) per bucket: learning vs experience.
     pub fn bucket_accuracy(&self) -> Vec<(u8, f32, u64)> {
         self.buckets
@@ -268,6 +288,21 @@ mod tests {
         assert_eq!(m.uncertainty(7, 7), 1.0);
         assert_eq!(m.predict(7, 7).next_state, None);
         assert!(!m.known(7, 7));
+    }
+
+    #[test]
+    fn curious_observation_rewards_uncertainty_reduction() {
+        let mut run = DiscoveryRun::new(7);
+        // First visit: uncertainty 1.0 -> 0.0, bonus = k * 1.0.
+        let (hit, blended) = run.observe_curious(10, 1, 20, 0.5, 2.0);
+        assert_eq!(hit, None);
+        assert!((blended - 2.5).abs() < 1e-6, "got {blended}");
+        // Repeat deterministic transition: no uncertainty left to remove.
+        let (hit, blended) = run.observe_curious(10, 1, 20, 0.5, 2.0);
+        assert_eq!(hit, Some(true));
+        assert!((blended - 0.5).abs() < 1e-6, "got {blended}");
+        // Extrinsic reward stored in the model stays unblended.
+        assert_eq!(run.model.predict(10, 1).expected_reward, 0.5);
     }
 
     #[test]

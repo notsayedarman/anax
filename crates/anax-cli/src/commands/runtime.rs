@@ -49,6 +49,22 @@ pub fn post(engine: &EngineConfig, path: &str, body: Json) -> Result<()> {
     Ok(())
 }
 
+/// Multi-daemon debate (idea #16): ask every socket via /api/ask and
+/// majority-vote the answers; unreachable daemons abstain.
+pub fn debate(sockets: &[std::path::PathBuf], inputs: &[f64]) -> Result<()> {
+    let outcome = engine::debate::debate_over_sockets(sockets, inputs);
+    let votes: Vec<String> = outcome
+        .votes
+        .iter()
+        .map(|v| v.map(|x| x.to_string()).unwrap_or_else(|| "abstain".into()))
+        .collect();
+    match outcome.winner {
+        Some((value, n)) => println!("winner {value} ({n} votes) from [{}]", votes.join(", ")),
+        None => println!("no majority from [{}]", votes.join(", ")),
+    }
+    Ok(())
+}
+
 pub fn branch(
     engine: &EngineConfig,
     op: &str,

@@ -9,6 +9,7 @@ mod complete;
 mod config;
 mod doctor;
 mod engine;
+mod mcp;
 mod platform;
 mod procstat;
 
@@ -70,6 +71,11 @@ struct EngineFlags {
     /// VRAM kept free for activations.
     #[arg(long)]
     reserve_mib: Option<u32>,
+    /// TCP listen address for cross-machine sync (e.g. "127.0.0.1:0").
+    /// When set, the daemon also binds a TCP listener serving the same
+    /// line protocol as the Unix socket (idea #20).
+    #[arg(long)]
+    tcp_listen: Option<String>,
     /// Start the engine first if it is not running (runtime commands).
     #[arg(long)]
     start: bool,
@@ -308,6 +314,14 @@ enum RuntimeCmd {
         #[command(subcommand)]
         cmd: KvCmd,
     },
+    /// Fast-forward sync from a peer daemon (distributed Mind Image).
+    Sync {
+        /// Peer daemon socket path (omit when --tcp is given).
+        socket: Option<String>,
+        /// Peer TCP loopback endpoint (host:port) instead of a socket.
+        #[arg(long)]
+        tcp: Option<String>,
+    },
     /// Save, load or resume the spatial map in an image.
     MapImage {
         /// save | load | resume
@@ -360,6 +374,14 @@ enum RuntimeMethodCmd {
     },
     /// Answer a numeric query from verified methods.
     Ask {
+        /// Comma-separated numbers, e.g. 3,9
+        inputs: String,
+    },
+    /// Multi-daemon debate: ask every --socket daemon and majority-vote.
+    Debate {
+        /// Daemon socket paths (repeatable). Default: the configured engine socket.
+        #[arg(long = "socket")]
+        sockets: Vec<std::path::PathBuf>,
         /// Comma-separated numbers, e.g. 3,9
         inputs: String,
     },
@@ -549,6 +571,7 @@ fn engine_flags(flags: &EngineFlags) -> anyhow::Result<engine::state::EngineConf
         flags.socket.clone(),
         flags.vram_mib,
         flags.reserve_mib,
+        flags.tcp_listen.clone(),
     )
 }
 
@@ -979,6 +1002,21 @@ fn runtime_cmd(flags: &EngineFlags, cmd: RuntimeCmd) -> anyhow::Result<()> {
                     )]),
                 )
             }
+            RuntimeMethodCmd::Debate { sockets, inputs } => {
+                let values: Result<Vec<f64>, _> = inputs
+                    .split(',')
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| s.trim().parse::<f64>())
+                    .collect();
+                let values = values
+                    .map_err(|_| anyhow::anyhow!("inputs must be comma-separated numbers"))?;
+                let sockets = if sockets.is_empty() {
+                    vec![engine.socket.clone()]
+                } else {
+                    sockets
+                };
+                commands::runtime::debate(&sockets, &values)
+            }
             RuntimeMethodCmd::ApplyText { input } => commands::runtime::post(
                 &engine,
                 "/api/apply-text",
@@ -1064,6 +1102,16 @@ fn runtime_cmd(flags: &EngineFlags, cmd: RuntimeCmd) -> anyhow::Result<()> {
             max_steps,
         } => commands::runtime::map_image(&engine, &op, image, compartment, max_steps),
         RuntimeCmd::Kv { cmd } => kv_cmd(&engine, cmd),
+        RuntimeCmd::Sync { socket, tcp } => {
+            let body = match (tcp, socket) {
+                (Some(addr), _) => j_obj(vec![("tcp", Json::Str(addr))]),
+                (None, Some(path)) => j_obj(vec![("socket", Json::Str(path))]),
+                (None, None) => {
+                    anyhow::bail!("sync needs a peer socket path or --tcp host:port")
+                }
+            };
+            commands::runtime::post(&engine, "/api/sync/pull", body)
+        }
     }
 }
 

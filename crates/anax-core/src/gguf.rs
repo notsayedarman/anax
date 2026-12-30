@@ -203,6 +203,142 @@ pub fn f16_to_f32(bits: u16) -> f32 {
     f32::from_bits(out)
 }
 
+/// Little-endian integer assembly in the induced language (idea #19
+/// bootstrap): inputs are the bytes b0..b(n-1), result is
+/// `b0 + 256*b1 + 256^2*b2 + ...`, exact for values < 2^53 (f64 mantissa).
+/// Mirrors `Cursor::u32`/`u64` field reads in `Gguf::parse`.
+fn le_pack(arity: usize) -> crate::assimilate::Expr {
+    use crate::assimilate::Expr;
+    let mut acc = Expr::Var(arity - 1);
+    for i in (0..arity - 1).rev() {
+        acc = Expr::Add(
+            Box::new(Expr::Var(i)),
+            Box::new(Expr::Mul(Box::new(Expr::Const(256.0)), Box::new(acc))),
+        );
+    }
+    acc
+}
+
+/// GGUF u32 header field (magic, version) from its 4 bytes, in the induced
+/// language (idea #19 bootstrap slice).
+pub fn gguf_u32_le_expr() -> crate::assimilate::Expr {
+    le_pack(4)
+}
+
+/// GGUF u64 header field (tensor/kv counts) from its 8 bytes, in the
+/// induced language (idea #19 bootstrap slice).
+pub fn gguf_u64_le_expr() -> crate::assimilate::Expr {
+    le_pack(8)
+}
+
+/// Byte extraction in the induced language (idea #19): byte `index` of a
+/// little-endian word, `mod(floor(w / 256^index), 256)` — the inverse of
+/// `gguf_u32_le_expr`/`gguf_u64_le_expr` packing.
+pub fn gguf_byte_expr(index: usize) -> crate::assimilate::Expr {
+    use crate::assimilate::Expr;
+    Expr::Mod(
+        Box::new(Expr::Floor(Box::new(Expr::Div(
+            Box::new(Expr::Var(0)),
+            Box::new(Expr::Const(256f64.powi(index as i32))),
+        )))),
+        Box::new(Expr::Const(256.0)),
+    )
+}
+
+/// GGUF string pack in the induced language (idea #19 iteration): arity n
+/// byte inputs → big-endian base-256 fold. Exact for strings whose packed
+/// value stays under 2^53 (≤6 bytes); longer strings round like any f64
+/// accumulation — a fingerprint for identity checks, not storage.
+pub fn gguf_string_hash_expr(n: usize) -> crate::assimilate::Expr {
+    use crate::assimilate::Expr;
+    Expr::Fold {
+        count: n,
+        init: Box::new(Expr::Const(0.0)),
+        step: Box::new(Expr::Add(
+            Box::new(Expr::Mul(
+                Box::new(Expr::Var(0)),
+                Box::new(Expr::Const(256.0)),
+            )),
+            Box::new(Expr::Var(1)),
+        )),
+    }
+}
+
+/// Variable-length GGUF string pack in the induced language (idea #19):
+/// arity max_len+1 — byte inputs b0..b(max_len-1) followed by a runtime
+/// length input. The bounded fold runs over the fixed buffer but the step
+/// (via the fold index and `Select`) only accumulates positions < length,
+/// so one compiled method handles every string up to `max_len` bytes;
+/// padding bytes beyond the length are ignored.
+pub fn gguf_string_hash_dyn_expr(max_len: usize) -> crate::assimilate::Expr {
+    use crate::assimilate::Expr;
+    // Step scope: v0=acc, v1=elem, v2=idx, v(3+max_len)=length input.
+    let len_var = Expr::Var(3 + max_len);
+    let active = Expr::Min(
+        Box::new(Expr::Const(1.0)),
+        Box::new(Expr::Max(
+            Box::new(Expr::Const(0.0)),
+            Box::new(Expr::Sub(Box::new(len_var), Box::new(Expr::Var(2)))),
+        )),
+    );
+    let stepped = Expr::Add(
+        Box::new(Expr::Mul(
+            Box::new(Expr::Var(0)),
+            Box::new(Expr::Const(256.0)),
+        )),
+        Box::new(Expr::Var(1)),
+    );
+    Expr::Fold {
+        count: max_len,
+        init: Box::new(Expr::Const(0.0)),
+        step: Box::new(Expr::Select(
+            Box::new(active),
+            Box::new(stepped),
+            Box::new(Expr::Var(0)),
+        )),
+    }
+}
+
+/// Tensor-dims total in the induced language (idea #19 variable-length):
+/// inputs are dims followed by `count_var` = k (the descriptor's n_dims);
+/// the `FoldDyn` sums the first k dims — the variable-length descriptor
+/// loop count from `Gguf::parse`, as one induced kernel.
+pub fn gguf_dims_sum_expr(count_var: usize) -> crate::assimilate::Expr {
+    use crate::assimilate::Expr;
+    Expr::FoldDyn {
+        count_var,
+        init: Box::new(Expr::Const(0.0)),
+        step: Box::new(Expr::Add(
+            Box::new(Expr::Var(0)),
+            Box::new(Expr::Var(1)),
+        )),
+    }
+}
+
+/// GGUF string/key byte stream summed in the induced language (idea #19
+/// variable-length IO): inputs are `[len, byte0, byte1, ...]` where `len`
+/// is the u64 length decoded by the host from the stream's length prefix
+/// and the remaining slots hold the byte stream (padded to the max).
+/// `FoldN` iterates `len` times; each step reads `stream[i]` through a
+/// dynamic `Index`, so the variable-length read loop is one induced kernel
+/// instead of a host loop. Returns None when `len` exceeds the stream.
+pub fn gguf_string_stream_sum_expr() -> crate::assimilate::Expr {
+    use crate::assimilate::Expr;
+    let len = Expr::Index(Box::new(Expr::Const(0.0))); // inputs[0] = length prefix
+    Expr::FoldN {
+        count: Box::new(len),
+        init: Box::new(Expr::Const(0.0)),
+        step: Box::new(Expr::Add(
+            Box::new(Expr::Var(0)), // acc
+            Box::new(Expr::Index(Box::new(Expr::Add(
+                // step scope: [acc, elem, i, inputs...]; stream[i] = inputs[i+1]
+                Box::new(Expr::Var(2)),
+                Box::new(Expr::Const(4.0)),
+            )))),
+        )),
+    }
+}
+
 impl Gguf {
     pub fn parse(bytes: Vec<u8>) -> Result<Gguf, GgufError> {
         let mut c = Cursor::new(&bytes);
@@ -506,5 +642,135 @@ mod fuzz_lite {
             bytes[i] ^= (next() as u8) | 1;
             let _ = Gguf::parse(bytes);
         }
+    }
+
+    #[test]
+    fn header_fields_in_induced_language() {
+        // GGUF header fields decoded by induced-language kernels must match
+        // the hand-written little-endian reads in `Cursor` (idea #19).
+        let bytes = minimal();
+        let f = |bs: &[u8]| bs.iter().map(|b| *b as f64).collect::<Vec<_>>();
+        let magic = gguf_u32_le_expr().eval(&f(&bytes[0..4])).unwrap();
+        assert_eq!(
+            magic,
+            u32::from_le_bytes(bytes[0..4].try_into().unwrap()) as f64
+        );
+        assert_eq!(magic, 0x4655_4747 as f64, "GGUF magic");
+        let version = gguf_u32_le_expr().eval(&f(&bytes[4..8])).unwrap();
+        assert_eq!(version, 3.0);
+        let tensors = gguf_u64_le_expr().eval(&f(&bytes[8..16])).unwrap();
+        assert_eq!(
+            tensors,
+            u64::from_le_bytes(bytes[8..16].try_into().unwrap()) as f64
+        );
+        let kv = gguf_u64_le_expr().eval(&f(&bytes[16..24])).unwrap();
+        assert_eq!(
+            kv,
+            u64::from_le_bytes(bytes[16..24].try_into().unwrap()) as f64
+        );
+        // Byte extraction (Floor/Div/Mod) inverts the pack for every byte.
+        for (i, b) in bytes[0..4].iter().enumerate() {
+            assert_eq!(gguf_byte_expr(i).eval(&[magic]).unwrap(), *b as f64);
+        }
+        // The new primitives themselves.
+        let sel = crate::assimilate::Expr::parse("(sel v0 c1 c2)").unwrap();
+        assert_eq!(sel.eval(&[9.0]), Some(1.0));
+        assert_eq!(sel.eval(&[0.0]), Some(2.0));
+        assert_eq!(
+            crate::assimilate::Expr::parse("(floor v0)")
+                .unwrap()
+                .eval(&[1.9]),
+            Some(1.0)
+        );
+        // Text round-trip of the new forms.
+        let packed = gguf_u32_le_expr();
+        assert_eq!(
+            crate::assimilate::Expr::parse(&packed.to_text()).unwrap(),
+            packed
+        );
+    }
+
+    #[test]
+    fn string_hash_expr_matches_reference_fold() {
+        let s = b"general.alignment";
+        let expr = gguf_string_hash_expr(s.len());
+        assert_eq!(expr.arity(), s.len());
+        let inputs: Vec<f64> = s.iter().map(|b| *b as f64).collect();
+        let got = expr.eval(&inputs).unwrap();
+        let mut want = 0f64;
+        for b in s {
+            want = want * 256.0 + *b as f64;
+        }
+        assert_eq!(got, want, "identical fold order, identical rounding");
+    }
+
+    #[test]
+    fn string_hash_dyn_ignores_padding_beyond_length() {
+        // One compiled method (buffer 8) handles every length <= 8; bytes
+        // at or beyond the runtime length are masked out by the fold step.
+        let expr = gguf_string_hash_dyn_expr(8);
+        assert_eq!(expr.arity(), 9);
+        let cases: [&[u8]; 3] = [b"hi", b"general.", b""];
+        for s in cases {
+            let mut inputs: Vec<f64> = s.iter().map(|b| *b as f64).collect();
+            inputs.resize(8, 0xFF as f64);
+            inputs.push(s.len() as f64);
+            let got = expr.eval(&inputs).unwrap();
+            let mut want = 0f64;
+            for b in s {
+                want = want * 256.0 + *b as f64;
+            }
+            assert_eq!(got, want, "len={} must ignore 0xFF padding", s.len());
+        }
+        // Full-buffer length equals the static fold on the same bytes.
+        let full = b"general.";
+        let inputs: Vec<f64> = full
+            .iter()
+            .map(|b| *b as f64)
+            .chain(std::iter::once(full.len() as f64))
+            .collect();
+        assert_eq!(
+            expr.eval(&inputs).unwrap(),
+            gguf_string_hash_expr(full.len()).eval(&inputs[..full.len()]).unwrap()
+        );
+    }
+
+    #[test]
+    fn dims_sum_matches_hand_loop_at_variable_lengths() {
+        // Layout: [d0, d1, d2, k] with count_var = 3 (n_dims last).
+        let expr = gguf_dims_sum_expr(3);
+        assert_eq!(expr.eval(&[2.0, 3.0, 4.0, 3.0]), Some(9.0));
+        assert_eq!(expr.eval(&[2.0, 3.0, 4.0, 1.0]), Some(2.0));
+        assert_eq!(expr.eval(&[2.0, 3.0, 4.0, 0.0]), Some(0.0));
+        assert_eq!(expr.eval(&[2.0, 3.0, 4.0]), None, "count slot missing");
+    }
+
+    #[test]
+    fn string_stream_sum_matches_hand_loop() {
+        // Layout: [len, b0, b1, ...]; sum of the first len bytes.
+        let expr = gguf_string_stream_sum_expr();
+        assert_eq!(
+            expr.eval(&[3.0, 10.0, 20.0, 30.0, 999.0]),
+            Some(60.0),
+            "10+20+30"
+        );
+        assert_eq!(
+            expr.eval(&[0.0, 10.0, 20.0, 30.0]),
+            Some(0.0),
+            "zero length"
+        );
+        assert_eq!(
+            expr.eval(&[2.0, 7.0, 8.0]),
+            Some(15.0),
+            "exact stream"
+        );
+        assert_eq!(
+            expr.eval(&[4.0, 1.0, 2.0, 3.0]),
+            None,
+            "len exceeds stream"
+        );
+        assert_eq!(expr.eval(&[]), None, "missing length slot");
+        assert!(expr.has_dynamic());
+        assert!(!expr.has_fold_dyn());
     }
 }

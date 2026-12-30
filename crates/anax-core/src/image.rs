@@ -468,6 +468,29 @@ impl MindImage {
         Ok(())
     }
 
+    /// Ledger sync precondition (idea #20, distributed Mind Image): true
+    /// when both images share a mind identity and the shorter ledger is an
+    /// exact prefix (seq, op, detail, hashes) of the longer — the
+    /// fast-forward condition for syncing two images. Divergent histories
+    /// (same seq, different record) are incompatible.
+    pub fn ledger_prefix_compatible(&self, other: &MindImage) -> bool {
+        if self.identity.mind_id != other.identity.mind_id {
+            return false;
+        }
+        let (short, long) = if self.ledger.len() <= other.ledger.len() {
+            (&self.ledger, &other.ledger)
+        } else {
+            (&other.ledger, &self.ledger)
+        };
+        short.iter().zip(long.iter()).all(|(x, y)| {
+            x.seq == y.seq
+                && x.op == y.op
+                && x.detail == y.detail
+                && x.prev_hash == y.prev_hash
+                && x.hash == y.hash
+        })
+    }
+
     /// The last ledger hash, or zero for an empty ledger: the head a
     /// signature binds.
     pub fn ledger_head(&self) -> Hash {
@@ -1378,5 +1401,27 @@ mod signature_tests {
         assert_eq!(image.signature, None);
         assert_eq!(image.verify_ledger(), Ok(()));
         assert_eq!(image.identity.version, 3);
+    }
+
+    #[test]
+    fn ledger_prefix_compatibility_is_fast_forward() {
+        let mut a = MindImage::new("compact-mosaic", 1);
+        a.append_ledger("assimilate.commit", "one");
+        a.append_ledger("experience.refine", "two");
+        let mut b = a.clone();
+        b.append_ledger("experience.online", "three");
+        assert!(a.ledger_prefix_compatible(&b));
+        assert!(b.ledger_prefix_compatible(&a), "symmetric");
+        // Divergent history: same length, different second record.
+        let mut c = MindImage::new("compact-mosaic", 1);
+        c.append_ledger("assimilate.commit", "one");
+        c.append_ledger("experience.refine", "DIFFERENT");
+        assert!(!a.ledger_prefix_compatible(&c));
+        // Different identity never syncs.
+        let other = MindImage::new("someone-else", 1);
+        assert!(!a.ledger_prefix_compatible(&other));
+        // Empty ledger is a prefix of everything with the same identity.
+        let empty = MindImage::new("compact-mosaic", 1);
+        assert!(empty.ledger_prefix_compatible(&a));
     }
 }

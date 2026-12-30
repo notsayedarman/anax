@@ -14,13 +14,17 @@
 //! the host/origin checks a loopback web server needed.
 
 pub mod branch;
+pub mod debate;
 pub mod env;
 pub mod image;
 #[cfg(feature = "kv")]
 pub mod kv;
 pub mod methods;
+pub mod native;
 pub mod sense;
 pub mod state;
+pub mod stream;
+pub mod sync;
 
 use crate::engine::state::{ApiError, Daemon, EngineConfig};
 use anax_core::json::Json;
@@ -60,6 +64,16 @@ fn health(app: &Daemon) -> Json {
         ("imageLoaded", Json::Bool(state.image_loaded())),
         ("envRunning", Json::Bool(state.env.is_some())),
         ("socket", Json::Str(app.config.socket.display().to_string())),
+        (
+            "tcp",
+            Json::Str(
+                app.config
+                    .tcp_listen
+                    .as_deref()
+                    .unwrap_or("")
+                    .to_string(),
+            ),
+        ),
     ])
 }
 
@@ -81,6 +95,25 @@ pub fn dispatch(app: &Daemon, method: &str, path: &str, body: &Json) -> Result<J
         ("POST", "/api/apply-text") => methods::apply_text(app, body).map(ok_json),
         ("POST", "/api/ablate") => methods::ablate(app, body).map(ok_json),
         ("POST", "/api/draw") => methods::draw(app, body).map(ok_json),
+        ("POST", "/api/method/rollback") => methods::method_rollback(app, body).map(ok_json),
+        ("POST", "/api/method/prune") => methods::method_prune(app, body).map(ok_json),
+        ("POST", "/api/method/chamber/add") => methods::chamber_add_cmd(app, body).map(ok_json),
+        ("POST", "/api/method/chamber") => methods::chamber_view(app, body).map(ok_json),
+        ("POST", "/api/method/learn-online") => methods::learn_online_cmd(app, body).map(ok_json),
+        ("POST", "/api/method/curiosity") => methods::curiosity_cmd(app, body).map(ok_json),
+        ("POST", "/api/method/disagreement") => methods::disagreement_cmd(app, body).map(ok_json),
+        ("POST", "/api/method/provenance") => methods::provenance_cmd(app, body).map(ok_json),
+        ("POST", "/api/method/self-mod-check") => methods::self_mod_check_cmd(app, body).map(ok_json),
+        ("POST", "/api/method/status") => methods::status_cmd(app, body).map(ok_json),
+        ("POST", "/api/method/plan-induction") => methods::plan_induction_cmd(app, body).map(ok_json),
+        ("POST", "/api/method/learn-stream") => methods::learn_stream_cmd(app, body).map(ok_json),
+        ("POST", "/api/method/self-edit-check") => methods::self_edit_check_cmd(app, body).map(ok_json),
+        ("POST", "/api/method/stream-watch/start") => stream::stream_watch_start_cmd(app, body).map(ok_json),
+        ("POST", "/api/method/stream-watch/stop") => stream::stream_watch_stop_cmd(app, body).map(ok_json),
+        ("POST", "/api/method/stream-watch/status") => stream::stream_watch_status_cmd(app, body).map(ok_json),
+        ("POST", "/api/method/run-native") => native::run_native_cmd(app, body).map(ok_json),
+        ("POST", "/api/sync/pull") => sync::sync_pull_cmd(app, body).map(ok_json),
+        ("POST", "/api/method/ground-induce") => methods::ground_induce_cmd(app, body).map(ok_json),
         ("POST", "/api/env/open") => env::open(app, body).map(ok_json),
         ("POST", "/api/env/step") => env::step(app, body).map(ok_json),
         ("POST", "/api/env/close") => env::close(app).map(ok_json),
@@ -217,6 +250,25 @@ fn tcp_addr(socket: &Path) -> Result<String, String> {
         .map_err(|e| format!("engine not reachable on {}: {e}", socket.display()))
 }
 
+/// Start the stream watcher when `ANAX_STREAM_PATH` names a workspace
+/// JSONL file (idea #7 continuous operation). Operator-opt-in; failures are
+/// reported on stderr and never block daemon startup.
+fn maybe_autowatch(app: &Daemon) {
+    if let Ok(rel) = std::env::var("ANAX_STREAM_PATH") {
+        match app.stream_watch_start(&rel, 7) {
+            Ok(s) => eprintln!(
+                "stream watcher on {} (offset {})",
+                s.path
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| rel.clone()),
+                s.offset
+            ),
+            Err(e) => eprintln!("stream watcher not started: {}", e.message),
+        }
+    }
+}
+
 /// Run the engine daemon in the foreground until killed (TCP loopback).
 #[cfg(not(unix))]
 pub fn run_daemon(config: EngineConfig) -> Result<(), String> {
@@ -247,6 +299,7 @@ pub fn run_daemon(config: EngineConfig) -> Result<(), String> {
     std::fs::write(&pid, std::process::id().to_string())
         .map_err(|e| format!("write {}: {e}", pid.display()))?;
     let app = Arc::new(Daemon::new(config));
+    maybe_autowatch(&app);
     println!("anax engine on {} (tcp {addr})", socket.display());
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
@@ -287,7 +340,31 @@ pub fn run_daemon(config: EngineConfig) -> Result<(), String> {
         .map_err(|e| format!("write {}: {e}", pid_path.display()))?;
 
     let app = Arc::new(Daemon::new(config));
+    maybe_autowatch(&app);
     println!("anax engine on {}", socket.display());
+
+    // Optional TCP listener for cross-machine sync (idea #20). Serves the
+    // same line protocol as the Unix socket on a separate thread.
+    if let Some(addr) = &app.config.tcp_listen {
+        let app_tcp = app.clone();
+        let addr_clone = addr.clone();
+        std::thread::spawn(move || {
+            use std::net::TcpListener;
+            let Ok(listener) = TcpListener::bind(&addr_clone) else {
+                eprintln!("tcp listener bind failed for {addr_clone}");
+                return;
+            };
+            let actual = listener.local_addr().unwrap().to_string();
+            eprintln!("anax engine tcp listener on {actual}");
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { continue };
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+                let app = app_tcp.clone();
+                std::thread::spawn(move || serve_connection(&app, stream));
+            }
+        });
+    }
+
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
         let app = app.clone();

@@ -142,6 +142,11 @@ pub trait ModelJudge {
     fn rank(&self, input: &str, expected: &str) -> f64;
 }
 
+/// ModelJudge rank at/above which a candidate is accepted (idea #22,
+/// confidence gate). Below it the judge escalates to the user
+/// (`Inconclusive`) instead of rejecting or executing.
+pub const MODEL_ACCEPT_THRESHOLD: f64 = 0.5;
+
 /// Tier 0: apply the candidate to the input.
 pub type ApplyFn<'a> = &'a dyn Fn(&str) -> Option<String>;
 /// Tier 1: run the candidate for real.
@@ -200,15 +205,19 @@ impl Judge<'_> {
             && model.available()
         {
             let rank = model.rank(self.input, self.expected);
-            return if rank >= 0.5 {
+            return if rank >= MODEL_ACCEPT_THRESHOLD {
                 Verdict::Accept {
                     tier: Tier::ModelJudge,
                     reason: format!("model rank {rank:.2}"),
                 }
             } else {
-                Verdict::Reject {
+                // Confidence gate (idea #22): low rank escalates to the
+                // user ("ask") instead of rejecting or executing.
+                Verdict::Inconclusive {
                     tier: Tier::ModelJudge,
-                    reason: format!("model rank {rank:.2}"),
+                    reason: format!(
+                        "model rank {rank:.2} below threshold; ask the user"
+                    ),
                 }
             };
         }
@@ -446,6 +455,30 @@ mod tests {
             model: Some(&up),
         };
         assert_eq!(judge.run().tier(), Tier::ModelJudge);
+    }
+
+    #[test]
+    fn judge_low_rank_escalates_to_user() {
+        let apply = |_s: &str| None;
+        let unsure = FakeModel {
+            available: true,
+            rank: 0.2,
+        };
+        let judge = Judge {
+            apply: &apply,
+            input: "x",
+            expected: "y",
+            execute: None,
+            counter_evidence: None,
+            model: Some(&unsure),
+        };
+        match judge.run() {
+            Verdict::Inconclusive { tier, reason } => {
+                assert_eq!(tier, Tier::ModelJudge);
+                assert!(reason.contains("ask the user"), "{reason}");
+            }
+            other => panic!("low rank must escalate, got {other:?}"),
+        }
     }
 
     #[test]

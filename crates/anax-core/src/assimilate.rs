@@ -31,15 +31,118 @@ pub enum Expr {
     Sub(Box<Expr>, Box<Expr>),
     Mul(Box<Expr>, Box<Expr>),
     Div(Box<Expr>, Box<Expr>),
+    Pow(Box<Expr>, Box<Expr>),
+    Neg(Box<Expr>),
+    Abs(Box<Expr>),
+    Min(Box<Expr>, Box<Expr>),
+    Max(Box<Expr>, Box<Expr>),
+    Mod(Box<Expr>, Box<Expr>),
+    /// Conditional (idea #19 language extension): `cond != 0` selects the
+    /// second operand, else the third. Enables branches in authored kernels.
+    Select(Box<Expr>, Box<Expr>, Box<Expr>),
+    /// Bounded fold (idea #19 language extension): `count` iterations over
+    /// inputs[0..count]. `init` runs in the outer scope; each `step` runs
+    /// with scope `[acc, elem, idx, outer inputs...]` (v0 = accumulator,
+    /// v1 = current element, v2 = iteration index, v3+ = outer inputs
+    /// shifted by three). The index enables variable-length processing:
+    /// mask elements at or beyond a runtime length carried in an input.
+    Fold {
+        count: usize,
+        init: Box<Expr>,
+        step: Box<Expr>,
+    },
+    /// Runtime-count fold (idea #19): like `Fold`, but the iteration count
+    /// is read from `inputs[count_var]` at evaluation time. Elements are
+    /// the inputs in order, skipping the count slot itself, first `count`
+    /// of them. `arity()` reports the declared minimum
+    /// (`count_var + 1` at least); `eval` routes FoldDyn trees through
+    /// `eval_dyn`, which does not require `inputs.len() == arity()`.
+    FoldDyn {
+        count_var: usize,
+        init: Box<Expr>,
+        step: Box<Expr>,
+    },
+    /// Expression-count fold (idea #19): like `FoldDyn`, but the iteration
+    /// count is an arbitrary expression evaluated in the outer scope
+    /// (saturating `as usize` cast). Elements are inputs[0..count];
+    /// lengths encoded in-stream (e.g. a u64 length prefix) work because
+    /// the count expression can decode them from the leading slots.
+    /// Declared arity is a minimum; `eval` bypasses the strict arity
+    /// check via `has_dynamic`.
+    FoldN {
+        count: Box<Expr>,
+        init: Box<Expr>,
+        step: Box<Expr>,
+    },
+    /// Greatest integer <= operand (idea #19 language extension): with
+    /// div/mod this gives byte extraction from a packed word.
+    Floor(Box<Expr>),
+    /// Dynamic index (idea #19 language extension): `inputs[idx]` where
+    /// idx is the operand truncated to usize (saturating). Enables
+    /// token-pair loops (score_j accessing K_j[d] by computed offset).
+    /// Like FoldDyn, trees containing Index bypass the strict arity check
+    /// in `eval` (declared arity is a minimum).
+    Index(Box<Expr>),
+    /// A meta-method: invoke another verified method from the image by
+    /// compartment and name, passing the same inputs. `arity` is declared so
+    /// the call can be bucketed and routed like any other method.
+    Call {
+        arity: usize,
+        compartment: String,
+        name: String,
+    },
 }
 
 impl Expr {
     pub fn eval(&self, inputs: &[f64]) -> Option<f64> {
+        if matches!(self, Expr::Call { .. }) {
+            return None; // resolved by the router, not by pure eval
+        }
+        // Runtime-count folds and dynamic indexing accept variable-length
+        // input by design.
+        if self.has_dynamic() {
+            return self.eval_unchecked(inputs);
+        }
         // A method applies only to exactly its arity: extra inputs are not ignored.
         if inputs.len() != self.arity() {
             return None;
         }
         self.eval_unchecked(inputs)
+    }
+
+    /// True when this tree contains a runtime-count `FoldDyn` anywhere.
+    pub fn has_fold_dyn(&self) -> bool {
+        match self {
+            Expr::FoldDyn { .. } => true,
+            Expr::Var(_) | Expr::Const(_) | Expr::Call { .. } => false,
+            Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b)
+            | Expr::Pow(a, b) | Expr::Min(a, b) | Expr::Max(a, b) | Expr::Mod(a, b) => {
+                a.has_fold_dyn() || b.has_fold_dyn()
+            }
+            Expr::Neg(a) | Expr::Abs(a) | Expr::Floor(a) => a.has_fold_dyn(),
+            Expr::Index(a) => a.has_fold_dyn(),
+            Expr::Select(c, a, b) => c.has_fold_dyn() || a.has_fold_dyn() || b.has_fold_dyn(),
+            Expr::Fold { init, step, .. } => init.has_fold_dyn() || step.has_fold_dyn(),
+            Expr::FoldN { count, init, step } => {
+                count.has_fold_dyn() || init.has_fold_dyn() || step.has_fold_dyn()
+            }
+        }
+    }
+
+    /// True when evaluation may need inputs beyond the declared arity
+    /// (runtime-count fold or dynamic index anywhere in the tree).
+    pub fn has_dynamic(&self) -> bool {
+        match self {
+            Expr::FoldDyn { .. } | Expr::FoldN { .. } | Expr::Index(_) => true,
+            Expr::Var(_) | Expr::Const(_) | Expr::Call { .. } => false,
+            Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b)
+            | Expr::Pow(a, b) | Expr::Min(a, b) | Expr::Max(a, b) | Expr::Mod(a, b) => {
+                a.has_dynamic() || b.has_dynamic()
+            }
+            Expr::Neg(a) | Expr::Abs(a) | Expr::Floor(a) => a.has_dynamic(),
+            Expr::Select(c, a, b) => c.has_dynamic() || a.has_dynamic() || b.has_dynamic(),
+            Expr::Fold { init, step, .. } => init.has_dynamic() || step.has_dynamic(),
+        }
     }
 
     fn eval_unchecked(&self, inputs: &[f64]) -> Option<f64> {
@@ -56,6 +159,97 @@ impl Expr {
                 }
                 a.eval_unchecked(inputs)? / d
             }
+            Expr::Pow(a, b) => {
+                let x = a.eval_unchecked(inputs)?;
+                let y = b.eval_unchecked(inputs)?;
+                x.powf(y)
+            }
+            Expr::Neg(a) => -(a.eval_unchecked(inputs)?),
+            Expr::Abs(a) => a.eval_unchecked(inputs)?.abs(),
+            Expr::Min(a, b) => a.eval_unchecked(inputs)?.min(b.eval_unchecked(inputs)?),
+            Expr::Max(a, b) => a.eval_unchecked(inputs)?.max(b.eval_unchecked(inputs)?),
+            Expr::Mod(a, b) => {
+                let d = b.eval_unchecked(inputs)?;
+                if d == 0.0 {
+                    return None;
+                }
+                a.eval_unchecked(inputs)? % d
+            }
+            Expr::Select(c, a, b) => {
+                let cond = c.eval_unchecked(inputs)?;
+                if cond != 0.0 {
+                    a.eval_unchecked(inputs)?
+                } else {
+                    b.eval_unchecked(inputs)?
+                }
+            }
+            Expr::Floor(a) => a.eval_unchecked(inputs)?.floor(),
+            Expr::Index(i) => {
+                let idx = i.eval_unchecked(inputs)? as usize;
+                *inputs.get(idx)?
+            }
+            Expr::Fold { count, init, step } => {
+                let mut acc = init.eval_unchecked(inputs)?;
+                // One scope buffer reused across iterations (only the
+                // [acc, elem, idx] head changes per step).
+                let mut scope: Vec<f64> = Vec::with_capacity(inputs.len() + 3);
+                scope.resize(3, 0.0);
+                scope.extend_from_slice(inputs);
+                for i in 0..*count {
+                    let elem = *inputs.get(i)?;
+                    scope[0] = acc;
+                    scope[1] = elem;
+                    scope[2] = i as f64;
+                    acc = step.eval_unchecked(&scope)?;
+                }
+                acc
+            }
+            Expr::FoldDyn {
+                count_var,
+                init,
+                step,
+            } => {
+                let raw = *inputs.get(*count_var)?;
+                let n = raw as usize;
+                let mut acc = init.eval_unchecked(inputs)?;
+                let mut scope: Vec<f64> = Vec::with_capacity(inputs.len() + 3);
+                scope.resize(3, 0.0);
+                scope.extend_from_slice(inputs);
+                let mut taken = 0usize;
+                for (idx, &val) in inputs.iter().enumerate() {
+                    if taken >= n {
+                        break;
+                    }
+                    if idx == *count_var {
+                        continue;
+                    }
+                    scope[0] = acc;
+                    scope[1] = val;
+                    scope[2] = taken as f64;
+                    acc = step.eval_unchecked(&scope)?;
+                    taken += 1;
+                }
+                if taken < n {
+                    return None;
+                }
+                acc
+            }
+            Expr::FoldN { count, init, step } => {
+                let n = count.eval_unchecked(inputs)? as usize;
+                let mut acc = init.eval_unchecked(inputs)?;
+                let mut scope: Vec<f64> = Vec::with_capacity(inputs.len() + 3);
+                scope.resize(3, 0.0);
+                scope.extend_from_slice(inputs);
+                for i in 0..n {
+                    let elem = *inputs.get(i)?;
+                    scope[0] = acc;
+                    scope[1] = elem;
+                    scope[2] = i as f64;
+                    acc = step.eval_unchecked(&scope)?;
+                }
+                acc
+            }
+            Expr::Call { .. } => 0.0, // resolved by the router, not by pure eval
         };
         if v.is_finite() { Some(v) } else { None }
     }
@@ -65,18 +259,47 @@ impl Expr {
         match self {
             Expr::Var(i) => i + 1,
             Expr::Const(_) => 0,
-            Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b) => {
+            Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b)
+            | Expr::Pow(a, b) | Expr::Min(a, b) | Expr::Max(a, b) | Expr::Mod(a, b) => {
                 a.arity().max(b.arity())
             }
+            Expr::Neg(a) | Expr::Abs(a) | Expr::Floor(a) | Expr::Index(a) => a.arity(),
+            Expr::Select(c, a, b) => c.arity().max(a.arity()).max(b.arity()),
+            Expr::Fold { count, init, step } => (*count)
+                .max(init.arity())
+                .max(step.arity().saturating_sub(3)),
+            Expr::FoldDyn {
+                count_var,
+                init,
+                step,
+            } => (*count_var + 1)
+                .max(init.arity())
+                .max(step.arity().saturating_sub(3)),
+            Expr::FoldN { count, init, step } => count
+                .arity()
+                .max(init.arity())
+                .max(step.arity().saturating_sub(3)),
+            Expr::Call { arity, .. } => *arity,
         }
     }
 
     pub fn size(&self) -> usize {
         match self {
             Expr::Var(_) | Expr::Const(_) => 1,
-            Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b) => {
+            Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b)
+            | Expr::Pow(a, b) | Expr::Min(a, b) | Expr::Max(a, b) | Expr::Mod(a, b) => {
                 1 + a.size() + b.size()
             }
+            Expr::Neg(_) | Expr::Abs(_) => 2,
+            Expr::Floor(a) | Expr::Index(a) => 1 + a.size(),
+            Expr::Select(c, a, b) => 1 + c.size() + a.size() + b.size(),
+            Expr::Fold { init, step, .. } | Expr::FoldDyn { init, step, .. } => {
+                1 + init.size() + step.size()
+            }
+            Expr::FoldN { count, init, step } => {
+                1 + count.size() + init.size() + step.size()
+            }
+            Expr::Call { .. } => 3,
         }
     }
 
@@ -89,6 +312,35 @@ impl Expr {
             Expr::Sub(a, b) => format!("(sub {} {})", a.to_text(), b.to_text()),
             Expr::Mul(a, b) => format!("(mul {} {})", a.to_text(), b.to_text()),
             Expr::Div(a, b) => format!("(div {} {})", a.to_text(), b.to_text()),
+            Expr::Pow(a, b) => format!("(pow {} {})", a.to_text(), b.to_text()),
+            Expr::Neg(a) => format!("(neg {})", a.to_text()),
+            Expr::Abs(a) => format!("(abs {})", a.to_text()),
+            Expr::Min(a, b) => format!("(min {} {})", a.to_text(), b.to_text()),
+            Expr::Max(a, b) => format!("(max {} {})", a.to_text(), b.to_text()),
+            Expr::Mod(a, b) => format!("(mod {} {})", a.to_text(), b.to_text()),
+            Expr::Select(c, a, b) => {
+                format!("(sel {} {} {})", c.to_text(), a.to_text(), b.to_text())
+            }
+            Expr::Floor(a) => format!("(floor {})", a.to_text()),
+            Expr::Index(a) => format!("(index {})", a.to_text()),
+            Expr::Fold { count, init, step } => {
+                format!("(fold {count} {} {})", init.to_text(), step.to_text())
+            }
+            Expr::FoldDyn {
+                count_var,
+                init,
+                step,
+            } => format!(
+                "(folddyn {count_var} {} {})",
+                init.to_text(),
+                step.to_text()
+            ),
+            Expr::FoldN { count, init, step } => {
+                format!("(foldn {} {} {})", count.to_text(), init.to_text(), step.to_text())
+            }
+            Expr::Call { arity, compartment, name } => {
+                format!("(call {arity} {compartment} {name})")
+            }
         }
     }
 
@@ -114,20 +366,125 @@ fn parse_expr(tokens: &[&str], pos: &mut usize) -> Result<Expr, MethodError> {
         "(" => {
             let op = *tokens.get(*pos).ok_or_else(bad)?;
             *pos += 1;
-            let a = parse_expr(tokens, pos)?;
-            let b = parse_expr(tokens, pos)?;
-            let close = *tokens.get(*pos).ok_or_else(bad)?;
-            *pos += 1;
-            if close != ")" {
-                return Err(MethodError::Parse("expected )".into()));
+            match op {
+                "neg" | "abs" | "floor" | "index" => {
+                    let a = parse_expr(tokens, pos)?;
+                    let close = *tokens.get(*pos).ok_or_else(bad)?;
+                    *pos += 1;
+                    if close != ")" {
+                        return Err(MethodError::Parse("expected )".into()));
+                    }
+                    Ok(match op {
+                        "neg" => Expr::Neg(Box::new(a)),
+                        "floor" => Expr::Floor(Box::new(a)),
+                        "index" => Expr::Index(Box::new(a)),
+                        _ => Expr::Abs(Box::new(a)),
+                    })
+                }
+                "sel" => {
+                    let c = parse_expr(tokens, pos)?;
+                    let a = parse_expr(tokens, pos)?;
+                    let b = parse_expr(tokens, pos)?;
+                    let close = *tokens.get(*pos).ok_or_else(bad)?;
+                    *pos += 1;
+                    if close != ")" {
+                        return Err(MethodError::Parse("expected )".into()));
+                    }
+                    Ok(Expr::Select(
+                        Box::new(c),
+                        Box::new(a),
+                        Box::new(b),
+                    ))
+                }
+                "fold" => {
+                    let count_tok = *tokens.get(*pos).ok_or_else(bad)?;
+                    *pos += 1;
+                    let count: usize = count_tok.parse().map_err(|_| bad())?;
+                    let init = parse_expr(tokens, pos)?;
+                    let step = parse_expr(tokens, pos)?;
+                    let close = *tokens.get(*pos).ok_or_else(bad)?;
+                    *pos += 1;
+                    if close != ")" {
+                        return Err(MethodError::Parse("expected )".into()));
+                    }
+                    Ok(Expr::Fold {
+                        count,
+                        init: Box::new(init),
+                        step: Box::new(step),
+                    })
+                }
+                "folddyn" => {
+                    let count_tok = *tokens.get(*pos).ok_or_else(bad)?;
+                    *pos += 1;
+                    let count_var: usize = count_tok.parse().map_err(|_| bad())?;
+                    let init = parse_expr(tokens, pos)?;
+                    let step = parse_expr(tokens, pos)?;
+                    let close = *tokens.get(*pos).ok_or_else(bad)?;
+                    *pos += 1;
+                    if close != ")" {
+                        return Err(MethodError::Parse("expected )".into()));
+                    }
+                    Ok(Expr::FoldDyn {
+                        count_var,
+                        init: Box::new(init),
+                        step: Box::new(step),
+                    })
+                }
+                "foldn" => {
+                    let count = parse_expr(tokens, pos)?;
+                    let init = parse_expr(tokens, pos)?;
+                    let step = parse_expr(tokens, pos)?;
+                    let close = *tokens.get(*pos).ok_or_else(bad)?;
+                    *pos += 1;
+                    if close != ")" {
+                        return Err(MethodError::Parse("expected )".into()));
+                    }
+                    Ok(Expr::FoldN {
+                        count: Box::new(count),
+                        init: Box::new(init),
+                        step: Box::new(step),
+                    })
+                }
+                "call" => {
+                    let arity_tok = *tokens.get(*pos).ok_or_else(bad)?;
+                    *pos += 1;
+                    let arity: usize = arity_tok.parse().map_err(|_| bad())?;
+                    let compartment = *tokens.get(*pos).ok_or_else(bad)?;
+                    *pos += 1;
+                    let name = *tokens.get(*pos).ok_or_else(bad)?;
+                    *pos += 1;
+                    let close = *tokens.get(*pos).ok_or_else(bad)?;
+                    *pos += 1;
+                    if close != ")" {
+                        return Err(MethodError::Parse("expected )".into()));
+                    }
+                    Ok(Expr::Call {
+                        arity,
+                        compartment: compartment.to_string(),
+                        name: name.to_string(),
+                    })
+                }
+                _ => {
+                    let a = parse_expr(tokens, pos)?;
+                    let b = parse_expr(tokens, pos)?;
+                    let close = *tokens.get(*pos).ok_or_else(bad)?;
+                    *pos += 1;
+                    if close != ")" {
+                        return Err(MethodError::Parse("expected )".into()));
+                    }
+                    Ok(match op {
+                        "add" => Expr::Add(Box::new(a), Box::new(b)),
+                        "sub" => Expr::Sub(Box::new(a), Box::new(b)),
+                        "mul" => Expr::Mul(Box::new(a), Box::new(b)),
+                        "div" => Expr::Div(Box::new(a), Box::new(b)),
+                        "pow" => Expr::Pow(Box::new(a), Box::new(b)),
+                        "mod" => Expr::Mod(Box::new(a), Box::new(b)),
+                        "min" => Expr::Min(Box::new(a), Box::new(b)),
+                        "max" => Expr::Max(Box::new(a), Box::new(b)),
+                        _ => return Err(MethodError::Parse(op.into())),
+                    })
+                }
             }
-            Ok(match op {
-                "add" => Expr::Add(Box::new(a), Box::new(b)),
-                "sub" => Expr::Sub(Box::new(a), Box::new(b)),
-                "mul" => Expr::Mul(Box::new(a), Box::new(b)),
-                "div" => Expr::Div(Box::new(a), Box::new(b)),
-                _ => return Err(MethodError::Parse(op.into())),
-            })
         }
         ")" => Err(bad()),
         t if t.starts_with('v') => t[1..].parse().map(Expr::Var).map_err(|_| bad()),
@@ -441,14 +798,19 @@ pub fn induce(rows: &[Example], arity: usize, max_nodes: usize) -> Option<Expr> 
         ps
     };
     let consts: Vec<f64> = {
-        let mut cs: Vec<f64> = vec![0.0, 1.0, 2.0];
-        for r in rows.iter().take(8) {
+        let mut cs: Vec<f64> = vec![0.0, 1.0, 2.0, -1.0];
+        for r in rows.iter() {
             cs.extend(r.inputs.iter().copied());
             cs.push(r.output);
         }
-        cs.sort_by(|a, b| a.total_cmp(b));
+        // Add negated inputs and outputs so negative constants are reachable.
+        let negs: Vec<f64> = cs.iter().copied().map(|v| -v).collect();
+        cs.extend(negs);
+        // Sort by magnitude so truncation keeps small constants (0, ±1, ±2…);
+        // sorting by value let large datasets push them out entirely.
+        cs.sort_by(|a, b| a.abs().total_cmp(&b.abs()).then_with(|| a.total_cmp(b)));
         cs.dedup();
-        cs.truncate(12);
+        cs.truncate(24);
         cs
     };
     let mut prev: Vec<Vec<Expr>> = Vec::new();
@@ -462,19 +824,32 @@ pub fn induce(rows: &[Example], arity: usize, max_nodes: usize) -> Option<Expr> 
                 level.push(Expr::Const(*c));
             }
         } else {
+            // Binary operators.
             for left_size in 1..size - 1 {
                 let right_size = size - 1 - left_size;
                 for a in &prev[left_size - 1] {
                     for b in &prev[right_size - 1] {
-                        for op in 0..4 {
+                        for op in 0..8 {
                             level.push(match op {
                                 0 => Expr::Add(Box::new(a.clone()), Box::new(b.clone())),
                                 1 => Expr::Sub(Box::new(a.clone()), Box::new(b.clone())),
                                 2 => Expr::Mul(Box::new(a.clone()), Box::new(b.clone())),
-                                _ => Expr::Div(Box::new(a.clone()), Box::new(b.clone())),
+                                3 => Expr::Div(Box::new(a.clone()), Box::new(b.clone())),
+                                4 => Expr::Pow(Box::new(a.clone()), Box::new(b.clone())),
+                                5 => Expr::Mod(Box::new(a.clone()), Box::new(b.clone())),
+                                6 => Expr::Min(Box::new(a.clone()), Box::new(b.clone())),
+                                7 => Expr::Max(Box::new(a.clone()), Box::new(b.clone())),
+                                _ => unreachable!(),
                             });
                         }
                     }
+                }
+            }
+            // Unary operators.
+            if size >= 2 {
+                for a in &prev[size - 2] {
+                    level.push(Expr::Neg(Box::new(a.clone())));
+                    level.push(Expr::Abs(Box::new(a.clone())));
                 }
             }
         }
@@ -495,6 +870,124 @@ pub fn induce(rows: &[Example], arity: usize, max_nodes: usize) -> Option<Expr> 
         prev.push(level);
     }
     None
+}
+
+/// Cross-arity transfer candidates (idea #24): lift arity-(n-1) library
+/// methods to arity n by combining with the last variable under each binary
+/// root op, in both operand orders. Library methods of other arities are
+/// skipped. Callers check fit against rows before enumerating.
+pub fn transfer_candidates(library: &[Expr], arity: usize) -> Vec<Expr> {
+    if arity == 0 {
+        return Vec::new();
+    }
+    let last = Expr::Var(arity - 1);
+    let mut out = Vec::new();
+    for m in library {
+        if m.arity() != arity - 1 {
+            continue;
+        }
+        let m = m.clone();
+        out.extend([
+            Expr::Add(Box::new(m.clone()), Box::new(last.clone())),
+            Expr::Sub(Box::new(m.clone()), Box::new(last.clone())),
+            Expr::Sub(Box::new(last.clone()), Box::new(m.clone())),
+            Expr::Mul(Box::new(m.clone()), Box::new(last.clone())),
+            Expr::Div(Box::new(m.clone()), Box::new(last.clone())),
+            Expr::Div(Box::new(last.clone()), Box::new(m.clone())),
+            Expr::Min(Box::new(m.clone()), Box::new(last.clone())),
+            Expr::Max(Box::new(m.clone()), Box::new(last.clone())),
+        ]);
+    }
+    out
+}
+
+/// Induce with cross-arity transfer (idea #24): try lifted library methods
+/// first (smallest first, MDL), then fall back to plain enumeration.
+pub fn induce_with_transfer(
+    rows: &[Example],
+    arity: usize,
+    max_nodes: usize,
+    library: &[Expr],
+) -> Option<Expr> {
+    let mut candidates = transfer_candidates(library, arity);
+    candidates.sort_by_key(|e| e.size());
+    if let Some(found) = candidates
+        .iter()
+        .find(|e| e.size() <= max_nodes && pass_rate(e, rows) == 1.0)
+    {
+        return Some(found.clone());
+    }
+    induce(rows, arity, max_nodes)
+}
+
+/// Emit an induced method as a self-contained Rust function (idea #15,
+/// source form): the induced program as portable, inspectable source that a
+/// host toolchain can compile and run at native speed. The runtime itself
+/// does not execute the emitted code (no in-process JIT compiler); the
+/// interpreter remains the execution path. Division/modulo emit the same
+/// zero guard as `eval_unchecked`. A `Call` meta-method has no pure value,
+/// so it emits `0.0` with a comment.
+pub fn emit_rust(expr: &Expr) -> String {
+    format!(
+        "pub fn induced(v: &[f64]) -> Option<f64> {{\n    Some({})\n}}\n",
+        emit_expr(expr, "v")
+    )
+}
+
+fn emit_expr(expr: &Expr, var: &str) -> String {
+    match expr {
+        Expr::Var(i) => format!("{var}[{i}]"),
+        Expr::Const(c) => format!("{c:?}"),
+        Expr::Add(a, b) => format!("({} + {})", emit_expr(a, var), emit_expr(b, var)),
+        Expr::Sub(a, b) => format!("({} - {})", emit_expr(a, var), emit_expr(b, var)),
+        Expr::Mul(a, b) => format!("({} * {})", emit_expr(a, var), emit_expr(b, var)),
+        Expr::Div(a, b) => format!(
+            "{{ let d = {}; if d == 0.0 {{ return None; }} {} / d }}",
+            emit_expr(b, var),
+            emit_expr(a, var)
+        ),
+        Expr::Mod(a, b) => format!(
+            "{{ let d = {}; if d == 0.0 {{ return None; }} {} % d }}",
+            emit_expr(b, var),
+            emit_expr(a, var)
+        ),
+        Expr::Pow(a, b) => format!("({}).powf({})", emit_expr(a, var), emit_expr(b, var)),
+        Expr::Neg(a) => format!("(-{})", emit_expr(a, var)),
+        Expr::Select(c, a, b) => format!(
+            "(if ({}) != 0.0 {{ {} }} else {{ {} }})",
+            emit_expr(c, var),
+            emit_expr(a, var),
+            emit_expr(b, var)
+        ),
+        Expr::Floor(a) => format!("({}).floor()", emit_expr(a, var)),
+        Expr::Index(a) => format!("{var}[({}) as usize]", emit_expr(a, var)),
+        Expr::Fold { count, init, step } => format!(
+            "{{ let mut acc = {}; for i in 0..{count} {{ let elem = {var}[i]; let scope: Vec<f64> = std::iter::once(acc).chain(std::iter::once(elem)).chain(std::iter::once(i as f64)).chain({var}.iter().copied()).collect(); acc = {}; }} acc }}",
+            emit_expr(init, var),
+            emit_expr(step, "scope"),
+        ),
+        Expr::FoldDyn {
+            count_var,
+            init,
+            step,
+        } => format!(
+            "{{ let mut acc = {}; let n = {var}[{count_var}] as usize; let mut taken = 0usize; for (idx, elem) in {var}.iter().enumerate() {{ if taken >= n {{ break; }} if idx == {count_var} {{ continue; }} let scope: Vec<f64> = std::iter::once(acc).chain(std::iter::once(*elem)).chain(std::iter::once(taken as f64)).chain({var}.iter().copied()).collect(); acc = {}; taken += 1; }} acc }}",
+            emit_expr(init, var),
+            emit_expr(step, "scope"),
+        ),
+        Expr::FoldN { count, init, step } => format!(
+            "{{ let mut acc = {}; let n = ({}) as usize; for i in 0..n {{ let elem = {var}[i]; let scope: Vec<f64> = std::iter::once(acc).chain(std::iter::once(elem)).chain(std::iter::once(i as f64)).chain({var}.iter().copied()).collect(); acc = {}; }} acc }}",
+            emit_expr(init, var),
+            emit_expr(count, var),
+            emit_expr(step, "scope"),
+        ),
+        Expr::Abs(a) => format!("({}).abs()", emit_expr(a, var)),
+        Expr::Min(a, b) => format!("({}).min({})", emit_expr(a, var), emit_expr(b, var)),
+        Expr::Max(a, b) => format!("({}).max({})", emit_expr(a, var), emit_expr(b, var)),
+        Expr::Call { compartment, name, .. } => {
+            format!("/* call {compartment}::{name} resolved by router */ 0.0")
+        }
+    }
 }
 
 const MIN_SUPPORT: usize = 4;
@@ -576,6 +1069,98 @@ pub fn assimilate_with(
     outcomes
 }
 
+/// Permanent held-out chamber (idea #6): pinned examples a method must pass
+/// to be committed, in addition to the per-dataset held-out split. Rows are
+/// stored as Belief facets (`inputs=>output`, Debug formatting) in
+/// `chamber/arity{n}`; they are never routed to (not Procedure facets).
+pub fn chamber_rows(image: &MindImage, arity: usize) -> Vec<Example> {
+    let comp = format!("chamber/arity{arity}");
+    let mut rows = Vec::new();
+    if let Some(facets) = image.compartments.get(&comp) {
+        for f in facets {
+            if f.kind != FacetKind::Belief {
+                continue;
+            }
+            let Some((ins, out)) = f.content.split_once("=>") else {
+                continue;
+            };
+            let inputs: Option<Vec<f64>> = ins
+                .split(',')
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.trim().parse().ok())
+                .collect();
+            let (Some(inputs), Ok(output)) = (inputs, out.trim().parse()) else {
+                continue;
+            };
+            rows.push(Example { inputs, output });
+        }
+    }
+    rows
+}
+
+/// Pin rows into the chamber, grouped by arity. Non-finite rows are skipped.
+/// Returns the number of rows added; appends one ledger record when > 0.
+pub fn chamber_add(image: &mut MindImage, rows: &[Example]) -> usize {
+    let mut added = 0usize;
+    let base_id = image.ledger.len() as u64;
+    for r in rows {
+        if !r.output.is_finite() || r.inputs.iter().any(|v| !v.is_finite()) {
+            continue;
+        }
+        let ins = r
+            .inputs
+            .iter()
+            .map(|v| format!("{v:?}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        image.add_facet(
+            format!("chamber/arity{}", r.inputs.len()),
+            Facet {
+                id: base_id + added as u64 + 1,
+                kind: FacetKind::Belief,
+                name: format!("chamber/row{}", base_id + added as u64 + 1),
+                content: format!("{ins}=>{:?}", r.output),
+                verified: true,
+            },
+        );
+        added += 1;
+    }
+    if added > 0 {
+        image.append_ledger("chamber.add", format!("rows={added}"));
+    }
+    added
+}
+
+/// Pass rate of `expr` on its arity's chamber rows. An empty chamber passes
+/// trivially (1.0), preserving pre-chamber behaviour.
+pub fn chamber_pass_rate(image: &MindImage, expr: &Expr) -> f64 {
+    let rows = chamber_rows(image, expr.arity());
+    if rows.is_empty() {
+        1.0
+    } else {
+        pass_rate(expr, &rows)
+    }
+}
+
+/// Symbolic-neural hybrid verification (idea #13): a proposer (neural head,
+/// retrieval, LLM — anything) emits candidate expressions; the symbolic
+/// verifier accepts the first that fits `rows` exactly and passes the image
+/// chamber at the held-out threshold. Proposals are data; unverifiable ones
+/// never reach the image.
+pub fn propose_and_verify(
+    image: &MindImage,
+    proposals: &[Expr],
+    rows: &[Example],
+) -> Option<Expr> {
+    proposals
+        .iter()
+        .find(|e| {
+            pass_rate(e, rows) == 1.0
+                && chamber_pass_rate(image, e) >= DEFAULT_MIN_HELD_OUT
+        })
+        .cloned()
+}
+
 /// Commit verified methods into the image, one facet and ledger record each.
 /// Quarantined groups are recorded as unverified facets with their reason.
 pub fn adopt(image: &mut MindImage, dataset: &str, outcomes: &[AdoptionOutcome]) -> (usize, usize) {
@@ -608,6 +1193,35 @@ pub fn adopt(image: &mut MindImage, dataset: &str, outcomes: &[AdoptionOutcome])
                     committed += 1;
                     continue;
                 }
+                // Permanent held-out chamber (idea #6): the method must also
+                // pass the pinned rows. An empty chamber passes trivially.
+                let chamber = chamber_pass_rate(image, &m.expr);
+                if chamber < DEFAULT_MIN_HELD_OUT {
+                    image.add_facet(
+                        "quarantine".to_string(),
+                        Facet {
+                            id,
+                            kind: FacetKind::Belief,
+                            name: format!("{dataset}/rejected{i}"),
+                            content: diagnosis_text(
+                                Cause::HeldOutBelowThreshold,
+                                m.support,
+                                chamber,
+                            ),
+                            verified: false,
+                        },
+                    );
+                    image.append_ledger(
+                        "assimilate.chamber_reject",
+                        format!(
+                            "dataset={dataset} arity={} chamber={chamber:.2} method={}",
+                            m.arity,
+                            m.expr.to_text()
+                        ),
+                    );
+                    quarantined += 1;
+                    continue;
+                }
                 image.add_facet(
                     comp,
                     Facet {
@@ -621,7 +1235,7 @@ pub fn adopt(image: &mut MindImage, dataset: &str, outcomes: &[AdoptionOutcome])
                 image.append_ledger(
                     "assimilate.commit",
                     format!(
-                        "dataset={dataset} arity={} support={} fit={:.2} held_out={:.2} method={}",
+                        "dataset={dataset} arity={} support={} fit={:.2} held_out={:.2} chamber={chamber:.2} method={}",
                         m.arity,
                         m.support,
                         m.fit_pass,
@@ -985,5 +1599,193 @@ mod tests {
         adopt(&mut img, &ds.name, &outcomes);
         let reloaded = MindImage::decode(&img.encode().unwrap()).unwrap();
         assert_eq!(answer_from_image(&reloaded, &[10.0, 4.0]), Some(14.0));
+    }
+
+    #[test]
+    fn chamber_rows_round_trip_through_facets() {
+        let mut img = MindImage::new("compact-mosaic", 1);
+        let rows = vec![row(&[1.0, 2.0], 3.0), row(&[-0.5, 2.25], 1.75)];
+        assert_eq!(chamber_add(&mut img, &rows), 2);
+        assert_eq!(chamber_rows(&img, 2), rows);
+        assert!(chamber_rows(&img, 1).is_empty());
+        assert!(img.ledger.iter().any(|r| r.op == "chamber.add"));
+        assert_eq!(img.verify_ledger(), Ok(()));
+    }
+
+    #[test]
+    fn chamber_pass_rate_defaults_to_one_without_rows() {
+        let img = MindImage::new("compact-mosaic", 1);
+        let e = Expr::parse("(add v0 v1)").unwrap();
+        assert_eq!(chamber_pass_rate(&img, &e), 1.0);
+    }
+
+    fn committed_add() -> AdoptionOutcome {
+        AdoptionOutcome::Committed(Method {
+            expr: Expr::parse("(add v0 v1)").unwrap(),
+            arity: 2,
+            support: 20,
+            fit_pass: 1.0,
+            held_out_pass: 1.0,
+        })
+    }
+
+    #[test]
+    fn chamber_rejects_method_that_fails_pinned_rows() {
+        let mut img = MindImage::new("compact-mosaic", 1);
+        // Chamber pins subtraction; the induced addition must be rejected.
+        chamber_add(
+            &mut img,
+            &[row(&[5.0, 3.0], 2.0), row(&[10.0, 4.0], 6.0)],
+        );
+        let (committed, quarantined) = adopt(&mut img, "ds", &[committed_add()]);
+        assert_eq!((committed, quarantined), (0, 1));
+        assert!(img
+            .ledger
+            .iter()
+            .any(|r| r.op == "assimilate.chamber_reject"));
+        let verified_procedures: usize = img
+            .compartments
+            .values()
+            .flatten()
+            .filter(|f| f.verified && f.kind == FacetKind::Procedure)
+            .count();
+        assert_eq!(verified_procedures, 0, "rejected method is not committed");
+        assert_eq!(img.verify_ledger(), Ok(()));
+    }
+
+    #[test]
+    fn chamber_accepts_method_that_passes_pinned_rows() {
+        let mut img = MindImage::new("compact-mosaic", 1);
+        chamber_add(
+            &mut img,
+            &[row(&[5.0, 3.0], 8.0), row(&[10.0, 4.0], 14.0)],
+        );
+        let (committed, quarantined) = adopt(&mut img, "ds", &[committed_add()]);
+        assert_eq!((committed, quarantined), (1, 0));
+        assert!(img.compartments["methods/arity2"]
+            .iter()
+            .any(|f| f.verified && f.content == "(add v0 v1)"));
+        assert_eq!(img.verify_ledger(), Ok(()));
+    }
+
+    #[test]
+    fn transfer_lifts_previous_arity_method() {
+        // Library knows x+y (arity 2); arity-3 rows are x+y+z.
+        let library = vec![Expr::parse("(add v0 v1)").unwrap()];
+        let rows: Vec<Example> = (0..12)
+            .map(|i| {
+                row(
+                    &[i as f64, (i % 3) as f64, (i % 5) as f64],
+                    (i + i % 3 + i % 5) as f64,
+                )
+            })
+            .collect();
+        let found = induce_with_transfer(&rows, 3, 7, &library).expect("transfer fit");
+        assert_eq!(found.to_text(), "(add (add v0 v1) v2)");
+    }
+
+    #[test]
+    fn transfer_falls_back_to_enumeration() {
+        let library = vec![Expr::parse("(neg v0)").unwrap()];
+        let rows: Vec<Example> = (0..12)
+            .map(|i| row(&[i as f64, (i % 3) as f64], (i + i % 3) as f64))
+            .collect();
+        let found = induce_with_transfer(&rows, 2, 5, &library).expect("plain induction");
+        assert_eq!(pass_rate(&found, &rows), 1.0);
+    }
+
+    #[test]
+    fn transfer_candidates_skip_wrong_arity() {
+        let library = vec![Expr::parse("(add v0 v1)").unwrap()];
+        assert!(transfer_candidates(&library, 2).is_empty());
+        assert_eq!(transfer_candidates(&library, 3).len(), 8);
+        assert!(transfer_candidates(&library, 0).is_empty());
+    }
+
+    #[test]
+    fn emit_rust_shows_induced_program_as_source() {
+        let src = emit_rust(&Expr::parse("(add (mul v0 c2) c1)").unwrap());
+        assert!(src.contains("pub fn induced(v: &[f64]) -> Option<f64>"), "{src}");
+        assert!(src.contains("(v[0] * 2.0)"), "{src}");
+        assert!(src.contains("+ 1.0"), "{src}");
+        let guarded = emit_rust(&Expr::parse("(div v0 v1)").unwrap());
+        assert!(guarded.contains("d == 0.0"), "zero guard emitted: {guarded}");
+    }
+
+    #[test]
+    fn fold_sums_inputs_and_round_trips() {
+        let e = Expr::parse("(fold 3 c0 (add v0 v1))").unwrap();
+        assert_eq!(e.arity(), 3);
+        assert_eq!(e.eval(&[1.0, 2.0, 3.0]), Some(6.0));
+        assert_eq!(e.eval(&[1.0, 2.0]), None, "fold needs all counted inputs");
+        assert_eq!(Expr::parse(&e.to_text()).unwrap(), e);
+        assert!(emit_rust(&e).contains("for i in 0..3"), "{}", emit_rust(&e));
+    }
+
+    #[test]
+    fn folddyn_runtime_count_and_dyn_eval() {
+        let e = Expr::parse("(folddyn 3 c0 (add v0 v1))").unwrap();
+        assert!(e.has_fold_dyn());
+        assert_eq!(e.eval(&[1.0, 2.0, 3.0, 3.0]), Some(6.0));
+        assert_eq!(e.eval(&[1.0, 2.0, 3.0, 2.0]), Some(3.0), "count from input");
+        assert_eq!(e.eval(&[1.0, 2.0]), None, "count slot missing");
+        assert_eq!(e.eval(&[1.0, 2.0, 3.0, 9.0]), None, "count exceeds inputs");
+        assert_eq!(Expr::parse(&e.to_text()).unwrap(), e);
+        assert!(emit_rust(&e).contains("as usize"), "{}", emit_rust(&e));
+        assert!(!Expr::parse("(add v0 v1)").unwrap().has_fold_dyn());
+    }
+
+    #[test]
+    fn foldn_expression_count_eval() {
+        // count is an expression (v2), inputs feed v0/v1; sum v0+v1 repeated
+        // v2 times starting from 0 -> count*(1+2).
+        let e = Expr::parse("(foldn v2 c0 (add v0 v1))").unwrap();
+        assert!(e.has_dynamic());
+        assert!(!e.has_fold_dyn());
+        assert_eq!(e.arity(), 3);
+        assert_eq!(e.eval(&[1.0, 2.0, 3.0]), Some(6.0), "1+2+3");
+        assert_eq!(e.eval(&[1.0, 2.0, 0.0]), Some(0.0), "zero count");
+        assert_eq!(e.eval(&[1.0, 2.0, 4.0]), None, "count exceeds inputs");
+        assert_eq!(e.eval(&[1.0, 2.0]), None, "count slot missing");
+        assert_eq!(Expr::parse(&e.to_text()).unwrap(), e);
+        assert!(
+            emit_rust(&e).contains("for i in 0..n"),
+            "{}",
+            emit_rust(&e)
+        );
+        // Round trip through emitted rust is not run (no JIT); text is the
+        // stored form.
+        assert_eq!(e.to_text(), "(foldn v2 c0 (add v0 v1))");
+    }
+
+    #[test]
+    fn index_reads_dynamic_input_slot() {
+        let e = Expr::parse("(index v0)").unwrap();
+        assert!(e.has_dynamic());
+        assert_eq!(e.eval(&[2.0, 10.0, 20.0, 30.0]), Some(20.0));
+        assert_eq!(e.eval(&[9.0, 10.0]), None, "index out of range");
+        assert_eq!(Expr::parse(&e.to_text()).unwrap(), e);
+        assert!(emit_rust(&e).contains("as usize"), "{}", emit_rust(&e));
+    }
+
+    #[test]
+    fn propose_and_verify_picks_symbolically_sound_proposal() {
+        let mut img = MindImage::new("compact-mosaic", 1);
+        // Chamber pins subtraction; rows fit addition. The verifier must
+        // reject the fitting-but-chamber-failing proposal.
+        chamber_add(&mut img, &[row(&[5.0, 3.0], 2.0)]);
+        let rows = vec![row(&[5.0, 3.0], 8.0), row(&[10.0, 4.0], 14.0)];
+        let add = Expr::parse("(add v0 v1)").unwrap();
+        let sub = Expr::parse("(sub v0 v1)").unwrap();
+        assert_eq!(
+            propose_and_verify(&img, std::slice::from_ref(&add), &rows),
+            None
+        );
+        // With subtraction-fitting rows the sound proposal wins over add.
+        let sub_rows = vec![row(&[5.0, 3.0], 2.0), row(&[10.0, 4.0], 6.0)];
+        assert_eq!(
+            propose_and_verify(&img, &[add, sub.clone()], &sub_rows),
+            Some(sub)
+        );
     }
 }

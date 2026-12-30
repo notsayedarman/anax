@@ -3,7 +3,7 @@
 use anax_core::json::Json;
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Startup configuration of one engine daemon.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,6 +12,11 @@ pub struct EngineConfig {
     pub vram_mib: u32,
     pub reserve_mib: u32,
     pub socket: PathBuf,
+    /// Optional TCP listen address (e.g. "127.0.0.1:0" or "0.0.0.0:8080").
+    /// When set, the daemon also binds a TCP listener serving the same
+    /// line protocol as the Unix socket, enabling cross-machine sync
+    /// (idea #20). Default None: Unix socket only.
+    pub tcp_listen: Option<String>,
     /// When set, an opened image must carry a valid signature by this key.
     pub trusted_pubkey: Option<[u8; 32]>,
 }
@@ -40,6 +45,7 @@ impl EngineConfig {
             vram_mib: 2048,
             reserve_mib: 64,
             socket: PathBuf::from("/tmp/anax-test.sock"),
+            tcp_listen: None,
             trusted_pubkey: None,
         }
     }
@@ -175,11 +181,22 @@ pub fn probe_device_free_mib() -> Option<u32> {
     crate::platform::vram_free_mib()
 }
 
+/// Shared daemon internals behind an `Arc`, so background threads (the
+/// stream watcher) can own a clone of the daemon and keep working between
+/// requests.
+pub(crate) struct DaemonInner {
+    pub(crate) state: Mutex<RuntimeState>,
+    pub(crate) subscribers: Mutex<Vec<Sender<Event>>>,
+    pub(crate) stream_watch: Mutex<Option<crate::engine::stream::WatchHandle>>,
+    pub(crate) stream_stats: Mutex<crate::engine::stream::WatchStats>,
+}
+
 /// The daemon: configuration, shared state and the event subscriber list.
+/// Cloning is cheap (an `Arc` bump plus the config); clones share all state.
+#[derive(Clone)]
 pub struct Daemon {
     pub config: EngineConfig,
-    state: Mutex<RuntimeState>,
-    subscribers: Mutex<Vec<Sender<Event>>>,
+    pub(crate) inner: Arc<DaemonInner>,
 }
 
 impl Daemon {
@@ -187,28 +204,40 @@ impl Daemon {
         let state = RuntimeState::new(&config);
         Daemon {
             config,
-            state: Mutex::new(state),
-            subscribers: Mutex::new(Vec::new()),
+            inner: Arc::new(DaemonInner {
+                state: Mutex::new(state),
+                subscribers: Mutex::new(Vec::new()),
+                stream_watch: Mutex::new(None),
+                stream_stats: Mutex::new(Default::default()),
+            }),
         }
     }
 
     /// Lock the runtime state. A poisoned lock is recovered: a panic in one
     /// request must not take down the whole daemon.
     pub fn state(&self) -> MutexGuard<'_, RuntimeState> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner())
+        self.inner
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
     }
 
     /// Broadcast one event to every connected subscriber. Dead subscribers
     /// are dropped here. With no subscribers (the CLI-only case) this is a no-op.
     pub fn emit(&self, event: Event) {
-        let mut subs = self.subscribers.lock().unwrap_or_else(|e| e.into_inner());
+        let mut subs = self
+            .inner
+            .subscribers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         subs.retain(|s| s.send(event.clone()).is_ok());
     }
 
     /// Register one event subscriber.
     pub fn subscribe(&self) -> std::sync::mpsc::Receiver<Event> {
         let (tx, rx) = std::sync::mpsc::channel();
-        self.subscribers
+        self.inner
+            .subscribers
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .push(tx);

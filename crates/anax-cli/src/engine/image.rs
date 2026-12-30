@@ -111,10 +111,10 @@ pub fn view(state: &RuntimeState) -> Option<MindImage> {
 /// On the base, the mutation is saved durably and replaces the base image.
 /// On a branch, only facets the mutation added are written to the overlay;
 /// the base file is never touched. A failure leaves everything untouched.
-pub fn mutate(
+pub fn mutate<T>(
     app: &Daemon,
-    f: impl FnOnce(&mut MindImage) -> Result<u64, ApiError>,
-) -> Result<u64, ApiError> {
+    f: impl FnOnce(&mut MindImage) -> Result<T, ApiError>,
+) -> Result<T, ApiError> {
     use crate::engine::state::Active;
     let mut state = app.state();
     let path = state
@@ -130,7 +130,7 @@ pub fn mutate(
                 .ok_or_else(|| ApiError::conflict("no image is open"))?
                 .base()
                 .clone();
-            let seq = f(&mut image)?;
+            let result = f(&mut image)?;
             journal::save_durable(&image, &path)
                 .map_err(|e| ApiError::internal(format!("saving {}: {e}", path.display())))?;
             state
@@ -143,11 +143,11 @@ pub fn mutate(
                 obj(vec![
                     ("path", Json::Str(path.display().to_string())),
                     ("version", Json::Num(image.identity.version as f64)),
-                    ("ledgerSeq", Json::Num(seq as f64)),
+                    ("ledgerSeq", Json::Num(image.ledger.len() as f64)),
                     ("scope", Json::Str("base".into())),
                 ]),
             ));
-            Ok(seq)
+            Ok(result)
         }
         Active::Branch(id) => {
             let before = state
@@ -158,7 +158,7 @@ pub fn mutate(
                 .map_err(|e| ApiError::conflict(format!("branch {id}: {e:?}")))?;
             let mut image = state.store.as_ref().expect("checked above").base().clone();
             image.compartments = before.clone();
-            f(&mut image)?;
+            let result = f(&mut image)?;
             let store = state.store.as_mut().expect("checked above");
             for (compartment, facets) in &image.compartments {
                 for facet in facets {
@@ -184,7 +184,7 @@ pub fn mutate(
                     ("scope", Json::Str("branch".into())),
                 ]),
             ));
-            Ok(seq)
+            Ok(result)
         }
     }
 }

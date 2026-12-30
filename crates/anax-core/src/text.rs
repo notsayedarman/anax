@@ -17,6 +17,9 @@ pub enum TextOp {
     AddPrefix(String),
     AddSuffix(String),
     Replace(String, String),
+    Take(usize),
+    Drop(usize),
+    Capitalize,
 }
 
 impl TextOp {
@@ -31,6 +34,15 @@ impl TextOp {
             TextOp::AddPrefix(p) => format!("{p}{s}"),
             TextOp::AddSuffix(p) => format!("{s}{p}"),
             TextOp::Replace(a, b) => s.replacen(a.as_str(), b, 1),
+            TextOp::Take(n) => s.chars().take(*n).collect(),
+            TextOp::Drop(n) => s.chars().skip(*n).collect(),
+            TextOp::Capitalize => {
+                let mut c = s.chars();
+                match c.next() {
+                    None => String::new(),
+                    Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+                }
+            }
         }
     }
 
@@ -50,6 +62,9 @@ impl TextOp {
                 escape_operand(a, true),
                 escape_operand(b, true)
             ),
+            TextOp::Take(n) => format!("take[{n}]"),
+            TextOp::Drop(n) => format!("drop[{n}]"),
+            TextOp::Capitalize => "capitalize".into(),
         }
     }
 }
@@ -178,6 +193,15 @@ impl TextMethod {
                     let (a, b) = (&inner[..i], &inner[i + 2..]);
                     TextOp::Replace(unescape_operand(a), unescape_operand(b))
                 }
+                p if p.starts_with("take[") => {
+                    let n: usize = p[5..p.len() - 1].parse().ok()?;
+                    TextOp::Take(n)
+                }
+                p if p.starts_with("drop[") => {
+                    let n: usize = p[5..p.len() - 1].parse().ok()?;
+                    TextOp::Drop(n)
+                }
+                "capitalize" => TextOp::Capitalize,
                 _ => return None,
             };
             ops.push(op);
@@ -249,6 +273,30 @@ pub fn candidate_ops(rows: &[TextRow]) -> Vec<TextOp> {
     }
     if !pin.is_empty() && !pout.is_empty() {
         ops.push(TextOp::Replace(pin, pout));
+    }
+    // take[n] / drop[n]: consistent length changes across all rows.
+    let take_ns: Vec<usize> = rows
+        .iter()
+        .filter(|(i, o)| i.len() >= o.len() && i.starts_with(o.as_str()))
+        .map(|(_, o)| o.len())
+        .collect();
+    if take_ns.len() == rows.len() && !take_ns.is_empty() {
+        ops.push(TextOp::Take(take_ns[0]));
+    }
+    let drop_ns: Vec<usize> = rows
+        .iter()
+        .filter(|(i, o)| i.len() >= o.len() && i.ends_with(o.as_str()))
+        .map(|(i, o)| i.len() - o.len())
+        .collect();
+    if drop_ns.len() == rows.len() && !drop_ns.is_empty() {
+        ops.push(TextOp::Drop(drop_ns[0]));
+    }
+    // capitalize: any input starts lowercase, output starts uppercase.
+    if rows.iter().any(|(i, o)| {
+        i.chars().next().is_some_and(|c| c.is_lowercase())
+            && o.chars().next().is_some_and(|c| c.is_uppercase())
+    }) {
+        ops.push(TextOp::Capitalize);
     }
     ops
 }

@@ -197,6 +197,7 @@ impl Config {
             vram_mib: self.vram_mib,
             reserve_mib: self.reserve_mib,
             socket: self.socket.clone(),
+            tcp_listen: None,
             // Lenient here; `commands::engine::resolve` rejects a malformed key.
             trusted_pubkey: anax_core::image::hash_from_hex(&self.trusted_pubkey),
         }

@@ -1,5 +1,6 @@
 use crate::flag;
 use anax_core::image::MindImage;
+use anax_core::assimilate::Example;
 use std::path::Path;
 use std::process::Command;
 
@@ -69,6 +70,12 @@ pub(crate) fn feed_cmd(args: &[String]) {
     use anax_core::text::assimilate_text;
     use std::time::Instant;
 
+    // `anax feed query --image .anax --inputs 1,2,3` answers from learned methods.
+    if args.first().map(|a| a.as_str()) == Some("query") {
+        query_cmd(args);
+        return;
+    }
+
     let datasets =
         dataset_list(flag(args, "--dataset"), flag(args, "--manifest")).unwrap_or_else(|e| {
             eprintln!("{e}");
@@ -102,7 +109,7 @@ pub(crate) fn feed_cmd(args: &[String]) {
         .unwrap_or(f64::MAX);
     let max_nodes: usize = flag(args, "--max-nodes")
         .and_then(|v| v.parse().ok())
-        .unwrap_or(5);
+        .unwrap_or(8);
     let min_held_out: f64 = flag(args, "--min-held-out")
         .and_then(|v| v.parse().ok())
         .unwrap_or(0.9);
@@ -168,18 +175,15 @@ pub(crate) fn feed_cmd(args: &[String]) {
             let (c, pass) = if use_llm {
                 llm_propose_method(&mut image, &name, chunk, base_url.as_deref(), &model)
             } else if is_numeric {
-                use anax_core::assimilate::{self, AdoptionOutcome, Example};
+                use anax_core::assimilate::{self, AdoptionOutcome};
+                // Detect delimiter from the first line of this batch.
+                let delim = chunk
+                    .first()
+                    .map(|l| detect_delimiter(l))
+                    .unwrap_or(',');
                 let raw: Vec<Example> = chunk
                     .iter()
-                    .filter_map(|l| {
-                        let vals: Option<Vec<f64>> =
-                            l.split(',').map(|v| v.trim().parse().ok()).collect();
-                        let vals = vals?;
-                        (vals.len() >= 2).then(|| Example {
-                            inputs: vals[..vals.len() - 1].to_vec(),
-                            output: *vals.last().unwrap(),
-                        })
-                    })
+                    .filter_map(|l| parse_numeric_line(l, delim))
                     .collect();
                 let ds = assimilate::clean(&name, raw);
                 let outcomes = assimilate::assimilate_with(&ds, max_nodes, min_held_out);
@@ -261,6 +265,72 @@ pub(crate) fn feed_cmd(args: &[String]) {
         "fed {rows_done} rows from {files_done}/{files_total} datasets in {:.1}s: {committed} batches with a commit, {quarantined} quarantined",
         started.elapsed().as_secs_f64()
     );
+}
+
+/// Answer from learned methods: `anax feed query --image .anax --inputs 1,2,3`.
+fn query_cmd(args: &[String]) {
+    use anax_core::routing::route;
+
+    let image_path = flag(args, "--image").unwrap_or(".anax");
+    let inputs_str = flag(args, "--inputs").unwrap_or_else(|| {
+        eprintln!("--inputs required (comma-separated numbers)");
+        std::process::exit(2);
+    });
+    let inputs: Vec<f64> = inputs_str
+        .split(',')
+        .map(|v| v.trim().parse::<f64>())
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap_or_else(|e| {
+            eprintln!("parse --inputs: {e}");
+            std::process::exit(2);
+        });
+    if inputs.is_empty() {
+        eprintln!("--inputs must not be empty");
+        std::process::exit(2);
+    }
+
+    let image = MindImage::load(Path::new(image_path)).unwrap_or_else(|e| {
+        eprintln!("load {image_path}: {e}");
+        std::process::exit(1);
+    });
+    match route(&image, &inputs) {
+        Some(r) => {
+            println!(
+                "{} = {}  (method {} in {})",
+                r.value, r.value, r.method, r.compartment
+            );
+        }
+        None => {
+            println!("no learned method applies to inputs {inputs:?}");
+        }
+    }
+}
+
+/// Detect the delimiter from a line: comma, tab, semicolon, or pipe.
+fn detect_delimiter(line: &str) -> char {
+    let mut counts = [(',', 0), ('\t', 0), (';', 0), ('|', 0)];
+    for c in line.chars() {
+        for (d, n) in &mut counts {
+            if c == *d {
+                *n += 1;
+            }
+        }
+    }
+    counts.into_iter().max_by_key(|(_, n)| *n).map(|(d, _)| d).unwrap_or(',')
+}
+
+/// Parse one numeric CSV-style line into (inputs, output) using `delim`.
+/// Returns None if any field is non-numeric (e.g. a header row).
+fn parse_numeric_line(line: &str, delim: char) -> Option<Example> {
+    let vals: Option<Vec<f64>> = line
+        .split(delim)
+        .map(|v| v.trim().parse().ok())
+        .collect();
+    let vals = vals?;
+    (vals.len() >= 2).then(|| Example {
+        inputs: vals[..vals.len() - 1].to_vec(),
+        output: *vals.last().unwrap(),
+    })
 }
 
 fn json_escape(s: &str) -> String {

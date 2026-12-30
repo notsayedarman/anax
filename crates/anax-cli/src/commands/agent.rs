@@ -10,6 +10,7 @@
 use crate::config::{self, Config};
 use crate::engine;
 use crate::engine::state::EngineConfig;
+use crate::mcp;
 use anax_core::action::ActionClass;
 use anax_core::json::Json;
 use anyhow::{Result, anyhow, bail};
@@ -174,6 +175,7 @@ struct ToolCtx {
     workspace: PathBuf,
     dry_run: bool,
     yes: bool,
+    mcp: Option<mcp::McpClient>,
 }
 
 fn tool(name: &str, description: &str, properties: Json, required: &[&str]) -> Json {
@@ -205,8 +207,8 @@ fn str_prop() -> Json {
     obj(vec![("type", Json::Str("string".into()))])
 }
 
-fn tool_defs() -> Vec<Json> {
-    vec![
+fn tool_defs(mcp_tools: &[Json]) -> Vec<Json> {
+    let mut out = vec![
         tool(
             "runtime_call",
             "Call the Anax engine API. Reads: GET /api/health, /api/state, /api/image, /api/methods, /api/ledger, /api/branch, /api/resource. Writes: POST /api/ask, /api/assimilate, /api/image/create, /api/image/save, /api/image/verify, /api/branch, /api/resource/admit.",
@@ -256,13 +258,24 @@ fn tool_defs() -> Vec<Json> {
             obj(vec![("command", str_prop())]),
             &["command"],
         ),
-    ]
+        tool(
+            "self_edit_file",
+            "Edit a tracked, clean Rust source file in a git workspace: applies the edit, runs cargo test, and reverts via git checkout on failure. Refused unless the file is git-tracked and clean.",
+            obj(vec![("path", str_prop()), ("content", str_prop())]),
+            &["path", "content"],
+        ),
+    ];
+    // MCP-provided tools (wiki search, fetch, domain list) appended last.
+    for mt in mcp_tools {
+        out.push(mcp::mcp_tool_def(mt));
+    }
+    out
 }
 
 fn classify(name: &str, args: &Json) -> ActionClass {
     match name {
         "read_file" | "list_files" | "search_files" => ActionClass::Read,
-        "write_file" | "run_shell" => ActionClass::Irreversible,
+        "write_file" | "run_shell" | "self_edit_file" => ActionClass::Irreversible,
         "runtime_call" => {
             let method = args.get("method").and_then(Json::as_str).unwrap_or("GET");
             if method == "GET" {
@@ -282,7 +295,13 @@ fn classify(name: &str, args: &Json) -> ActionClass {
                 }
             }
         }
-        _ => ActionClass::Irreversible,
+        _ => {
+            if mcp::is_mcp_tool(name) {
+                ActionClass::Read
+            } else {
+                ActionClass::Irreversible
+            }
+        }
     }
 }
 
@@ -300,10 +319,18 @@ fn approve(name: &str, args: &Json, class: ActionClass) -> bool {
         .unwrap_or(false)
 }
 
-fn execute(name: &str, args: &Json, ctx: &ToolCtx) -> Result<String> {
+fn execute(name: &str, args: &Json, ctx: &mut ToolCtx) -> Result<String> {
     let class = classify(name, args);
     if ctx.dry_run {
         return Ok(format!("dry run: {name}({args}) not executed"));
+    }
+    // MCP-provided tools run through the stdio MCP server.
+    if mcp::is_mcp_tool(name) {
+        let mcp = ctx
+            .mcp
+            .as_mut()
+            .ok_or_else(|| anyhow!("MCP client not available for {name}"))?;
+        return mcp.call_tool(name, args);
     }
     match class {
         ActionClass::Read => {}
@@ -324,7 +351,7 @@ fn execute(name: &str, args: &Json, ctx: &ToolCtx) -> Result<String> {
 }
 
 /// The tool bodies, after the permission gate.
-fn run_tool(name: &str, args: &Json, ctx: &ToolCtx) -> Result<String> {
+fn run_tool(name: &str, args: &Json, ctx: &mut ToolCtx) -> Result<String> {
     match name {
         "runtime_call" => {
             let method = args.get("method").and_then(Json::as_str).unwrap_or("GET");
@@ -416,12 +443,108 @@ fn run_tool(name: &str, args: &Json, ctx: &ToolCtx) -> Result<String> {
                 clip(&String::from_utf8_lossy(&out.stderr), 64 * 1024)
             ))
         }
+        "self_edit_file" => {
+            let rel = args.get("path").and_then(Json::as_str).unwrap_or("");
+            let content = args.get("content").and_then(Json::as_str).unwrap_or("");
+            self_edit_file(&ctx.workspace, rel, content)
+        }
         other => Ok(format!("unknown tool {other}")),
     }
 }
 
 fn workspace_path(workspace: &Path, raw: &str) -> Result<PathBuf> {
     crate::engine::image::workspace_path(workspace, raw).map_err(|e| anyhow!("{}", e.message))
+}
+
+/// Git state of one workspace-relative path: (inside a work tree, tracked,
+/// clean). Any git failure reads as `false` for that component.
+fn git_path_state(workspace: &Path, rel: &str) -> (bool, bool, bool) {
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .arg("-C")
+            .arg(workspace)
+            .args(args)
+            .output()
+    };
+    let inside = git(&["rev-parse", "--is-inside-work-tree"]).is_ok_and(|o| {
+        o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == "true"
+    });
+    if !inside {
+        return (false, false, false);
+    }
+    let tracked = git(&["ls-files", "--error-unmatch", "--", rel])
+        .is_ok_and(|o| o.status.success());
+    let clean = git(&["status", "--porcelain", "--", rel])
+        .is_ok_and(|o| o.status.success() && o.stdout.is_empty());
+    (inside, tracked, clean)
+}
+
+fn git_revert(workspace: &Path, rel: &str) -> bool {
+    Command::new("git")
+        .arg("-C")
+        .arg(workspace)
+        .args(["checkout", "--", rel])
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
+/// Gated self-edit loop (idea #17): edit a Rust source file only when git
+/// can reverse it (tracked + clean, mirroring the engine's self-edit-check
+/// `gitReversible` verdict), run `cargo test`, and revert via
+/// `git checkout -- <path>` when the tests fail (or cannot run).
+fn self_edit_file(workspace: &Path, rel_raw: &str, content: &str) -> Result<String> {
+    let path = workspace_path(workspace, rel_raw)?;
+    if path.extension().is_none_or(|e| e != "rs") {
+        bail!("self_edit_file only edits Rust source (.rs): {rel_raw}");
+    }
+    let rel = path
+        .strip_prefix(workspace)
+        .unwrap_or(&path)
+        .display()
+        .to_string();
+    let (inside, tracked, clean) = git_path_state(workspace, &rel);
+    if !inside || !tracked || !clean {
+        bail!(
+            "self-edit refused for {rel}: gitReversible=false \
+             (inside_work_tree={inside} tracked={tracked} clean={clean}); \
+             commit the file in a git repo first"
+        );
+    }
+    let original = std::fs::read_to_string(&path)?;
+    if original == content {
+        return Ok(format!(
+            "self-edit no-op: {rel} already has the proposed content (tests not run)"
+        ));
+    }
+    std::fs::write(&path, content)?;
+    match Command::new("cargo")
+        .arg("test")
+        .current_dir(workspace)
+        .output()
+    {
+        Ok(out) if out.status.success() => {
+            Ok(format!("self-edit applied to {rel}; cargo test passed"))
+        }
+        Ok(out) => {
+            let reverted = git_revert(workspace, &rel);
+            let restored = std::fs::read_to_string(&path)
+                .map(|s| s == original)
+                .unwrap_or(false);
+            bail!(
+                "self-edit to {rel} FAILED cargo test (exit {}); \
+                 reverted via git checkout (git_ok={reverted} restored={restored}):\n{}",
+                out.status.code().unwrap_or(-1),
+                clip(&String::from_utf8_lossy(&out.stderr), 4096)
+            );
+        }
+        Err(e) => {
+            let reverted = git_revert(workspace, &rel);
+            bail!(
+                "self-edit to {rel}: could not run cargo test ({e}); \
+                 reverted via git checkout (git_ok={reverted})"
+            );
+        }
+    }
 }
 
 fn walk(
@@ -467,6 +590,7 @@ fn walk(
 fn complete_streaming(
     config: &Config,
     messages: &[Json],
+    tools: &[Json],
     on_delta: &mut dyn FnMut(&str),
 ) -> Result<Json> {
     let url = format!(
@@ -476,7 +600,7 @@ fn complete_streaming(
     let body = obj(vec![
         ("model", Json::Str(config.agent_model.clone())),
         ("messages", Json::Arr(messages.to_vec())),
-        ("tools", Json::Arr(tool_defs())),
+        ("tools", Json::Arr(tools.to_vec())),
         ("temperature", Json::Num(0.0)),
         ("stream", Json::Bool(true)),
     ]);
@@ -664,6 +788,28 @@ pub fn chat(args: &[String]) -> Result<()> {
     let max_steps: usize = crate::flag(args, "--max-steps")
         .and_then(|v| v.parse().ok())
         .unwrap_or(6);
+    let mcp_enabled = args.iter().any(|a| a == "--mcp");
+    let mut mcp_client: Option<mcp::McpClient> = None;
+    let mut mcp_tool_defs: Vec<Json> = Vec::new();
+    if mcp_enabled {
+        match mcp::McpClient::spawn() {
+            Ok(mut client) => {
+                if client.initialize().is_ok() {
+                    match client.list_tools() {
+                        Ok(tools) => {
+                            mcp_tool_defs = tools.iter().map(mcp::mcp_tool_def).collect();
+                            mcp_client = Some(client);
+                        }
+                        Err(e) => eprintln!("mcp tools/list failed: {e}"),
+                    }
+                } else {
+                    eprintln!("mcp initialize failed");
+                }
+            }
+            Err(e) => eprintln!("mcp server unavailable (wiki tools disabled): {e}"),
+        }
+    }
+    let all_tools = tool_defs(&mcp_tool_defs);
     let dir = sessions_dir();
     let title = crate::flag(args, "--title").unwrap_or("New session");
     let mut session = crate::flag(args, "--session").map(str::to_string);
@@ -674,14 +820,21 @@ pub fn chat(args: &[String]) -> Result<()> {
     let mut messages: Vec<Json> = vec![msg("system", SYSTEM)];
     messages.extend(load_messages(&dir, &session)?);
     let text = positional(args).join(" ");
+    let mut ctx = ToolCtx {
+        engine: engine.clone(),
+        workspace: engine.workspace.clone(),
+        dry_run,
+        yes,
+        mcp: mcp_client,
+    };
 
-    let turn = |messages: &mut Vec<Json>, text: &str| -> Result<()> {
+    let turn = |messages: &mut Vec<Json>, text: &str, ctx: &mut ToolCtx| -> Result<()> {
         let user = msg("user", text);
         messages.push(user.clone());
         append_message(&dir, &session, &user)?;
         for _ in 0..max_steps {
             let mut printed = false;
-            let reply = complete_streaming(&config, messages, &mut |delta| {
+            let reply = complete_streaming(&config, messages, &all_tools, &mut |delta| {
                 print!("{delta}");
                 let _ = std::io::stdout().flush();
                 printed = true;
@@ -717,14 +870,8 @@ pub fn chat(args: &[String]) -> Result<()> {
                     .unwrap_or("{}");
                 let args_json = Json::parse(raw).unwrap_or(Json::Obj(BTreeMap::new()));
                 println!("-> {name}({args_json})");
-                let ctx = ToolCtx {
-                    engine: engine.clone(),
-                    workspace: engine.workspace.clone(),
-                    dry_run,
-                    yes,
-                };
                 let result =
-                    execute(name, &args_json, &ctx).unwrap_or_else(|e| format!("error: {e}"));
+                    execute(name, &args_json, ctx).unwrap_or_else(|e| format!("error: {e}"));
                 println!("   {}", clip(&result.replace('\n', " "), 300));
                 let tool_message = obj(vec![
                     ("role", Json::Str("tool".into())),
@@ -743,7 +890,7 @@ pub fn chat(args: &[String]) -> Result<()> {
     };
 
     if !text.is_empty() {
-        turn(&mut messages, &text)?;
+        turn(&mut messages, &text, &mut ctx)?;
     } else {
         let stdin = std::io::stdin();
         loop {
@@ -760,7 +907,7 @@ pub fn chat(args: &[String]) -> Result<()> {
             if matches!(line, "exit" | "quit") {
                 break;
             }
-            if let Err(e) = turn(&mut messages, line) {
+            if let Err(e) = turn(&mut messages, line, &mut ctx) {
                 eprintln!("error: {e}");
             }
         }
@@ -869,14 +1016,15 @@ mod tests {
     #[test]
     fn dry_run_executes_nothing() {
         let dir = temp_dir("dry");
-        let ctx = ToolCtx {
+        let mut ctx = ToolCtx {
             engine: EngineConfig::for_test(dir.clone()),
             workspace: dir.clone(),
             dry_run: true,
             yes: true,
+            mcp: None,
         };
         let args = Json::parse(r#"{"path":"x.txt","content":"data"}"#).unwrap();
-        let result = execute("write_file", &args, &ctx).unwrap();
+        let result = execute("write_file", &args, &mut ctx).unwrap();
         assert!(result.starts_with("dry run"));
         assert!(!dir.join("x.txt").exists());
         std::fs::remove_dir_all(&dir).unwrap();
@@ -886,18 +1034,19 @@ mod tests {
     fn file_tools_stay_inside_the_workspace() {
         let dir = temp_dir("sandbox");
         std::fs::create_dir_all(dir.join("a")).unwrap();
-        let ctx = ToolCtx {
+        let mut ctx = ToolCtx {
             engine: EngineConfig::for_test(dir.clone()),
             workspace: dir.clone(),
             dry_run: false,
             yes: true,
+            mcp: None,
         };
         let ok = Json::parse(r#"{"path":"a/note.txt","content":"hi"}"#).unwrap();
-        assert!(run_tool("write_file", &ok, &ctx).unwrap().contains("wrote"));
+        assert!(run_tool("write_file", &ok, &mut ctx).unwrap().contains("wrote"));
         let read = Json::parse(r#"{"path":"a/note.txt"}"#).unwrap();
-        assert_eq!(run_tool("read_file", &read, &ctx).unwrap(), "hi");
+        assert_eq!(run_tool("read_file", &read, &mut ctx).unwrap(), "hi");
         let escape = Json::parse(r#"{"path":"../outside.txt","content":"x"}"#).unwrap();
-        assert!(run_tool("write_file", &escape, &ctx).is_err());
+        assert!(run_tool("write_file", &escape, &mut ctx).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -945,7 +1094,7 @@ mod tests {
         ]);
         let config = config_for(url);
         let mut seen = String::new();
-        let reply = complete_streaming(&config, &[msg("user", "hi")], &mut |delta| {
+        let reply = complete_streaming(&config, &[msg("user", "hi")], &[], &mut |delta| {
             seen.push_str(delta)
         })
         .unwrap();
@@ -961,7 +1110,7 @@ mod tests {
             r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"path\":\"/api/health\"}"}}]}}]}"#,
         ]);
         let config = config_for(url);
-        let reply = complete_streaming(&config, &[msg("user", "go")], &mut |_| {}).unwrap();
+        let reply = complete_streaming(&config, &[msg("user", "go")], &[], &mut |_| {}).unwrap();
         let calls = reply.get("tool_calls").and_then(Json::as_array).unwrap();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].get("id").and_then(Json::as_str), Some("call_1"));
@@ -1000,5 +1149,140 @@ mod tests {
         .map(|s| s.to_string())
         .collect();
         assert_eq!(positional(&args), vec!["hello", "world"]);
+    }
+
+    fn git_ok(dir: &Path, args: &[&str]) -> bool {
+        Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    fn tooling_available() -> bool {
+        Command::new("git")
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+            && Command::new("cargo")
+                .arg("--version")
+                .output()
+                .is_ok_and(|o| o.status.success())
+    }
+
+    const FIXTURE_BEFORE: &str = "pub fn answer() -> u32 { 41 }\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn it_works() { assert_eq!(super::answer(), 41); }\n}\n";
+
+    fn selfedit_repo(tag: &str) -> PathBuf {
+        let dir = temp_dir(tag);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            "[package]\nname = \"selfedit-fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("src/lib.rs"), FIXTURE_BEFORE).unwrap();
+        assert!(git_ok(&dir, &["init", "-q"]));
+        assert!(git_ok(&dir, &["add", "-A"]));
+        assert!(git_ok(
+            &dir,
+            &["-c", "user.email=a@b.c", "-c", "user.name=t", "commit", "-qm", "init"]
+        ));
+        dir
+    }
+
+    fn selfedit_ctx(dir: PathBuf) -> ToolCtx {
+        ToolCtx {
+            engine: EngineConfig::for_test(dir.clone()),
+            workspace: dir,
+            dry_run: false,
+            yes: true,
+            mcp: None,
+        }
+    }
+
+    fn edit_args(content: &str) -> Json {
+        obj(vec![
+            ("path", Json::Str("src/lib.rs".into())),
+            ("content", Json::Str(content.into())),
+        ])
+    }
+
+    #[test]
+    fn self_edit_applies_when_tests_pass() {
+        if !tooling_available() {
+            eprintln!("skip: git/cargo not found");
+            return;
+        }
+        assert_eq!(
+            classify("self_edit_file", &Json::Null),
+            ActionClass::Irreversible
+        );
+        let dir = selfedit_repo("ok");
+        let mut ctx = selfedit_ctx(dir.clone());
+        let after = FIXTURE_BEFORE.replace("41", "42");
+        let result = run_tool("self_edit_file", &edit_args(&after), &mut ctx).unwrap();
+        assert!(result.contains("cargo test passed"), "{result}");
+        let now = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();
+        assert!(now.contains("42"), "edit kept: {now}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn self_edit_reverts_via_git_when_tests_fail() {
+        if !tooling_available() {
+            eprintln!("skip: git/cargo not found");
+            return;
+        }
+        let dir = selfedit_repo("bad");
+        let mut ctx = selfedit_ctx(dir.clone());
+        // Breaks the fixture's own test (still expects 41).
+        let broken = FIXTURE_BEFORE.replace(
+            "pub fn answer() -> u32 { 41 }",
+            "pub fn answer() -> u32 { 99 }",
+        );
+        let err = run_tool("self_edit_file", &edit_args(&broken), &mut ctx).unwrap_err();
+        assert!(
+            err.to_string().contains("reverted via git checkout"),
+            "{err}"
+        );
+        let now = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();
+        assert_eq!(now, FIXTURE_BEFORE, "git revert restored the original");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn self_edit_refused_without_git_or_for_non_source() {
+        if !tooling_available() {
+            eprintln!("skip: git/cargo not found");
+            return;
+        }
+        // No git repo: gitReversible=false, file untouched.
+        let dir = temp_dir("nogit");
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src/lib.rs"), FIXTURE_BEFORE).unwrap();
+        let mut ctx = selfedit_ctx(dir.clone());
+        let err = run_tool(
+            "self_edit_file",
+            &edit_args(&FIXTURE_BEFORE.replace("41", "42")),
+            &mut ctx,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("gitReversible=false"), "{err}");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("src/lib.rs")).unwrap(),
+            FIXTURE_BEFORE
+        );
+        // Non-.rs paths are refused even inside a repo.
+        let repo = selfedit_repo("nonsource");
+        let mut ctx = selfedit_ctx(repo.clone());
+        let args = obj(vec![
+            ("path", Json::Str("Cargo.toml".into())),
+            ("content", Json::Str("x".into())),
+        ]);
+        let err = run_tool("self_edit_file", &args, &mut ctx).unwrap_err();
+        assert!(err.to_string().contains(".rs"), "{err}");
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::remove_dir_all(&repo).unwrap();
     }
 }

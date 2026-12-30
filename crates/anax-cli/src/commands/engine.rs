@@ -17,6 +17,7 @@ pub fn resolve(
     socket: Option<PathBuf>,
     vram_mib: Option<u32>,
     reserve_mib: Option<u32>,
+    tcp_listen: Option<String>,
 ) -> Result<EngineConfig> {
     let config = config::Config::load();
     let trusted_pubkey = if config.trusted_pubkey.trim().is_empty() {
@@ -36,6 +37,7 @@ pub fn resolve(
         socket: socket.unwrap_or(config.socket),
         vram_mib: vram_mib.unwrap_or(config.vram_mib),
         reserve_mib: reserve_mib.unwrap_or(config.reserve_mib),
+        tcp_listen,
         trusted_pubkey,
     };
     if engine.reserve_mib >= engine.vram_mib {
@@ -92,8 +94,8 @@ pub fn start(engine: EngineConfig) -> Result<()> {
         .append(true)
         .open(&log)?;
     let err = out.try_clone()?;
-    let child = Command::new(std::env::current_exe()?)
-        .arg("engine")
+    let mut cmd = Command::new(std::env::current_exe()?);
+    cmd.arg("engine")
         .arg("run")
         .arg("--workspace")
         .arg(&engine.workspace)
@@ -102,7 +104,11 @@ pub fn start(engine: EngineConfig) -> Result<()> {
         .arg("--vram-mib")
         .arg(engine.vram_mib.to_string())
         .arg("--reserve-mib")
-        .arg(engine.reserve_mib.to_string())
+        .arg(engine.reserve_mib.to_string());
+    if let Some(addr) = &engine.tcp_listen {
+        cmd.arg("--tcp-listen").arg(addr);
+    }
+    let child = cmd
         .stdin(Stdio::null())
         .stdout(out)
         .stderr(err)
